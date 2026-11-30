@@ -1,22 +1,25 @@
+using ShapeEditor.Core.Research.Sets;
+
 namespace ShapeEditor.Core.Search;
 
 /// <summary>
 /// 搜索结果。
-/// 
+///
 /// Core 层只返回数据集合和统计信息，不直接写文件。
-/// App / Tools 层负责把这些集合写成 raw bin。
-/// 
+/// App / Tools / CLI 层负责把这些集合写成 raw bin 或正式 bin。
+///
 /// 注意：
-/// 这些 IEnumerable 通常背后是搜索器内部集合，
-/// 应在搜索器对象仍存活时消费。
+/// - 三个属性都是不可变 ShapeSet；Halves 保留搜索时插入顺序，Corners/Shapes
+///   的枚举顺序与底层哈希表一致（搜索器调用 Run 后不再修改它们）。
+/// - 服务层可以继续用 ShapeSet 做集合运算，不需要重新物化。
 /// </summary>
 public sealed class SearchResult
 {
-    public required IEnumerable<ulong> Corners { get; init; }
+    public required ShapeSet Corners { get; init; }
 
-    public required IEnumerable<ulong> Halves { get; init; }
+    public required ShapeSet Halves { get; init; }
 
-    public required IEnumerable<ulong> UnswappableShapes { get; init; }
+    public required ShapeSet UnswappableShapes { get; init; }
 
     public required SearchStatistics Statistics { get; init; }
 }

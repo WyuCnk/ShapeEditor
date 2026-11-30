@@ -15,6 +15,16 @@ internal static class Program
     private static int Main(string[] args)
     {
         /*
+         * P1 迁移探针（不是测试项）：
+         *   SHAPE_MIGRATION_P1=search / all
+         * 只在这些环境变量存在时进入。
+         */
+        if (MigrationP1Probe.TryRun(args, out int migrationP1ExitCode))
+        {
+            return migrationP1ExitCode;
+        }
+
+        /*
          * P0 迁移探针（不是测试项）：
          *   SHAPE_MIGRATION_P0=compat / calibrate / calibrate-sample / lifted / search / all
          * 只在这些环境变量存在时进入。
@@ -134,6 +144,33 @@ internal static class Program
             ("迁移:两套 reader 序列一致", MigrationP0Tests.TwoReadersProduceSameSequence),
             ("迁移:差分校准冒烟", MigrationP0Tests.CalibrationSmokeTestPasses),
             ("迁移:六个高风险点逐例", MigrationP0Tests.RiskPointsMatchPhysics),
+
+            // P1 迁移：ShapeSet / Compare / Verify / Search 服务层。
+            ("迁移P1:ShapeSet 构造与空集", MigrationP1Tests.ShapeSetConstructionAndEmpty),
+            ("迁移P1:ShapeSet 并集", MigrationP1Tests.ShapeSetUnion),
+            ("迁移P1:ShapeSet 差集", MigrationP1Tests.ShapeSetDifference),
+            ("迁移P1:ShapeSet 交集", MigrationP1Tests.ShapeSetIntersect),
+            ("迁移P1:归一化四种旋转", MigrationP1Tests.ShapeSetNormalizeRotations),
+            ("迁移P1:归一化与基准一致", MigrationP1Tests.ShapeSetNormalizeMatchesReference),
+            ("迁移P1:排序去重", MigrationP1Tests.ShapeSetSort),
+            ("迁移P1:流式枚举与不可变", MigrationP1Tests.ShapeSetStreamAndImmutability),
+            ("迁移P1:批次流边界", MigrationP1Tests.ShapeSetStreamBatches),
+            ("迁移P1:比较计数与差集", MigrationP1Tests.ShapeSetComparerCountsAndDifferences),
+            ("迁移P1:比较空集与自身", MigrationP1Tests.ShapeSetComparerEmptyAndIdentity),
+            ("迁移P1:归并比较与集合版一致", MigrationP1Tests.ShapeSetComparerMergeJoinMatchesCompare),
+            ("迁移P1:存储按批读取边界", MigrationP1Tests.ShapeSetStoreStreamBatchesHonorsBoundaries),
+            ("迁移P1:校验 canonical 通过", MigrationP1Tests.VerifyCanonicalPasses),
+            ("迁移P1:校验非归一化失败", MigrationP1Tests.VerifyCanonicalDetectsNonNormalized),
+            ("迁移P1:校验高位越界", MigrationP1Tests.VerifyInRangeDetectsHighBits),
+            ("迁移P1:校验首个失败即停", MigrationP1Tests.VerifyStopOnFirstFailure),
+            ("迁移P1:校验未知实验报错", MigrationP1Tests.VerifyUnknownExperimentThrows),
+            ("迁移P1:校验进度上报", MigrationP1Tests.VerifyProgressReports),
+            ("迁移P1:流式校验计数一致", MigrationP1Tests.VerifyStreamingCountsMatchSetVersion),
+            ("迁移P1:文档黑箱流式校验", MigrationP1Tests.VerifyDocumentCheckStreaming),
+            ("迁移P1:失败样本有上限", MigrationP1Tests.VerifyFailedSamplesAreBounded),
+            ("迁移P1:搜索服务 4q2l", MigrationP1Tests.SearchServiceTinyRun),
+            ("迁移P1:搜索服务 Simplified", MigrationP1Tests.SearchServiceSimplifiedDatasetRuns),
+            ("迁移P1:搜索服务取消令牌", MigrationP1Tests.SearchServicePreCanceledThrows),
 
             ("存档:往返一致", SaveFileTests.RoundTripKeepsDocument),
             ("存档:拒绝未知版本", SaveFileTests.RejectsUnknownVersion),

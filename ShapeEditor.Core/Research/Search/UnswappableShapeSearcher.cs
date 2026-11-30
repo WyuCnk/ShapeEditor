@@ -3,6 +3,7 @@ using ShapeEditor.Core.Collections;
 using ShapeEditor.Core.Engine;
 using ShapeEditor.Core.Enums;
 using ShapeEditor.Core.Models;
+using ShapeEditor.Core.Research.Sets;
 
 namespace ShapeEditor.Core.Search;
 
@@ -26,6 +27,8 @@ public sealed class UnswappableShapeSearcher
 {
     private readonly ShapeEngine _engine;
     private readonly SearchOptions _options;
+    private readonly CancellationToken _cancellationToken;
+    private readonly bool _canCancel;
 
     private readonly ULongHashSet _shapes;
     private readonly List<ulong> _halves = [];
@@ -39,13 +42,18 @@ public sealed class UnswappableShapeSearcher
     private int _nextHalf;
     private long _count;
     private long _nextLogCount;
+    private DateTime _begin;
+    private int _cancelCheckCounter;
 
     public UnswappableShapeSearcher(
         ShapeEngine engine,
-        SearchOptions? options = null)
+        SearchOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         _engine = engine;
         _options = options ?? new SearchOptions();
+        _cancellationToken = cancellationToken;
+        _canCancel = cancellationToken.CanBeCanceled;
 
         _nextLogCount = _options.PerLogCount > 0
             ? _options.PerLogCount
@@ -69,16 +77,38 @@ public sealed class UnswappableShapeSearcher
     /// </summary>
     public SearchResult Run()
     {
-        DateTime begin = DateTime.Now;
+        _begin = DateTime.Now;
+
+        if (_canCancel)
+            _cancellationToken.ThrowIfCancellationRequested();
+
+        ReportProgress(
+            SearchPhase.CornerSearch,
+            traversed: 0,
+            cornerCount: 0,
+            halfCount: 0,
+            shapeCount: 0,
+            queueCount: 0);
 
         InitializeCornersAndHalves();
 
         Log($"{DateTime.Now}: 预计算得到{_halves.Count}个半边");
 
+        ReportProgress(
+            SearchPhase.ShapeSearch,
+            _count,
+            _quarters.Count,
+            _halves.Count,
+            _shapes.Count,
+            _queue.Count);
+
         Span<ulong> variants = stackalloc ulong[2];
 
         while (_queue.Count > 0 || _nextHalf < _halves.Count)
         {
+            if (_canCancel)
+                _cancellationToken.ThrowIfCancellationRequested();
+
             if (_nextHalf < _halves.Count)
             {
                 ulong half = _halves[_nextHalf];
@@ -138,6 +168,14 @@ public sealed class UnswappableShapeSearcher
 
         DateTime end = DateTime.Now;
 
+        ReportProgress(
+            SearchPhase.Completed,
+            _count,
+            _quarters.Count,
+            _halves.Count,
+            _shapes.Count,
+            _queue.Count);
+
         Log($"{DateTime.Now}: 搜索完成！");
         Log($"遍历图形数量：{_count}");
         Log($"半边数量：{_halves.Count}");
@@ -154,16 +192,16 @@ public sealed class UnswappableShapeSearcher
 
         return new SearchResult
         {
-            Corners = _quarters,
-            Halves = _halves,
-            UnswappableShapes = _shapes,
+            Corners = ShapeSet.FromOwnedHashSet(_quarters),
+            Halves = ShapeSet.FromOrderedValues(_halves, isSorted: false),
+            UnswappableShapes = ShapeSet.FromOwnedHashSet(_shapes),
             Statistics = new SearchStatistics
             {
                 TraversedCount = _count,
                 CornerCount = _quarters.Count,
                 HalfCount = _halves.Count,
                 UnswappableShapeCount = _shapes.Count,
-                Elapsed = end - begin
+                Elapsed = end - _begin
             }
         };
     }
@@ -250,6 +288,9 @@ public sealed class UnswappableShapeSearcher
 
         while (queue.Count > 0)
         {
+            if (_canCancel && (traversed & 0xFFF) == 0)
+                _cancellationToken.ThrowIfCancellationRequested();
+
             ulong value = queue.Dequeue();
             ProcessCorner(value, corners, queue);
 
@@ -258,6 +299,15 @@ public sealed class UnswappableShapeSearcher
             if (progressStep > 0 && traversed >= nextLog)
             {
                 Log($"{DateTime.Now}: corner search traversed={traversed}, corners={corners.Count}, queue={queue.Count}");
+
+                ReportProgress(
+                    SearchPhase.CornerSearch,
+                    traversed,
+                    corners.Count,
+                    halfCount: 0,
+                    shapeCount: 0,
+                    queue.Count);
+
                 nextLog += progressStep;
             }
         }
@@ -401,6 +451,9 @@ public sealed class UnswappableShapeSearcher
     /// </summary>
     private void ProcessShape(ulong value)
     {
+        if (_canCancel && (++_cancelCheckCounter & 0xFFF) == 0)
+            _cancellationToken.ThrowIfCancellationRequested();
+
         _count += ShapeValueOps.CountEquivalentShapes(
             value,
             _engine.Config,
@@ -413,6 +466,14 @@ public sealed class UnswappableShapeSearcher
             Log(
                 $"{DateTime.Now}: 当前已遍历{_count}个图形，{_quarters.Count}个角，{_nextHalf}/{_halves.Count}个半边，" +
                 $"{_queueSet.Count}/{_queue.Count}/{_shapes.Count}个图形");
+
+            ReportProgress(
+                SearchPhase.ShapeSearch,
+                _count,
+                _quarters.Count,
+                _halves.Count,
+                _shapes.Count,
+                _queue.Count);
         }
 
         // quarter 收集。
@@ -533,6 +594,31 @@ public sealed class UnswappableShapeSearcher
             .Select(v => v << (2 * config.Part * (config.Layer - 1)))
             .Distinct()
             .ToList();
+    }
+
+    private void ReportProgress(
+        SearchPhase phase,
+        long traversed,
+        int cornerCount,
+        int halfCount,
+        int shapeCount,
+        int queueCount)
+    {
+        IProgress<SearchProgress>? progress = _options.Progress;
+
+        if (progress is null)
+            return;
+
+        progress.Report(
+            new SearchProgress(
+                phase,
+                traversed,
+                cornerCount,
+                halfCount,
+                shapeCount,
+                queueCount,
+                GC.GetTotalMemory(forceFullCollection: false),
+                DateTime.Now - _begin));
     }
 
     private void Log(string message)
