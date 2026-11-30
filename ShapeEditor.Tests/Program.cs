@@ -14,6 +14,16 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        /*
+         * P0 迁移探针（不是测试项）：
+         *   SHAPE_MIGRATION_P0=compat / calibrate / calibrate-sample / lifted / search / all
+         * 只在这些环境变量存在时进入。
+         */
+        if (MigrationP0Probe.TryRun(args, out int migrationExitCode))
+        {
+            return migrationExitCode;
+        }
+
         if (Environment.GetEnvironmentVariable("SHAPE_PROBE") == "1")
         {
             return 0;
@@ -115,6 +125,15 @@ internal static class Program
             ("短代码:尺寸推断", ShortCodeTests.InferDimensionsWorks),
             ("短代码:非法代码报错", ShortCodeTests.InvalidCodeFails),
             ("短代码:省略顶层空层", ShortCodeTests.EmptyLayersAreOmitted),
+
+            // P0 迁移：ShapeBridge 往返 / ShapeSetStore 兼容性 / 差分校准冒烟。
+            ("迁移:ShapeBridge ulong 往返", MigrationP0Tests.BridgeValueRoundTrip),
+            ("迁移:ShapeBridge 短代码往返", MigrationP0Tests.BridgeShortCodeRoundTrip),
+            ("迁移:ShapeBridge 回放样例逐格", MigrationP0Tests.BridgeReplaySamplesMatchCells),
+            ("迁移:旧 bin 读回兼容", MigrationP0Tests.OldBinsAreReadBackCompatible),
+            ("迁移:两套 reader 序列一致", MigrationP0Tests.TwoReadersProduceSameSequence),
+            ("迁移:差分校准冒烟", MigrationP0Tests.CalibrationSmokeTestPasses),
+            ("迁移:六个高风险点逐例", MigrationP0Tests.RiskPointsMatchPhysics),
 
             ("存档:往返一致", SaveFileTests.RoundTripKeepsDocument),
             ("存档:拒绝未知版本", SaveFileTests.RejectsUnknownVersion),

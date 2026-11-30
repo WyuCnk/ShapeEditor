@@ -1,9 +1,17 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <!--
+    P0 校准需要让测试直接读基准侧的 PhysicsGrid（internal）。
+    这里只放开可见性，不修改 ShapePhysics / PhysicsGrid 的任何逻辑。
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="ShapeEditor.Tests" />
+  </ItemGroup>
 
 </Project>
