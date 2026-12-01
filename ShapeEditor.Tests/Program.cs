@@ -433,6 +433,8 @@ internal static class Program
             ("Solver4:回放拒绝被篡改的明细", Solver4Tests.ReplayRejectsTamperedDetails),
             ("Solver4:4q1l 全枚举 256 条", Solver4Tests.OneLayerEnumerationAllSolvable),
             ("Solver4:4q2l 抽样全部回放通过", Solver4Tests.TwoLayerSampleAlwaysReplays),
+            ("Solver4:轴 1 交换起点（旋转）求解并回放", Solver4Tests.AxisOneMinimalStartSolvesAndReplays),
+            ("Solver4:120 条已知误判全解", Solver4Tests.KnownMisjudgmentCodesAllSolve),
             ("Solver4:非四象限报不支持", Solver4Tests.NonFourQuadrantsIsUnsupported),
             ("Solver4:并行分块不重不漏", Solver4Tests.ParallelChunksCoverEveryIndexOnce),
 

@@ -22,6 +22,12 @@ public static class Replay
 
         VerifyNode(recipe, collected);
 
+        /*
+         * 顶层判据：每个节点的 Shape 都是「原坐标系里的产物」，
+         * 旋转只存在于 Solver4 交换节点内部的切点框架（见 Recipe.Rotation），
+         * 已经在 VerifyNode 里按 Rotation 解释过一次。
+         * 所以这里直接逐格比较，不再整体旋转 —— 否则轴 1 的配方会被转错一次。
+         */
         if (expected is not null &&
             !ShapeOps.Same(recipe.Shape, expected))
         {
@@ -133,11 +139,23 @@ public static class Replay
                 /*
                  * Solver4 交换起点（理论 II §4 _start）：
                  * 先用子节点各自回放两个半形，再用真实 Cut / Exchange 重算这一次交换。
+                 *
+                 * Rotation 只在这个节点里解释一次：交换输出在切点框架
+                 * （= Rotate(目标, −Axis)），顺转 Rotation 个象限才是节点快照。
+                 * 上层的 Stack / Pin 拿到的已经是原坐标系里的形状，
+                 * 所以逐层回放不需要、也不会再旋转（否则每层都会错位）。
                  */
                 if (recipe.Solver4Swap is null)
                 {
                     errors.Add("Solver4 交换起点节点缺少明细。");
                     break;
+                }
+
+                if (recipe.Rotation != recipe.Solver4Swap.Axis)
+                {
+                    errors.Add(
+                        $"Solver4 交换起点的 Rotation（{recipe.Rotation}）" +
+                        $"与切向（{recipe.Solver4Swap.Axis}）不一致。");
                 }
 
                 foreach (Recipe input in recipe.Inputs)
@@ -155,6 +173,7 @@ public static class Replay
                 Solver4Replay.VerifySwap(
                     recipe.Solver4Swap,
                     recipe.Shape,
+                    recipe.Rotation,
                     errors);
 
                 break;

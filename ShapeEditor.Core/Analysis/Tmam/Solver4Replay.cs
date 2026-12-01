@@ -23,6 +23,25 @@ public static class Solver4Replay
         ShapeDocument expected,
         List<string> errors)
     {
+        VerifySwap(details, expected, details.Axis, errors);
+    }
+
+    /// <summary>
+    /// 回放一个 <see cref="RecipeKind.Solver4Swap"/> 节点。
+    ///
+    /// <para>
+    /// <paramref name="rotation"/> 是节点记录的 <see cref="Recipe.Rotation"/>：
+    /// 真实交换输出在切点框架里，顺转这么多才等于节点快照
+    /// <paramref name="expected"/>（原坐标系）。只有这一个节点需要按 Rotation
+    /// 解释产物；它的上层 Stack / Pin 节点面对的已经是原坐标系里的形状。
+    /// </para>
+    /// </summary>
+    public static void VerifySwap(
+        Solver4SwapDetails details,
+        ShapeDocument expected,
+        int rotation,
+        List<string> errors)
+    {
         ArgumentNullException.ThrowIfNull(details);
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(errors);
@@ -80,9 +99,13 @@ public static class Solver4Replay
             errors.Add("交换输出与配方记录的产物不一致。");
         }
 
-        if (!ShapeOps.Same(ShapeOps.Rotate(product, details.Axis), expected))
+        // 4. 只在交换节点这里按 Rotation 解释产物：
+        //    切点框架的交换输出顺转 rotation 个象限，必须逐格等于节点快照。
+        if (!ShapeOps.Same(ShapeOps.Rotate(product, rotation), expected))
         {
-            errors.Add("交换输出转回原框架后与目标不一致。");
+            errors.Add(
+                $"交换输出顺转 {rotation} 个象限后与节点产物不一致" +
+                "（切点框架没有正确转回原坐标系）。");
         }
 
         if (!ShapeOps.Same(waste, details.Waste))
@@ -92,7 +115,7 @@ public static class Solver4Replay
 
         if (errors.Count != start)
         {
-            errors.Add($"交换起点回放失败（轴 {details.Axis}）。");
+            errors.Add($"交换起点回放失败（轴 {details.Axis}，旋转 {rotation}）。");
         }
     }
 

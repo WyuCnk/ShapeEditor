@@ -731,36 +731,290 @@ public static class Solver4
         {
             ShapeDocument operand = ShapeOps.Rotate(target, -axis);
 
-            Solver4HalfPlan? leftPlan = BuildHalf(context, operand, 0, 0);
-
-            if (leftPlan is null)
+            // 路径一（原有）：直接按目标两半拆，两半自带证据。
+            if (TryStartDirect(context, operand, axis, target) is { } direct)
             {
-                continue;
+                return direct;
             }
 
-            Solver4HalfPlan? rightPlan = BuildHalf(context, operand, 2, 0);
-
-            if (rightPlan is null)
+            // 路径二（理论 II §4）：minimal_start 削到最小交换起点，再逐层堆叠追加。
+            if (TryStartMinimal(context, target, axis) is { } minimal)
             {
-                continue;
-            }
-
-            Recipe? swap = TryBuildSwap(operand, axis, target, leftPlan, rightPlan);
-
-            if (swap is not null)
-            {
-                context.Notes.Add(
-                    $"交换起点：轴 {axis}，左半形 {DescribeHalf(leftPlan)}，右半形 {DescribeHalf(rightPlan)}。");
-
-                return swap;
+                return minimal;
             }
         }
-
         context.StartFailures++;
 
         return null;
     }
 
+    /// <summary>路径一：按目标本身拆两半（原有逻辑）。</summary>
+    private static Recipe? TryStartDirect(
+        Context context,
+        ShapeDocument operand,
+        int axis,
+        ShapeDocument target)
+    {
+        Solver4HalfPlan? leftPlan = BuildHalf(context, operand, 0, 0);
+
+        if (leftPlan is null)
+        {
+            return null;
+        }
+
+        Solver4HalfPlan? rightPlan = BuildHalf(context, operand, 2, 0);
+
+        if (rightPlan is null)
+        {
+            return null;
+        }
+
+        Recipe? swap = TryBuildSwap(operand, axis, target, leftPlan, rightPlan);
+
+        if (swap is null)
+        {
+            return null;
+        }
+
+        context.Notes.Add(
+            $"交换起点：轴 {axis}，左半形 {DescribeHalf(leftPlan)}，右半形 {DescribeHalf(rightPlan)}。");
+
+        return swap;
+    }
+
+    /// <summary>
+    /// 路径二：minimal_start + 逐层堆叠追加（理论 II §4）。
+    ///
+    /// <para>
+    /// 真实 <see cref="ShapePhysics.Cut"/> 只能切 <c>(q0,q1) / (q2,q3)</c>，
+    /// 而轴 1 的两半是 <c>(q1,q2) / (q3,q0)</c> —— 原坐标系里切不出来。
+    /// 所以先把目标逆时针转 <paramref name="axis"/> 个象限得到切点框架，
+    /// 在<b>切点框架</b>里求 minimal_start、投影两半、做一次真实交换；
+    /// 交换产物（切点框架）再顺转 <paramref name="axis"/> 个象限回到原坐标系，
+    /// 被削掉的层全部在原坐标系里用真实 <see cref="ShapePhysics.Stack"/> 追加。
+    /// </para>
+    ///
+    /// <para>
+    /// 交换节点记录 <see cref="Recipe.Rotation"/> = <paramref name="axis"/>：
+    /// 它的物理产物（切点框架）顺转这么多才等于节点快照（原坐标系）。
+    /// 后续 Stack / Pin 的产物都已经是原坐标系里的形状，逐层回放不需要再旋转。
+    /// </para>
+    /// </summary>
+    private static Recipe? TryStartMinimal(
+        Context context,
+        ShapeDocument target,
+        int axis)
+    {
+        // 轴 0 时 operand == target，切点框架就是原坐标系，行为与修改前完全一致。
+        ShapeDocument operand = ShapeOps.Rotate(target, -axis);
+
+        ShapeDocument? source = Solver4MinimalStart.Build(operand, 0);
+
+        if (source is null)
+        {
+            context.Notes.Add($"轴 {axis}：minimal_start 判定该切向不可用。");
+            return null;
+        }
+
+        Solver4HalfPlan? leftPlan = BuildHalf(context, source, 0, 0);
+        Solver4HalfPlan? rightPlan = leftPlan is null ? null : BuildHalf(context, source, 2, 0);
+
+        if (leftPlan is null || rightPlan is null)
+        {
+            return null;
+        }
+
+        // 交换在切点框架里发生：产物 source 顺转 axis 才是原坐标系里的下料。
+        ShapeDocument back = ShapeOps.Rotate(source, axis);
+
+        Recipe? swap = TryBuildSwap(source, axis, back, leftPlan, rightPlan);
+
+        if (swap is null)
+        {
+            context.Notes.Add(
+                $"轴 {axis}：起点 {Solver4Text.Describe(back)} 的两半交换失败。");
+            return null;
+        }
+
+        Recipe? finished = FinishWithStacks(swap, back, target, target);
+
+        if (finished is null)
+        {
+            context.Notes.Add(
+                $"轴 {axis}：逐层堆叠追加回目标失败（起点 {Solver4Text.Describe(back)}）。");
+            return null;
+        }
+
+        context.Notes.Add(
+            $"交换起点（minimal_start）：轴 {axis}，切点框架起点 {Solver4Text.Describe(source)}，" +
+            $"转回原坐标系 {Solver4Text.Describe(back)}，" +
+            $"左半形 {DescribeHalf(leftPlan)}，右半形 {DescribeHalf(rightPlan)}；其余层逐层堆叠追加。");
+
+        return finished;
+    }
+    /// <summary>
+    /// <c>_finish</c>：交换得到起点后，把它削掉的层用真实的逐层
+    /// <see cref="ShapePhysics.Stack"/> 追加回目标。
+    ///
+    /// <para>
+    /// <b>坐标系</b>：<paramref name="from"/> 必须已经是原坐标系里的下料
+    /// （轴 1 时由切点框架的交换产物顺转 axis 个象限得到），
+    /// <paramref name="to"/> / <paramref name="finalTarget"/> 都是原坐标系里的目标。
+    /// 三者同系，所以下面每一条子集 / 堆顶检查与逐层 <see cref="ShapePhysics.Stack"/>
+    /// 都可以直接逐格比较，不需要任何旋转。
+    /// </para>
+    /// </summary>
+    private static Recipe? FinishWithStacks(
+        Recipe inner,
+        ShapeDocument from,
+        ShapeDocument to,
+        ShapeDocument finalTarget)
+    {
+        // 参考实现 recipe.append_noncrystal：
+        //   ① 下料的格必须原样保留在目标里；
+        //   ② 新增格不能含晶体；
+        //   ③ 每个新增格都要在该列当前顶之上；
+        //   ④ 按层整层追加，每步用真实 Stack 核对。
+        var tops = new int[from.PartCount];
+
+        for (int q = 0; q < from.PartCount; q++)
+        {
+            tops[q] = Height(from, q) - 1;
+        }
+
+        for (int z = 0; z < from.LayerCount; z++)
+        {
+            for (int q = 0; q < from.PartCount; q++)
+            {
+                if (from[z, q].Type == CellType.Empty)
+                {
+                    continue;
+                }
+
+                if (!SameCell(from[z, q], to[z, q]))
+                {
+                    return null;
+                }
+            }
+        }
+
+        for (int z = 0; z < to.LayerCount; z++)
+        {
+            for (int q = 0; q < to.PartCount; q++)
+            {
+                if (to[z, q].Type == CellType.Empty || from[z, q].Type != CellType.Empty)
+                {
+                    continue;
+                }
+
+                if (to[z, q].Type == CellType.Crystal || z <= tops[q])
+                {
+                    return null;
+                }
+            }
+        }
+
+        ShapeDocument current = from;
+        Recipe recipe = inner;
+
+        for (int z = 0; z < to.LayerCount; z++)
+        {
+            var piece = new ShapeDocument(1, to.PartCount);
+            bool any = false;
+
+            for (int q = 0; q < to.PartCount; q++)
+            {
+                if (from[z, q].Type == CellType.Empty && to[z, q].Type != CellType.Empty)
+                {
+                    piece[0, q] = to[z, q].Clone();
+                    any = true;
+                }
+            }
+
+            if (!any)
+            {
+                continue;
+            }
+
+            if (!ShapeSignature.AllColumnsLegal(piece, out _) || !ShapeOps.IsStable(piece))
+            {
+                return null;
+            }
+
+            ShapeDocument? stacked = ShapePhysics
+                .Stack(current, piece, to.LayerCount)
+                .Document;
+
+            if (stacked is null || stacked[z, 0].Type == CellType.Empty && piece[0, 0].Type != CellType.Empty)
+            {
+                return null;
+            }
+
+            recipe = Recipe.Stack(recipe, piece, stacked);
+            current = stacked;
+        }
+
+        return ShapeOps.Same(current, to) && ShapeOps.Same(to, finalTarget) ? recipe : null;
+    }
+
+    private static bool SameCell(ShapeCell a, ShapeCell b)
+        => a.Type == b.Type && a.ShapeCode == b.ShapeCode && a.ColorCode == b.ColorCode;
+    /// <summary>
+    /// 方案 C：按两半各自的列位置直接拼装整图，不经过 Cut / Exchange。
+    /// 两半必须覆盖全部列且互不重叠，拼装结果必须逐格等于 <paramref name="source"/>。
+    /// </summary>
+    private static ShapeDocument? AssembleByColumns(
+        ShapeDocument source,
+        Solver4HalfPlan leftPlan,
+        Solver4HalfPlan rightPlan)
+    {
+        int parts = source.PartCount;
+        var result = new ShapeDocument(source.LayerCount, parts);
+        var covered = new bool[parts];
+
+        foreach (Solver4HalfPlan plan in new[] { leftPlan, rightPlan })
+        {
+            for (int index = 0; index < 2; index++)
+            {
+                int column = ShapeOps.Wrap(plan.Start + index, parts);
+
+                if (covered[column])
+                {
+                    return null;
+                }
+
+                covered[column] = true;
+
+                for (int layer = 0; layer < source.LayerCount; layer++)
+                {
+                    if (index < plan.Half.PartCount)
+                    {
+                        result[layer, column] = plan.Half[layer, index].Clone();
+                    }
+                }
+
+                if (plan.Half.LayerCount != source.LayerCount)
+                {
+                    return null;
+                }
+            }
+        }
+
+        return covered.All(c => c) && ShapeOps.Same(result, source) ? result : null;
+    }
+    /// <summary>该列最高非空层 + 1。</summary>
+    private static int Height(ShapeDocument shape, int part)
+    {
+        for (int z = shape.LayerCount - 1; z >= 0; z--)
+        {
+            if (shape[z, part].Type != CellType.Empty)
+            {
+                return z + 1;
+            }
+        }
+
+        return 0;
+    }
     /// <summary>
     /// 两列半形的可构造性（理论 II §2.1 / §3）。
     /// 稳定性一律走真实 <see cref="ShapeOps.IsStable"/>。
@@ -923,6 +1177,14 @@ public static class Solver4
 
     /// <summary>
     /// 把两个半形各配一条脚手架满柱，再跑真实 Cut / Exchange，逐格核对。
+    ///
+    /// <para>
+    /// <paramref name="operand"/> 是切点框架里的目标（<see cref="ShapeOps.Rotate"/> 后），
+    /// <paramref name="target"/> 是该节点在原坐标系里的产物
+    /// （= <c>Rotate(operand, axis)</c>）。节点记录
+    /// <see cref="Recipe.Rotation"/> = <paramref name="axis"/>：
+    /// 交换产物顺转这么多才等于节点快照。
+    /// </para>
     /// </summary>
     private static Recipe? TryBuildSwap(
         ShapeDocument operand,
@@ -931,8 +1193,11 @@ public static class Solver4
         Solver4HalfPlan leftPlan,
         Solver4HalfPlan rightPlan)
     {
-        ShapeDocument leftStart = AppendPillars(leftPlan.Half, 2, 2);
-        ShapeDocument rightStart = AppendPillars(rightPlan.Half, 0, 2);
+        // 托柱要贴在各自半形的【外侧】：左半形在 start..start+1，托柱放 start+2..start+3。
+        int leftAt = ShapeOps.Wrap(leftPlan.Start + 2, 4);
+        int rightAt = ShapeOps.Wrap(rightPlan.Start + 2, 4);
+        ShapeDocument leftStart = AppendPillars(leftPlan.Half, leftAt, 2);
+        ShapeDocument rightStart = AppendPillars(rightPlan.Half, rightAt, 2);
 
         // 两个交换输入自己必须是能拿在手里的合法图形。
         if (!ShapeSignature.AllColumnsLegal(leftStart, out _) ||
@@ -946,23 +1211,12 @@ public static class Solver4
             return null;
         }
 
-        // 真实 Cut：脚手架必须被整块切掉，保留半逐格不变。
-        CutResult cutLeft = ShapePhysics.Cut(leftStart);
-
-        if (!cutLeft.Success ||
-            !ShapeOps.Same(cutLeft.West, leftPlan.Half))
+        // 直接按列拼装：两半必须各自等于自己在 source 里的投影（替代 Cut 脚手架校验）。
+        if (!ShapeOps.Same(leftPlan.Half, ShapeOps.Project(operand, leftPlan.Start, 2)) ||
+            !ShapeOps.Same(rightPlan.Half, ShapeOps.Project(operand, rightPlan.Start, 2)))
         {
             return null;
         }
-
-        CutResult cutRight = ShapePhysics.Cut(rightStart);
-
-        if (!cutRight.Success ||
-            !ShapeOps.Same(cutRight.East, rightPlan.Half))
-        {
-            return null;
-        }
-
         // 真实 Swap：拼合后不再结算。
         (ShapeDocument? waste, ShapeDocument? product, _) =
             ShapeExchange.Exchange(leftStart, rightStart);
@@ -995,7 +1249,7 @@ public static class Solver4
         return Recipe.CreateSolver4Swap(
             target,
             new[] { leftRecipe, rightRecipe },
-            details);
+            details).WithRotation(axis);
     }
 
     #endregion

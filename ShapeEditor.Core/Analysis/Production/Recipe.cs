@@ -24,7 +24,8 @@ public sealed class Recipe
         HalfAssemblyDetails? halfAssembly,
         int cutRotation = 0,
         Solver4SwapDetails? solver4Swap = null,
-        Solver4AtomDetails? atom = null)
+        Solver4AtomDetails? atom = null,
+        int rotation = 0)
     {
         Kind = kind;
         Shape = shape;
@@ -38,6 +39,7 @@ public sealed class Recipe
         CutRotation = cutRotation;
         Solver4Swap = solver4Swap;
         Atom = atom;
+        Rotation = rotation;
     }
 
     public RecipeKind Kind { get; }
@@ -82,6 +84,27 @@ public sealed class Recipe
     /// </para>
     /// </summary>
     public int CutRotation { get; }
+
+    /// <summary>
+    /// 该工序的<b>物理产物</b>需要顺转多少个象限才等于 <see cref="Shape"/>
+    /// （与 <see cref="ShapeOps.Rotate"/> 一致，顺时针为正）。其它节点恒为 0。
+    ///
+    /// <para>
+    /// 只有 <see cref="RecipeKind.Solver4Swap"/> 节点会带非零值：真实
+    /// <see cref="ShapePhysics.Cut"/> 只能切 (q0,q1)/(q2,q3)，轴 1 的两半是
+    /// (q1,q2)/(q3,q0)，因此交换必须在「把目标逆时针转 axis 个象限」的切点框架里进行，
+    /// 交换出来的产物再顺转 axis 个象限才是原坐标系里的产物。
+    /// </para>
+    ///
+    /// <para>
+    /// 回放语义（与 <see cref="CutRotation"/> 同一条约定：<see cref="Shape"/> 永远是
+    /// 原坐标系里的产物，旋转只是节点内部的实现细节）：
+    /// <c>ShapeOps.Rotate(真实交换输出, Rotation)</c> 必须逐格等于 <see cref="Shape"/>。
+    /// 因此逐层回放（Stack / Pin / Atom）的入参与产物都在同一个坐标系里，
+    /// 内部节点不需要、也不允许再旋转。
+    /// </para>
+    /// </summary>
+    public int Rotation { get; }
 
     /// <summary>
     /// Solver4 交换起点节点的明细（理论 II §4 <c>_start</c>）：
@@ -242,6 +265,28 @@ public sealed class Recipe
             input.Rank,
             null,
             null);
+    }
+
+    /// <summary>
+    /// 同一工序、换一个 <see cref="Rotation"/> 记录的副本：
+    /// 其余字段（产物快照、输入、明细）全部原样共享。
+    /// </summary>
+    public Recipe WithRotation(int rotation)
+    {
+        return new Recipe(
+            Kind,
+            Shape,
+            Inputs,
+            Block,
+            BlockRecipe,
+            Steps,
+            Rank,
+            Exchange,
+            HalfAssembly,
+            CutRotation,
+            Solver4Swap,
+            Atom,
+            rotation);
     }
 
     /// <summary>整棵树的节点数，便于 UI 与统计。</summary>

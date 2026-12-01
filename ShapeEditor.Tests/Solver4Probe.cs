@@ -17,6 +17,8 @@ namespace ShapeEditor.Tests;
 /// <code>
 /// ShapeEditor.Tests --solver4 witnesses
 /// ShapeEditor.Tests --solver4 bin       --file &lt;bin&gt; [--limit N] [--mode full|failfast]
+/// ShapeEditor.Tests --solver4 codes     --file &lt;短代码清单.txt&gt;
+/// ShapeEditor.Tests --solver4 find      --file &lt;bin&gt; --hex 0x...
 /// ShapeEditor.Tests --solver4 sample    --layers 5 --count N [--seed S]
 /// ShapeEditor.Tests --solver4 enumerate --layers 2 [--bfs]
 /// </code>
@@ -93,6 +95,14 @@ internal static class Solver4Probe
 
                 case "compare":
                     exitCode = RunCompare(options, Verbose);
+                    break;
+
+                case "codes":
+                    exitCode = RunCodes(options, Verbose);
+                    break;
+
+                case "find":
+                    exitCode = RunFind(options, Verbose);
                     break;
 
                 case "help":
@@ -413,6 +423,184 @@ internal static class Solver4Probe
 
     #endregion
 
+    #region codes（短代码回归清单）
+
+    /// <summary>
+    /// 短代码回归清单：逐条判定 + 独立真实物理回放，并统计失败阶段。
+    ///
+    /// <para>
+    /// 清单每行一条短代码（空行与 <c>#</c> 开头的行跳过）。层数 = 冒号分隔的层组数
+    /// （短代码省略顶部连续空层），象限固定为 4。
+    /// 用于 <c>artifacts/solver4/codes-120.txt</c> 这类「已知可制作、旧实现误判」的回归。
+    /// </para>
+    /// </summary>
+    private static int RunCodes(RunOptions options, Action<string> trace)
+    {
+        if (string.IsNullOrEmpty(options.File))
+        {
+            trace("codes 需要 --file <短代码清单>");
+            return 1;
+        }
+
+        if (!File.Exists(options.File))
+        {
+            trace($"找不到短代码清单：{options.File}");
+            return 1;
+        }
+
+        var codes = new List<string>();
+
+        foreach (string line in File.ReadAllLines(options.File))
+        {
+            string trimmed = line.Trim();
+
+            if (trimmed.Length == 0 || trimmed.StartsWith('#'))
+            {
+                continue;
+            }
+
+            codes.Add(trimmed);
+        }
+
+        trace($"读取 {options.File}；清单 {codes.Count} 条短代码。");
+
+        Solver4Options solverOptions = BuildSolverOptions(options);
+
+        var failures = new List<FailureRecord>();
+        var stageCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+        int solved = 0;
+        int replayBad = 0;
+
+        for (int index = 0; index < codes.Count; index++)
+        {
+            string code = codes[index];
+
+            int layers = Math.Max(1, code.Split(':').Length);
+
+            var config = new ShapeConfig(layers, 4);
+
+            ulong value = ShapeBridge.FromShortCode(code, config);
+
+            ShapeDocument document = ShapeBridge.ToDocument(value, config);
+
+            Solver4Verdict verdict = Solver4.Solve(document, solverOptions);
+
+            bool ok = verdict.IsSolved && verdict.Recipe is not null;
+
+            var errors = new List<string>();
+
+            if (ok)
+            {
+                ok = Replay.Verify(verdict.Recipe!, document, out IReadOnlyList<string> replayErrors);
+
+                errors.AddRange(replayErrors);
+
+                if (!ok)
+                {
+                    replayBad++;
+                }
+            }
+
+            if (ok)
+            {
+                solved++;
+                trace($"  [{index + 1,3}/{codes.Count}] Solved  {code}");
+                continue;
+            }
+
+            string stage = StageText(verdict);
+
+            stageCounts.TryGetValue(stage, out int stageCount);
+            stageCounts[stage] = stageCount + 1;
+
+            string reason = errors.Count > 0
+                ? "回放失败：" + string.Join("；", errors) + "；" + verdict.Reason
+                : verdict.Reason;
+
+            failures.Add(new FailureRecord(
+                index + 1,
+                value.ToString("X16", CultureInfo.InvariantCulture),
+                code,
+                Solver4Text.DescribeTopDown(document),
+                stage,
+                reason,
+                Solver4Text.DescribeTopDown(document),
+                string.Empty));
+
+            trace($"  [{index + 1,3}/{codes.Count}] {verdict.Outcome}/{stage}  {code}");
+            trace($"        {reason}");
+        }
+
+        trace(string.Empty);
+        trace("== 短代码回归 ==");
+        trace($"  清单条数            {codes.Count:N0}");
+        trace($"  可制作（回放通过）  {solved:N0}");
+        trace($"  其余                {codes.Count - solved:N0}（其中回放失败 {replayBad:N0}）");
+        trace($"  线程 {Math.Clamp(options.Threads, 1, 32)}（清单模式串行）");
+
+        foreach ((string stage, int count) in stageCounts)
+        {
+            trace($"  失败阶段 {stage,-16} {count:N0}");
+        }
+
+        if (!string.IsNullOrEmpty(options.OutPath))
+        {
+            WriteFailureFile(failures, options);
+        }
+
+        return solved == codes.Count ? 0 : 1;
+    }
+
+    #endregion
+
+    #region find（在数据集里查一条记录）
+
+    /// <summary>
+    /// 在数据集里按 hex 查一条：<c>--solver4 find --file &lt;bin&gt; --hex 0x...</c>。
+    /// 用来确认某条短代码到底是不是「数据即正例」里的样本。
+    /// </summary>
+    private static int RunFind(RunOptions options, Action<string> trace)
+    {
+        if (string.IsNullOrEmpty(options.File))
+        {
+            trace("find 需要 --file <bin>");
+            return 1;
+        }
+
+        ulong target = ulong.Parse(
+            options.Hex.Replace("0x", string.Empty, StringComparison.OrdinalIgnoreCase),
+            NumberStyles.HexNumber,
+            CultureInfo.InvariantCulture);
+
+        using ShapeSetBatchStream stream = ShapeSetStore.OpenBatches(options.File);
+
+        ShapeConfig config = stream.Config;
+
+        long index = 0;
+
+        foreach (ulong[] batch in stream.Batches)
+        {
+            foreach (ulong value in batch)
+            {
+                if (value == target)
+                {
+                    trace(
+                        $"找到：index {index:N0}，hex {value:X16}，" +
+                        $"短代码 {ShapeBridge.ToShortCode(value, config)}");
+                    return 0;
+                }
+
+                index++;
+            }
+        }
+
+        trace($"未找到：hex {target:X16}（共扫描 {index:N0} 条）");
+        return 1;
+    }
+
+    #endregion
+
     #region bin / sample
 
     /// <summary>单条判定：<c>--hex 0xCAA55 --layers 5</c>。</summary>
@@ -676,18 +864,27 @@ internal static class Solver4Probe
         Action<string> trace,
         out byte[] verdicts)
     {
+        /*
+         * 判定字节按全局下标落盘（枚举要拿它跟暴力 BFS 逐条对照）。
+         * 超过 int.MaxValue 的规模不走这条入口。
+         */
+        byte[] collected = total is > 0 and <= int.MaxValue
+            ? new byte[total]
+            : Array.Empty<byte>();
+
         var stats = new RunStats
         {
             Total = total,
             ReportStep = options.ProgressStep,
-            NextReport = options.ProgressStep
+            NextReport = options.ProgressStep,
+            Verdicts = collected.Length > 0 ? collected : null
         };
 
-        RunCore(0, 0, get, config, options, BuildSolverOptions(options), stats);
+        RunCore(total, 0, get, config, options, BuildSolverOptions(options), stats);
 
         stats.Watch.Stop();
 
-        verdicts = Array.Empty<byte>();
+        verdicts = collected;
 
         return Report(stats, options, trace);
     }
@@ -887,6 +1084,9 @@ internal static class Solver4Probe
 
         public long ReportStep = 200_000;
 
+        /// <summary>可选的判定字节落盘数组（下标 = 全局条号；只有整段读入的入口会分配）。</summary>
+        public byte[]? Verdicts;
+
         public readonly object ProgressLock = new();
     }
 
@@ -1011,6 +1211,13 @@ internal static class Solver4Probe
                             options,
                             stats,
                             local);
+
+                        byte[]? verdicts = stats.Verdicts;
+
+                        if (verdicts is not null)
+                        {
+                            verdicts[index] = code;
+                        }
 
                         ulong fingerprint = Mix(index, code);
 

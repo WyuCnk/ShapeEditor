@@ -1,3 +1,4 @@
+using System.IO;
 using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Bitwise;
@@ -268,6 +269,162 @@ internal static class Solver4Tests
         Solver4Verdict verdict = Solver4.Solve(document);
 
         Assert.Equal(Solver4Outcome.Unsupported, verdict.Outcome);
+    }
+
+    /// <summary>
+    /// 轴 1 的最小交换起点（真实 Cut 只能切 (q0,q1)/(q2,q3)，必须先旋转）：
+    /// 判定改为 Solved，回放逐格通过，并且配方里确实记了 <c>Rotation = 1</c>。
+    /// </summary>
+    public static void AxisOneMinimalStartSolvesAndReplays()
+    {
+        // 参考实现的 s1 非空、s0 为空 ⇒ 只能走轴 1。
+        ShapeDocument target = FromShortCode("P---crP-:--CuCuP-:CuCucr--:P-------");
+
+        Solver4Verdict verdict = Solver4.Solve(target);
+
+        Assert.Equal(Solver4Outcome.Solved, verdict.Outcome, verdict.Reason);
+        Assert.True(verdict.Recipe is not null, "没有配方");
+
+        Assert.True(
+            Replay.Verify(verdict.Recipe!, target, out IReadOnlyList<string> errors),
+            "回放失败：" + string.Join("；", errors));
+
+        Assert.True(
+            HasSwapWithRotation(verdict.Recipe!, 1),
+            "配方里没有 Rotation = 1 的交换起点（轴 1 没有被走到）");
+
+        // 每个交换节点的 Rotation 都必须等于它的切向。
+        CheckSwapRotationsMatchAxis(verdict.Recipe!);
+    }
+
+    /// <summary>
+    /// 清单里<b>不属于本轮轴 1 修复范围</b>的一条：参考实现的 minimal_start 对两条轴
+    /// 都返回 null（见 artifacts/solver4/minimal-start-expected.json），
+    /// 它需要「底部针」模板 —— z0 有针而正上方同列为空，只能靠
+    /// 「触顶晶体整组消失」换来那一枚针，本轮没有落地该模板。
+    /// </summary>
+    private static readonly string[] KnownUnresolvedCodes =
+    {
+        "P-P-P-P-:----P-Cu:CuCu--Cu:crP-----"
+    };
+
+    /// <summary>
+    /// 已知误判清单（artifacts/solver4/codes-120.txt）：
+    /// 除 <see cref="KnownUnresolvedCodes"/> 之外必须全部 Solved 且回放通过。
+    /// 清单不存在时跳过（不污染无 artifacts 的环境）。
+    /// </summary>
+    public static void KnownMisjudgmentCodesAllSolve()
+    {
+        string path = Path.GetFullPath(
+            Path.Combine(
+                AppContext.BaseDirectory,
+                "..", "..", "..", "..",
+                "artifacts", "solver4", "codes-120.txt"));
+
+        if (!File.Exists(path))
+        {
+            Console.WriteLine($"        （跳过：找不到 {path}）");
+            return;
+        }
+
+        var codes = new List<string>();
+
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string trimmed = line.Trim();
+
+            if (trimmed.Length > 0 && !trimmed.StartsWith('#'))
+            {
+                codes.Add(trimmed);
+            }
+        }
+
+        Assert.True(codes.Count > 0, "清单为空");
+
+        int solved = 0;
+        var unresolved = new List<string>();
+
+        foreach (string code in codes)
+        {
+            ShapeDocument document = FromShortCode(code);
+
+            Solver4Verdict verdict = Solver4.Solve(document);
+
+            if (!verdict.IsSolved)
+            {
+                if (!KnownUnresolvedCodes.Contains(code, StringComparer.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"{code} 判 {verdict.Outcome}/{verdict.FailStage}：" + verdict.Reason);
+                }
+
+                unresolved.Add(code);
+                continue;
+            }
+
+            if (!Replay.Verify(verdict.Recipe!, document, out IReadOnlyList<string> errors))
+            {
+                throw new InvalidOperationException(
+                    $"{code} 回放失败：" + string.Join("；", errors));
+            }
+
+            CheckSwapRotationsMatchAxis(verdict.Recipe!);
+
+            solved++;
+        }
+
+        Assert.Equal(KnownUnresolvedCodes.Length, unresolved.Count);
+        Assert.Equal(codes.Count - KnownUnresolvedCodes.Length, solved);
+
+        Console.WriteLine(
+            $"        （{solved}/{codes.Count} 可解；未解 {unresolved.Count} 条是底部针模板缺口）");
+    }
+
+    /// <summary>短代码 → 图形；层数 = 冒号分隔的层组数（短代码省略顶部空层）。</summary>
+    private static ShapeDocument FromShortCode(string code)
+    {
+        int layers = Math.Max(1, code.Split(':').Length);
+
+        var config = new ShapeConfig(layers, 4);
+
+        return ShapeBridge.ToDocument(ShapeBridge.FromShortCode(code, config), config);
+    }
+
+    /// <summary>配方树里是否存在 Rotation = <paramref name="rotation"/> 的交换节点。</summary>
+    private static bool HasSwapWithRotation(Recipe recipe, int rotation)
+    {
+        if (recipe.Kind == RecipeKind.Solver4Swap && recipe.Rotation == rotation)
+        {
+            return true;
+        }
+
+        return recipe.Inputs.Any(input => HasSwapWithRotation(input, rotation)) ||
+               (recipe.BlockRecipe is not null &&
+                HasSwapWithRotation(recipe.BlockRecipe, rotation));
+    }
+
+    /// <summary>每个交换节点的 Rotation 必须等于它的切向；其它节点恒为 0。</summary>
+    private static void CheckSwapRotationsMatchAxis(Recipe recipe)
+    {
+        if (recipe.Kind == RecipeKind.Solver4Swap)
+        {
+            Assert.True(recipe.Solver4Swap is not null, "交换节点缺少明细");
+            Assert.Equal(recipe.Solver4Swap!.Axis, recipe.Rotation);
+        }
+        else
+        {
+            Assert.Equal(0, recipe.Rotation);
+        }
+
+        foreach (Recipe input in recipe.Inputs)
+        {
+            CheckSwapRotationsMatchAxis(input);
+        }
+
+        if (recipe.BlockRecipe is not null)
+        {
+            CheckSwapRotationsMatchAxis(recipe.BlockRecipe);
+        }
     }
 
     /// <summary>并行分块必须「不重不漏」地覆盖全部元素。</summary>
