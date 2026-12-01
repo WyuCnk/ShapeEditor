@@ -298,15 +298,16 @@ internal static class Solver4Tests
     }
 
     /// <summary>
-    /// 清单里<b>不属于本轮轴 1 修复范围</b>的一条：参考实现的 minimal_start 对两条轴
-    /// 都返回 null（见 artifacts/solver4/minimal-start-expected.json），
-    /// 它需要「底部针」模板 —— z0 有针而正上方同列为空，只能靠
-    /// 「触顶晶体整组消失」换来那一枚针，本轮没有落地该模板。
+    /// 清单里仍被本实现判死的条目。
+    ///
+    /// <para>
+    /// Phase 1 把 <c>inverse.pin_predecessors</c> 与
+    /// <c>prefix_closure.stack_predecessors</c> 换成参考实现的完整版之后，
+    /// 原先唯一的「底部针」缺口（<c>P-P-P-P-:----P-Cu:CuCu--Cu:crP-----</c>）
+    /// 已经能走「Pin 一次 + 两次含针上料 Stack」解出，清单里不再有未解项。
+    /// </para>
     /// </summary>
-    private static readonly string[] KnownUnresolvedCodes =
-    {
-        "P-P-P-P-:----P-Cu:CuCu--Cu:crP-----"
-    };
+    private static readonly string[] KnownUnresolvedCodes = Array.Empty<string>();
 
     /// <summary>
     /// 已知误判清单（artifacts/solver4/codes-120.txt）：
@@ -377,7 +378,237 @@ internal static class Solver4Tests
         Assert.Equal(codes.Count - KnownUnresolvedCodes.Length, solved);
 
         Console.WriteLine(
-            $"        （{solved}/{codes.Count} 可解；未解 {unresolved.Count} 条是底部针模板缺口）");
+            $"        （{solved}/{codes.Count} 可解；未解 {unresolved.Count} 条）");
+    }
+
+    /// <summary>
+    /// 「底部针」见证（参考实现任务 3 的目标图形）：
+    /// <c>P-P-P-P-:----P-Cu:CuCu--Cu:crP-----</c>。
+    ///
+    /// <para>
+    /// 参考实现 48 步的尾部是「Pin 一次（z0 整层变针）→ 两次含针单层上料 Stack」。
+    /// 这里断言：判定 Solved、rank = 1、Pin 产物正好是参考实现第 43 步的中间态
+    /// <c>P-P-P-P-:------Cu:CuCu--Cu:cr------</c>，Pin 与目标之间恰好两次 Stack，
+    /// 且整条配方真实物理回放逐格通过。
+    /// </para>
+    /// </summary>
+    public static void BottomPinWitnessSolvesAndReplays()
+    {
+        ShapeDocument target = FromShortCode("P-P-P-P-:----P-Cu:CuCu--Cu:crP-----");
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Solver4Verdict verdict = Solver4.Solve(target);
+        watch.Stop();
+
+        Console.WriteLine($"        （单例求解耗时 {watch.ElapsedMilliseconds} ms，含自检回放）");
+
+        Assert.Equal(Solver4Outcome.Solved, verdict.Outcome, verdict.Reason);
+        Assert.Equal(1, verdict.Rank);
+        Assert.True(verdict.Recipe is not null, "没有配方");
+
+        Assert.True(
+            Replay.Verify(verdict.Recipe!, target, out IReadOnlyList<string> errors),
+            "回放失败：" + string.Join("；", errors));
+
+        Recipe? pin = FindFirst(verdict.Recipe!, RecipeKind.Pin);
+
+        Assert.True(pin is not null, "配方里没有真实的 Pin 节点（尾部没有走顶针）");
+
+        ShapeDocument intermediate = FromShortCode(
+            "P-P-P-P-:------Cu:CuCu--Cu:cr------");
+
+        Assert.True(
+            ShapeOps.Same(pin!.Shape, intermediate),
+            "Pin 产物不是参考实现第 43 步的中间态：" +
+            Solver4Text.DescribeTopDown(pin.Shape));
+
+        // Pin 节点本身必须真实可回放。
+        Assert.True(
+            ShapeOps.Same(
+                ShapePhysics.Pin(pin.Inputs[0].Shape).Document,
+                pin.Shape),
+            "Pin 节点的输入经真实顶针得不到它的产物");
+
+        // Pin 与目标之间：两次含针单层上料（参考步骤 44–47）。
+        var abovePin = new List<Recipe>();
+        Recipe cursor = verdict.Recipe!;
+
+        while (cursor.Kind != RecipeKind.Pin && cursor.Inputs.Count > 0)
+        {
+            abovePin.Add(cursor);
+            cursor = cursor.Inputs[0];
+        }
+
+        Assert.Equal(2, abovePin.Count(node => node.Kind == RecipeKind.Stack));
+        Assert.Equal(0, abovePin.Count(node => node.Kind != RecipeKind.Stack));
+    }
+
+    /// <summary>
+    /// <c>pin_predecessors</c> 的移植自洽性：每个候选都必须被真实
+    /// <see cref="ShapePhysics.Pin"/> 送到指定中间态，且每一列都过列判定
+    /// （<c>CornerBuilder.admissible</c>）。
+    /// </summary>
+    public static void PinPredecessorsEnumerateRealPinsOnly()
+    {
+        ShapeDocument pushed = FromShortCode(
+            "P-P-P-P-:------Cu:CuCu--Cu:cr------");
+
+        int count = 0;
+
+        foreach (ShapeDocument source in Solver4Inverse.PinPredecessors(pushed, 4))
+        {
+            count++;
+
+            Assert.True(
+                ShapeOps.Same(ShapePhysics.Pin(source).Document, pushed),
+                "顶针前态的物理结果不是指定中间态：" +
+                Solver4Text.DescribeTopDown(source));
+
+            for (int part = 0; part < source.PartCount; part++)
+            {
+                var column = new ShapeCell[source.LayerCount];
+
+                for (int layer = 0; layer < source.LayerCount; layer++)
+                {
+                    column[layer] = source[layer, part];
+                }
+
+                Assert.True(
+                    Solver4Inverse.Admissible(column),
+                    $"第 {part + 1} 列不过 admissible：" +
+                    Solver4Text.DescribeTopDown(source));
+            }
+        }
+
+        Assert.True(count > 0, "顶针前态为空");
+        Console.WriteLine($"        （顶针前态 {count} 个，全部经真实 Pin 复核）");
+    }
+
+    /// <summary>
+    /// <c>stack_predecessors</c> 的「无锚追加闭包」必须包含参考实现的
+    /// Pin 前态（第 43 步中间态），否则尾部永远走不到 Pin 那一支。
+    /// </summary>
+    public static void StackPredecessorsCoverBottomPinPrefix()
+    {
+        ShapeDocument target = FromShortCode(
+            "P-P-P-P-:----P-Cu:CuCu--Cu:crP-----");
+
+        ShapeDocument pushed = FromShortCode(
+            "P-P-P-P-:------Cu:CuCu--Cu:cr------");
+
+        int count = 0;
+        bool found = false;
+
+        foreach (ShapeDocument source in Solver4Inverse.StackPredecessors(target, 4))
+        {
+            count++;
+
+            Assert.True(
+                Solver4.InSupportClass(source),
+                "堆叠前态不在含针稳态类 K：" + Solver4Text.DescribeTopDown(source));
+
+            found |= ShapeOps.Same(source, pushed);
+        }
+
+        Assert.True(count > 0, "堆叠前态为空");
+        Assert.True(
+            found,
+            "列前缀闭包漏掉了参考实现的 Pin 前态（43 步中间态）");
+
+        Console.WriteLine($"        （堆叠前态 {count} 个，包含 43 步中间态）");
+    }
+
+    /// <summary>
+    /// <c>column_admissible</c> 与既有的 <see cref="ShapeSignature.IsLegalColumn"/>
+    /// 必须完全等价：穷举 4^5 = 1024 个材料组合逐一对照。
+    /// </summary>
+    public static void ColumnAdmissibleMatchesRuleA()
+    {
+        var document = new ShapeDocument(5, 4);
+
+        for (int code = 0; code < 1024; code++)
+        {
+            var column = new ShapeCell[5];
+
+            for (int layer = 0; layer < 5; layer++)
+            {
+                int material = (code >> (2 * layer)) & 3;
+
+                column[layer] = material switch
+                {
+                    0 => ShapeCell.Empty(),
+                    1 => ShapeCell.Shape('C', 'u'),
+                    2 => ShapeCell.Pin(),
+                    _ => ShapeCell.Crystal('r')
+                };
+
+                document[layer, 0] = column[layer];
+            }
+
+            bool expected = ShapeSignature.IsLegalColumn(document, 0);
+            bool actual = Solver4Inverse.Admissible(column);
+
+            if (expected != actual)
+            {
+                throw new InvalidOperationException(
+                    $"材料码 {code:X3} 判定不一致：规则 A = {expected}，admissible = {actual}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>pin_prefix_limits</c> / <c>pin_base_possible</c> 的参考实现分支：
+    /// 地面针 = 5、地面晶体 = −1、z1 晶体 = −1、空列 = 3。
+    /// </summary>
+    public static void PinPrefixLimitsMatchReferenceCases()
+    {
+        var mixed = new ShapeDocument(5, 4);
+
+        mixed[0, 0] = ShapeCell.Pin();
+        mixed[0, 1] = ShapeCell.Crystal('r');
+        mixed[1, 3] = ShapeCell.Crystal('r');
+
+        Assert.True(
+            Solver4Inverse.PinPrefixLimits(mixed).SequenceEqual(new[] { 5, -1, 3, -1 }),
+            "pin_prefix_limits = " +
+            string.Join(",", Solver4Inverse.PinPrefixLimits(mixed)));
+        Assert.False(Solver4Inverse.PinBasePossible(mixed), "有 −1 列时不应判 base 可行");
+
+        var groundedPins = new ShapeDocument(5, 4);
+
+        for (int part = 0; part < 4; part++)
+        {
+            groundedPins[0, part] = ShapeCell.Pin();
+        }
+
+        Assert.True(
+            Solver4Inverse.PinPrefixLimits(groundedPins).SequenceEqual(new[] { 5, 5, 5, 5 }),
+            "地面全针时每列上界都应为 5");
+        Assert.True(Solver4Inverse.PinBasePossible(groundedPins), "地面全针应判 base 可行");
+    }
+
+    /// <summary>配方树里第一个指定工序（先序）。</summary>
+    private static Recipe? FindFirst(Recipe recipe, RecipeKind kind)
+    {
+        if (recipe.Kind == kind)
+        {
+            return recipe;
+        }
+
+        foreach (Recipe input in recipe.Inputs)
+        {
+            if (FindFirst(input, kind) is { } found)
+            {
+                return found;
+            }
+        }
+
+        if (recipe.BlockRecipe is not null)
+        {
+            return FindFirst(recipe.BlockRecipe, kind);
+        }
+
+        return null;
     }
 
     /// <summary>短代码 → 图形；层数 = 冒号分隔的层组数（短代码省略顶部空层）。</summary>

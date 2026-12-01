@@ -639,6 +639,13 @@ internal static class Solver4Probe
 
         if (verdict.Recipe is not null)
         {
+            trace("配方步骤（真实物理回放顺序）：");
+
+            foreach (RecipeStep step in Replay.Flatten(verdict.Recipe))
+            {
+                trace($"  · {step.Title} → {Solver4Text.DescribeTopDown(step.Shape)}");
+            }
+
             bool ok = Replay.Verify(
                 verdict.Recipe,
                 document,

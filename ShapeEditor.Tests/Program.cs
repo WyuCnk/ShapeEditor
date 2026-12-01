@@ -435,6 +435,11 @@ internal static class Program
             ("Solver4:4q2l 抽样全部回放通过", Solver4Tests.TwoLayerSampleAlwaysReplays),
             ("Solver4:轴 1 交换起点（旋转）求解并回放", Solver4Tests.AxisOneMinimalStartSolvesAndReplays),
             ("Solver4:120 条已知误判全解", Solver4Tests.KnownMisjudgmentCodesAllSolve),
+            ("Solver4:底部针见证求解并回放", Solver4Tests.BottomPinWitnessSolvesAndReplays),
+            ("Solver4:顶针前态全部经真实 Pin 复核", Solver4Tests.PinPredecessorsEnumerateRealPinsOnly),
+            ("Solver4:列前缀闭包含 43 步中间态", Solver4Tests.StackPredecessorsCoverBottomPinPrefix),
+            ("Solver4:列判定与规则 A 穷举一致", Solver4Tests.ColumnAdmissibleMatchesRuleA),
+            ("Solver4:顶针前缀上界分支", Solver4Tests.PinPrefixLimitsMatchReferenceCases),
             ("Solver4:非四象限报不支持", Solver4Tests.NonFourQuadrantsIsUnsupported),
             ("Solver4:并行分块不重不漏", Solver4Tests.ParallelChunksCoverEveryIndexOnce),
 

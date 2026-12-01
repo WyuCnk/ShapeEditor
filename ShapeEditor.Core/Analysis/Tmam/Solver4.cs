@@ -220,12 +220,13 @@ public static class Solver4
     ///
     /// <list type="number">
     /// <item>所有 z&gt;0 的针正下方必须非空（浮空针直接否定）；</item>
-    /// <item>种子 = z0 全部非空格 + 全部针；</item>
+    /// <item>种子 = z0 全部非空格 + 全部针；<paramref name="grounded"/> = true 时
+    /// 只认 z0 种子（参考实现的五层尾部路径）；</item>
     /// <item>沿「上格被下格托住 / 同层非针粘连 / 晶体竖向融合」扩展；</item>
     /// <item>能遍历到全部非空格才属于 K。</item>
     /// </list>
     /// </summary>
-    public static bool InSupportClass(ShapeDocument shape)
+    public static bool InSupportClass(ShapeDocument shape, bool grounded = false)
     {
         int layers = shape.LayerCount;
         int parts = shape.PartCount;
@@ -276,7 +277,7 @@ public static class Solver4
                     continue;
                 }
 
-                bool seed = layer == 0 || type[layer, part] == CellType.Pin;
+                bool seed = layer == 0 || (!grounded && type[layer, part] == CellType.Pin);
 
                 if (seed)
                 {
@@ -419,58 +420,38 @@ public static class Solver4
     #region ④ 有界尾部
 
     /// <summary>
-    /// <c>_tail</c>：先试直接拆两半；失败则沿 Stack / Pin 逆推。
+    /// <c>_tail</c>（参考实现 <c>solver4.py::_tail</c> 的逐行移植）：
+    /// 先试直接拆两半；失败后沿 <b>Stack 前缀</b> 与 <b>一次顶针</b> 逆推。
     ///
-    /// <list type="number">
-    /// <item><b>逐层剥上料</b>（不消耗针预算）：每剥掉顶部 1–2 层就少一层内容，
-    /// 因此这一支天然有限；</item>
-    /// <item><b>逆解一次 Pin</b>（针预算 −1）：可顺带剥一层上料，
-    /// 对应理论 II 的「末端 Stack 与少数几次 Pin 交替」。</item>
-    /// </list>
+    /// <code>
+    /// _tail(target, remaining_pins):
+    ///   _start(target) 成功                ⇒ 返回
+    ///   remaining_pins ≤ 0                 ⇒ null
+    ///   lowest = 最低晶体层；lowest ≤ 0     ⇒ null（无晶体或 z0 有晶体）
+    ///   for pushed in stack_predecessors(target):      ← 参考实现的 predecessors
+    ///       for source in pin_predecessors(pushed):
+    ///           inner = _tail(source, remaining_pins − 1)
+    ///           pin(inner) 必须逐格等于 pushed（参考实现此处断言）
+    ///           return _finish(pin(inner), target)
+    ///   return null
+    /// </code>
     ///
-    /// 两条剪枝：剩余针数 ≤ 0 时不再 Pin；最低晶体在 z0 时不存在 Pin 前驱。
+    /// <para>
+    /// 与旧实现的结构差异：旧实现把「剥掉的顶部 1–2 层」当上料、对底座解 Pin；
+    /// 参考实现把「保留几格」交给
+    /// <see cref="Solver4Inverse.StackPredecessors"/> 的列前缀闭包枚举，
+    /// 再对<b>每个 pushed 本身</b>求顶针前态。这样 Pin 与 Stack 可以任意交替，
+    /// 「Pin 之后还能继续堆叠含针块」也自然成立。
+    /// </para>
     /// </summary>
     private static Recipe? Tail(
         Context context,
         ShapeDocument target,
-        int remainingPins,
-        int depth = 0)
+        int remainingPins)
     {
         if (TryStart(context, target) is { } direct)
         {
             return direct;
-        }
-
-        // 兜底深度：逐层剥离 ≤ H 层，每层最多再套一次 Pin。
-        if (depth > (context.Height + 1) * (context.Options.MaxHalfTemplateDepth + remainingPins + 1))
-        {
-            return null;
-        }
-
-        // ① 逐层剥上料：针预算不变。
-        foreach ((ShapeDocument baseShape, ShapeDocument? top)
-                 in StackPredecessors(context, target))
-        {
-            if (top is null)
-            {
-                continue;
-            }
-
-            Recipe? inner = Tail(context, baseShape, remainingPins, depth + 1);
-
-            if (inner is null)
-            {
-                continue;
-            }
-
-            return Recipe.Stack(
-                inner,
-                top,
-                target,
-                Recipe.CreateAtom(
-                    top,
-                    new Solver4AtomDetails(
-                        "基础上料：末端堆叠可约化为标准单层 / 双层上料（理论 II §1、§3）。")));
         }
 
         if (remainingPins <= 0)
@@ -478,40 +459,49 @@ public static class Solver4
             return null;
         }
 
-        // 理论剪枝：最低晶体在 z0 ⇒ 不存在 Pin 前驱（Pin 只能把 z0 送到 z1）。
-        if (LowestCrystalLayer(target) == 0)
+        int lowest = LowestCrystalLayer(target);
+
+        // 无晶体（−1）或最低晶体在 z0：Pin 只会把 z0 送到 z1，不可能有前驱。
+        if (lowest <= 0)
         {
             return null;
         }
 
-        // ② 逆解一次 Pin：针预算 −1。
-        foreach ((ShapeDocument baseShape, ShapeDocument? top)
-                 in StackPredecessors(context, target))
+        foreach (ShapeDocument pushed in
+                 Solver4Inverse.StackPredecessors(target, context.Height))
         {
-            foreach (ShapeDocument source in PinPredecessors(context, baseShape))
+            foreach (ShapeDocument source in
+                     Solver4Inverse.PinPredecessors(pushed, context.Height))
             {
-                Recipe? inner = Tail(context, source, remainingPins - 1, depth + 1);
+                Recipe? inner = Tail(context, source, remainingPins - 1);
 
                 if (inner is null)
                 {
                     continue;
                 }
 
-                Recipe pinned = Recipe.Pin(inner, baseShape);
+                // 参考实现的 builder.apply("pin", previous) + 断言：
+                // 顶针前态的制造证书必须正好产生 pushed。
+                ShapeDocument? pinned = ShapePhysics.Pin(inner.Shape).Document;
 
-                if (top is null)
+                if (pinned is null || !ShapeOps.Same(pinned, pushed))
                 {
-                    return pinned;
+                    if (context.Options.DebugNotes)
+                    {
+                        context.Notes.Add(
+                            "  顶针前态的制造证书没有产生指定中间输出，跳过该候选。");
+                    }
+
+                    continue;
                 }
 
-                return Recipe.Stack(
-                    pinned,
-                    top,
-                    target,
-                    Recipe.CreateAtom(
-                        top,
-                        new Solver4AtomDetails(
-                            "基础上料：末端堆叠可约化为标准单层 / 双层上料（理论 II §1、§3）。")));
+                Recipe pinnedRecipe = Recipe.Pin(inner, pushed);
+
+                // _finish：把 pushed 与 target 之间的层逐层真实 Stack 追加。
+                if (FinishWithStacks(pinnedRecipe, pushed, target, target) is { } finished)
+                {
+                    return finished;
+                }
             }
         }
 
@@ -519,12 +509,13 @@ public static class Solver4
     }
 
     /// <summary>
-    /// <c>stack_predecessors</c>：把顶部 1–2 层当作「上料」剥掉；
-    /// 另外总会先给出「不剥层」这一项（<c>top = null</c>），
-    /// 对应理论 II 的「逆解一次 Pin」——这样 Pin 与 Stack 可以任意交替。
+    /// 旧的「剥顶部 1–2 层」上料枚举。<b>只服务半形模板四</b>
+    /// （<see cref="BuildHalfByTemplate"/> 需要把底座与上料分开记账）；
+    /// 主尾部路径已改用参考实现的
+    /// <see cref="Solver4Inverse.StackPredecessors"/>（列前缀闭包）。
     /// </summary>
     private static IEnumerable<(ShapeDocument Base, ShapeDocument? Top)>
-        StackPredecessors(Context context, ShapeDocument target)
+        StripTopPredecessors(Context context, ShapeDocument target)
     {
         // 不剥层：只逆解一次 Pin。
         yield return (target, null);
@@ -601,120 +592,15 @@ public static class Solver4
     }
 
     /// <summary>
-    /// <c>pin_predecessors</c>：逆解一次 <see cref="ShapePhysics.Pin"/>。
-    ///
-    /// <para>
-    /// Pin(Q) 的第 z 层（z ≥ 1）= Q 的第 z−1 层，所以 Q[z] = T[z+1]；
-    /// Q 的顶层被整层丢弃，因此那一层的内容可自由选择 ——
-    /// 唯一有意义的自由是「往顶层放晶体」，把整条晶体融合组一起删掉。
-    /// 每个候选都用真实 <see cref="ShapePhysics.Pin"/> 复核。
-    /// </para>
+    /// <c>pin_predecessors</c> 的入口：实现在
+    /// <see cref="Solver4Inverse.PinPredecessors"/>（参考实现逐行移植）。
+    /// 主尾部与半形模板四共用同一份实现。
     /// </summary>
     private static IEnumerable<ShapeDocument> PinPredecessors(
         Context context,
         ShapeDocument target)
     {
-        int layers = target.LayerCount;
-        int parts = target.PartCount;
-
-        if (layers < 2)
-        {
-            yield break;
-        }
-
-        var baseShape = new ShapeDocument(layers, parts);
-
-        for (int layer = 0; layer < layers - 1; layer++)
-        {
-            for (int part = 0; part < parts; part++)
-            {
-                baseShape[layer, part] = target[layer + 1, part].Clone();
-            }
-        }
-
-        // 收据行一致性：目标 z0 是针 ⇔ 前驱 z0 非空。
-        for (int part = 0; part < parts; part++)
-        {
-            bool pinAtBottom = target[0, part].Type == CellType.Pin;
-            bool content = baseShape[0, part].Type != CellType.Empty;
-
-            if (pinAtBottom != content)
-            {
-                yield break;
-            }
-        }
-
-        foreach (ShapeDocument candidate in TopVariants(baseShape))
-        {
-            if (!ShapeSignature.AllColumnsLegal(candidate, out _) ||
-                !ShapeOps.IsStable(candidate))
-            {
-                continue;
-            }
-
-            ShapeDocument? pinned = ShapePhysics.Pin(candidate).Document;
-
-            if (!ShapeOps.Same(pinned, target))
-            {
-                if (context.Options.DebugNotes)
-                {
-                    context.Notes.Add(
-                        "  顶针前驱候选：" + Solver4Text.Describe(pinned!) + " ≠ 目标。");
-                }
-
-                continue;
-            }
-
-            context.Notes.Add("顶针前驱：整体下移一层并按底层掩码补针。");
-
-            yield return candidate;
-        }
-    }
-
-    /// <summary>
-    /// Pin 前驱的顶层变体：空顶层；单列加晶体（删掉那一列的整条晶柱）；所有带晶列一起加。
-    /// </summary>
-    private static IEnumerable<ShapeDocument> TopVariants(ShapeDocument source)
-    {
-        int layers = source.LayerCount;
-        int parts = source.PartCount;
-        int top = layers - 1;
-
-        yield return source;
-
-        for (int part = 0; part < parts; part++)
-        {
-            if (source[top - 1, part].Type != CellType.Crystal)
-            {
-                continue;
-            }
-
-            ShapeDocument variant = source.Clone();
-
-            variant[top, part] = ShapeCell.Crystal('r');
-
-            yield return variant;
-        }
-
-        bool anyCrystal = false;
-
-        ShapeDocument all = source.Clone();
-
-        for (int part = 0; part < parts; part++)
-        {
-            if (source[top - 1, part].Type != CellType.Crystal)
-            {
-                continue;
-            }
-
-            all[top, part] = ShapeCell.Crystal('r');
-            anyCrystal = true;
-        }
-
-        if (anyCrystal)
-        {
-            yield return all;
-        }
+        return Solver4Inverse.PinPredecessors(target, context.Height);
     }
 
     #endregion
@@ -870,11 +756,19 @@ public static class Solver4
         ShapeDocument to,
         ShapeDocument finalTarget)
     {
-        // 参考实现 recipe.append_noncrystal：
-        //   ① 下料的格必须原样保留在目标里；
+        // 参考实现 recipe.Builder.append_noncrystal，逐条对应：
+        //   ① 下料的每一格都必须原样保留在目标里；
         //   ② 新增格不能含晶体；
-        //   ③ 每个新增格都要在该列当前顶之上；
-        //   ④ 按层整层追加，每步用真实 Stack 核对。
+        //   ③ 每个新增格都要严格高于该列当前顶（z > tops[q]）；
+        //   ④ 按层整层追加，每步用真实 ShapePhysics.Stack 重算，
+        //      并要求结果等于「下料 + 已追加各行」的逐格折叠。
+        // 与旧实现的差异：不再额外要求上料「规则 A + 稳定」——参考实现没有这条；
+        // 真实 Stack 相等已经足够（回放器会用同一物理再算一次）。
+        if (from.LayerCount != to.LayerCount)
+        {
+            return null;
+        }
+
         var tops = new int[from.PartCount];
 
         for (int q = 0; q < from.PartCount; q++)
@@ -886,23 +780,22 @@ public static class Solver4
         {
             for (int q = 0; q < from.PartCount; q++)
             {
-                if (from[z, q].Type == CellType.Empty)
-                {
-                    continue;
-                }
-
-                if (!SameCell(from[z, q], to[z, q]))
+                if (from[z, q].Type != CellType.Empty &&
+                    !SameCell(from[z, q], to[z, q]))
                 {
                     return null;
                 }
             }
         }
 
+        var delta = new List<(int Layer, int Part, ShapeCell Cell)>();
+
         for (int z = 0; z < to.LayerCount; z++)
         {
             for (int q = 0; q < to.PartCount; q++)
             {
-                if (to[z, q].Type == CellType.Empty || from[z, q].Type != CellType.Empty)
+                if (to[z, q].Type == CellType.Empty ||
+                    from[z, q].Type != CellType.Empty)
                 {
                     continue;
                 }
@@ -911,10 +804,13 @@ public static class Solver4
                 {
                     return null;
                 }
+
+                delta.Add((z, q, to[z, q]));
             }
         }
 
         ShapeDocument current = from;
+        ShapeDocument expected = from.Clone();
         Recipe recipe = inner;
 
         for (int z = 0; z < to.LayerCount; z++)
@@ -922,13 +818,16 @@ public static class Solver4
             var piece = new ShapeDocument(1, to.PartCount);
             bool any = false;
 
-            for (int q = 0; q < to.PartCount; q++)
+            foreach ((int layer, int part, ShapeCell cell) in delta)
             {
-                if (from[z, q].Type == CellType.Empty && to[z, q].Type != CellType.Empty)
+                if (layer != z)
                 {
-                    piece[0, q] = to[z, q].Clone();
-                    any = true;
+                    continue;
                 }
+
+                piece[0, part] = cell.Clone();
+                expected[z, part] = cell.Clone();
+                any = true;
             }
 
             if (!any)
@@ -936,16 +835,11 @@ public static class Solver4
                 continue;
             }
 
-            if (!ShapeSignature.AllColumnsLegal(piece, out _) || !ShapeOps.IsStable(piece))
-            {
-                return null;
-            }
-
             ShapeDocument? stacked = ShapePhysics
                 .Stack(current, piece, to.LayerCount)
                 .Document;
 
-            if (stacked is null || stacked[z, 0].Type == CellType.Empty && piece[0, 0].Type != CellType.Empty)
+            if (stacked is null || !ShapeOps.Same(stacked, expected))
             {
                 return null;
             }
@@ -1120,7 +1014,7 @@ public static class Solver4
 
         // 封盖追加：顶部 1–2 层作为上料，底座再递归。
         foreach ((ShapeDocument baseShape, ShapeDocument? top)
-                 in StackPredecessors(context, half))
+                 in StripTopPredecessors(context, half))
         {
             if (top is null)
             {
