@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="ShapeEditor.Core/ShapeEditor.Core.csproj" />
+  <Project Path="ShapeEditor.Cli/ShapeEditor.Cli.csproj" />
   <Project Path="ShapeEditor.Maui/ShapeEditor.Maui.csproj" />
   <Project Path="ShapeEditor.Presentation/ShapeEditor.Presentation.csproj" />
   <Project Path="ShapeEditor.Web/ShapeEditor.Web.csproj" />

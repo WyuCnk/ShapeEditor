@@ -172,6 +172,13 @@ internal static class Program
             ("迁移P1:搜索服务 Simplified", MigrationP1Tests.SearchServiceSimplifiedDatasetRuns),
             ("迁移P1:搜索服务取消令牌", MigrationP1Tests.SearchServicePreCanceledThrows),
 
+            // P2 迁移：CLI 命令级测试（外壳，不重复服务层用例）。
+            ("CLI:4q5l 被拒绝", CliCommandTests.SearchRejects4q5l),
+            ("CLI:未知参数打印用法", CliCommandTests.UnknownOptionPrintsUsage),
+            ("CLI:sort 排序去重", CliCommandTests.SortDeduplicatesAndSorts),
+            ("CLI:compare 自身比较", CliCommandTests.CompareIdenticalBinsReportsZeroDifferences),
+            ("CLI:export CSV 可读", CliCommandTests.ExportWritesReadableCsv),
+
             ("存档:往返一致", SaveFileTests.RoundTripKeepsDocument),
             ("存档:拒绝未知版本", SaveFileTests.RejectsUnknownVersion),
             ("存档:拒绝非法尺寸", SaveFileTests.RejectsInvalidDimensions),
