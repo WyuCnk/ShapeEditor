@@ -1,4 +1,5 @@
 using ShapeEditor.Core.Analysis;
+using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Core.Analysis.Production;
@@ -21,7 +22,9 @@ public sealed class Recipe
         int rank,
         ExchangeDetails? exchange,
         HalfAssemblyDetails? halfAssembly,
-        int cutRotation = 0)
+        int cutRotation = 0,
+        Solver4SwapDetails? solver4Swap = null,
+        Solver4AtomDetails? atom = null)
     {
         Kind = kind;
         Shape = shape;
@@ -33,6 +36,8 @@ public sealed class Recipe
         Exchange = exchange;
         HalfAssembly = halfAssembly;
         CutRotation = cutRotation;
+        Solver4Swap = solver4Swap;
+        Atom = atom;
     }
 
     public RecipeKind Kind { get; }
@@ -77,6 +82,19 @@ public sealed class Recipe
     /// </para>
     /// </summary>
     public int CutRotation { get; }
+
+    /// <summary>
+    /// Solver4 交换起点节点的明细（理论 II §4 <c>_start</c>）：
+    /// 两个半边 + 各自的脚手架输入 + 一次真实交换。只有
+    /// <see cref="RecipeKind.Solver4Swap"/> 节点会带。
+    /// </summary>
+    public Solver4SwapDetails? Solver4Swap { get; }
+
+    /// <summary>
+    /// 基础原子节点明细（半形 / 末端上料）。只有 <see cref="RecipeKind.Atom"/>
+    /// 节点会带；回放只校验「规则 A + 一次下落不动」。
+    /// </summary>
+    public Solver4AtomDetails? Atom { get; }
 
     /// <summary>
     /// 半破节点（Q1 子配方，docs §19.4 / §5.1）：从「紧列起点」切一刀得到零件。
@@ -141,6 +159,52 @@ public sealed class Recipe
             null,
             null,
             steps,
+            0,
+            null,
+            details);
+    }
+
+    /// <summary>
+    /// Solver4 交换起点（理论 II §4 <c>_start</c>）：两个半边先各自造好
+    /// （<paramref name="inputs"/>），再送进一次真实交换得到目标。
+    /// </summary>
+    public static Recipe CreateSolver4Swap(
+        ShapeDocument shape,
+        IReadOnlyList<Recipe> inputs,
+        Solver4SwapDetails details)
+    {
+        return new Recipe(
+            RecipeKind.Solver4Swap,
+            shape,
+            inputs,
+            null,
+            null,
+            Array.Empty<RecipeStep>(),
+            0,
+            null,
+            null,
+            0,
+            details);
+    }
+
+    /// <summary>
+    /// 基础原子：半形（两列）或末端堆叠的标准上料（单层 / 双层）。
+    /// 回放不复制判定，直接用真实物理检查「规则 A + 一次下落不动」。
+    /// </summary>
+    public static Recipe CreateAtom(
+        ShapeDocument shape,
+        Solver4AtomDetails details)
+    {
+        return new Recipe(
+            RecipeKind.Atom,
+            shape,
+            Array.Empty<Recipe>(),
+            null,
+            null,
+            Array.Empty<RecipeStep>(),
+            0,
+            null,
+            null,
             0,
             null,
             details);
@@ -221,7 +285,19 @@ public enum RecipeKind
     /// 半破（Q1 子配方，docs §19.4 / §5.1）：从「紧列 + 托柱 + 保险丝」切一刀
     /// 得到目标列零件。真实 <see cref="ShapePhysics.Cut"/> 回放，无顶针（rank 0）。
     /// </summary>
-    Cut
+    Cut,
+
+    /// <summary>
+    /// Solver4 交换起点（理论 II §4）：两个两列半形各自造好，
+    /// 再经一次真实 Cut + Exchange 拼成整图（拼合后不结算）。rank 0。
+    /// </summary>
+    Solver4Swap,
+
+    /// <summary>
+    /// 基础原子（Solver4 用）：两列半形或末端堆叠的标准上料。
+    /// 回放只校验「规则 A + 真实一次下落不动」。
+    /// </summary>
+    Atom
 }
 
 /// <summary>过程快照：给 UI 显示「这一步做完了长什么样」。</summary>

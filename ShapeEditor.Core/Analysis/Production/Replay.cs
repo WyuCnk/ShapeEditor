@@ -1,3 +1,4 @@
+using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Physics;
 
@@ -127,6 +128,48 @@ public static class Replay
                 break;
             }
 
+            case RecipeKind.Solver4Swap:
+            {
+                /*
+                 * Solver4 交换起点（理论 II §4 _start）：
+                 * 先用子节点各自回放两个半形，再用真实 Cut / Exchange 重算这一次交换。
+                 */
+                if (recipe.Solver4Swap is null)
+                {
+                    errors.Add("Solver4 交换起点节点缺少明细。");
+                    break;
+                }
+
+                foreach (Recipe input in recipe.Inputs)
+                {
+                    VerifyNode(input, errors);
+                }
+
+                if (recipe.Inputs.Count == 2 &&
+                    (!ShapeOps.Same(recipe.Inputs[0].Shape, recipe.Solver4Swap.LeftHalf) ||
+                     !ShapeOps.Same(recipe.Inputs[1].Shape, recipe.Solver4Swap.RightHalf)))
+                {
+                    errors.Add("Solver4 交换起点的两个输入与半形不一致。");
+                }
+
+                Solver4Replay.VerifySwap(
+                    recipe.Solver4Swap,
+                    recipe.Shape,
+                    errors);
+
+                break;
+            }
+
+            case RecipeKind.Atom:
+            {
+                /*
+                 * 基础原子（两列半形 / 末端上料）：逐列规则 A + 真实一次下落不动。
+                 * 这是 Solver4 唯一的「原子假设」，见 docs/solver4-report.md。
+                 */
+                Solver4Replay.VerifyAtom(recipe.Shape, errors);
+                break;
+            }
+
             case RecipeKind.Cut:
             {
                 /*
@@ -252,6 +295,18 @@ public static class Replay
 
             case RecipeKind.Cut:
                 steps.AddRange(recipe.Steps);
+                break;
+
+            case RecipeKind.Solver4Swap:
+                steps.Add(new RecipeStep(
+                    "交换起点（两列半形 + 单次交换）",
+                    recipe.Shape));
+                break;
+
+            case RecipeKind.Atom:
+                steps.Add(new RecipeStep(
+                    recipe.Atom?.Note ?? "基础原子",
+                    recipe.Shape));
                 break;
         }
     }

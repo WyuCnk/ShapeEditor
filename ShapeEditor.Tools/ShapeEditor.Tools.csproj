@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<RootNamespace>ShapeEditor.Tools</RootNamespace>
+		<AssemblyName>ShapeEditor.Tools</AssemblyName>
+		<IsPackable>false</IsPackable>
+	</PropertyGroup>
+
+	<!--
+	  工具项目：只放「不属于 Core 语义」的工具代码（Excel 导出）。
+	  第三方包只允许出现在本项目：
+	  - EPPlus 8.6.0（Excel 读写；Polyform Noncommercial，许可在 ExcelHelper 静态构造里声明）
+	  Core / Cli / Tests 都不得直接引 EPPlus，Cli 通过本项目间接使用。
+	-->
+	<ItemGroup>
+		<PackageReference Include="EPPlus" Version="8.6.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\ShapeEditor.Core\ShapeEditor.Core.csproj" />
+	</ItemGroup>
+
+</Project>

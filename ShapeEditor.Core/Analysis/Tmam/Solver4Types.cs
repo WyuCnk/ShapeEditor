@@ -1,0 +1,249 @@
+using ShapeEditor.Core.Analysis.Production;
+using ShapeEditor.Core.Models;
+
+namespace ShapeEditor.Core.Analysis.Tmam;
+
+/// <summary>
+/// Solver4 的结论类别（理论 II §4）。
+///
+/// <para>
+/// 与 <see cref="PipelineOutcome"/> 的三分类平行，但显式区分
+/// 「穷尽后否定」与「我们的半形模板没实现」——后者不能算作不可制作。
+/// </para>
+/// </summary>
+public enum Solver4Outcome
+{
+    /// <summary>找到配方，并且真实物理回放逐格通过。</summary>
+    Solved,
+
+    /// <summary>穷尽尾部与起点后证明不可制作。</summary>
+    Unsolvable,
+
+    /// <summary>
+    /// 半形的可构造性未证明：需要理论 II §3 的四类模板，
+    /// 但本实现没有覆盖到该半形。既不能报可做，也不能报不可做。
+    /// </summary>
+    HalfUnproven,
+
+    /// <summary>该目标不在 Solver4 的覆盖范围（非四象限）。</summary>
+    Unsupported,
+
+    /// <summary>找到了配方，但真实物理回放不通过（内部缺陷，绝不谎报可做）。</summary>
+    ReplayFailed
+}
+
+/// <summary>失败 / 未证明发生在哪一步。与导出 CSV 的 <c>stage</c> 列一致。</summary>
+public enum Solver4Stage
+{
+    None,
+
+    /// <summary>规则 A（四条列内铁律）。</summary>
+    RuleA,
+
+    /// <summary>含针稳态类 K。</summary>
+    Support,
+
+    /// <summary>交换起点（两列半形 / 单次交换）。</summary>
+    Start,
+
+    /// <summary>尾部（顶针 / 堆叠逆推）。</summary>
+    Tail,
+
+    /// <summary>真实物理回放。</summary>
+    Replay,
+
+    /// <summary>半形模板缺失（理论 II §3 的四类模板没覆盖）。</summary>
+    TemplateMissing
+}
+
+/// <summary>一条两列半形的可构造性证据等级。</summary>
+public enum Solver4HalfKind
+{
+    /// <summary>
+    /// 内容列满足 n = 4 的带柱列判据 S（论文定理 3）：
+    /// 该半形可以由「内容列 + 满柱」的四件套经真实交换链拼出（子配方可回放）。
+    /// </summary>
+    PillarPieces,
+
+    /// <summary>理论 II §3 的第四类模板「顶部安全封盖追加」：由更低的同形前驱经真实 Pin / Stack 得到。</summary>
+    TemplateFour,
+
+    /// <summary>
+    /// 只有两列规则 A + 整半稳定（理论 II §2.1 的 4q4l 充要判据，
+    /// §3 声称四类模板覆盖全体 4q5l 半形）。这是**理论断言级**证据：
+    /// 没有随配方给出逐格构造步序。
+    /// </summary>
+    TheoryDirect
+}
+
+/// <summary>一条两列半形（或基础上料）的构造计划。</summary>
+/// <param name="Half">半形本体：内容只落在 <paramref name="Start"/> 起的两个象限。</param>
+/// <param name="Start">该半形第一列的象限号。</param>
+/// <param name="Kind">证据等级。</param>
+/// <param name="Note">判定说明（写进报告）。</param>
+/// <param name="Recipe">真实子配方；<see cref="Solver4HalfKind.TheoryDirect"/> 为 null。</param>
+public sealed record Solver4HalfPlan(
+    ShapeDocument Half,
+    int Start,
+    Solver4HalfKind Kind,
+    string Note,
+    Recipe? Recipe);
+
+/// <summary>
+/// 交换起点节点（<see cref="RecipeKind.Solver4Swap"/>）的明细。
+///
+/// <para>
+/// 全部形状都写在**切点框架**里：<see cref="Operand"/> = Rotate(目标, −<see cref="Axis"/>)，
+/// 于是切缝固定落在第 2 与第 3 象限之间，<see cref="LeftHalf"/> 占象限 0–1、
+/// <see cref="RightHalf"/> 占象限 2–3。
+/// </para>
+///
+/// <para>
+/// 真实物理语义：<see cref="LeftStart"/> = 左半形 + 东侧满柱（脚手架），
+/// <see cref="RightStart"/> = 西侧满柱 + 右半形。两次 <see cref="ShapePhysics.Cut"/>
+/// 分别剥掉脚手架，再由一次 <see cref="ShapeExchange.Exchange"/> 交叉拼合，
+/// 所需输出必须逐格等于 <see cref="Operand"/>（拼合后不再结算）。
+/// </para>
+public sealed record Solver4SwapDetails(
+    int Axis,
+    ShapeDocument Operand,
+    ShapeDocument LeftHalf,
+    ShapeDocument RightHalf,
+    ShapeDocument LeftStart,
+    ShapeDocument RightStart,
+    ShapeDocument Product,
+    ShapeDocument? Waste,
+    Solver4HalfKind LeftKind,
+    Solver4HalfKind RightKind);
+
+/// <summary>
+/// 基础原子节点（<see cref="RecipeKind.Atom"/>）的明细：
+/// 半形（两列）或末端堆叠的标准上料（单层 / 双层）。
+/// 回放用真实物理判定「规则 A + 一次下落不动」，不复制判定逻辑。
+/// </summary>
+public sealed record Solver4AtomDetails(
+    string Note,
+    Solver4HalfKind? Kind = null);
+
+/// <summary>Solver4 的求解选项。</summary>
+public sealed record Solver4Options
+{
+    public static Solver4Options Default { get; } = new();
+
+    /// <summary>
+    /// 严格模式：半形必须有具体构造证据（S 四件套或模板四），
+    /// 不接受只看「规则 A + 整半稳定」的理论断言。4q5l 复核用。
+    /// </summary>
+    public bool RequireHalfEvidence { get; init; }
+
+    /// <summary>
+    /// 是否为可构造的半形附带真实交换链子配方（<see cref="Solver4HalfKind.PillarPieces"/>）。
+    /// 关掉可以省一次交换链搜索，判定结论不变。
+    /// </summary>
+    public bool BuildHalfRecipes { get; init; } = true;
+
+    /// <summary>模板四（降格 + 顶针 / 堆叠）的递归深度上限。</summary>
+    public int MaxHalfTemplateDepth { get; init; } = 1;
+
+    /// <summary>求解后是否再跑一遍完整回放（验收要求：失败数必须为 0）。</summary>
+    public bool SelfVerify { get; init; } = true;
+
+    /// <summary>把每个候选的否决原因也写进 Notes（人工诊断用，批量跑时关掉）。</summary>
+    public bool DebugNotes { get; init; }
+}
+
+/// <summary>Solver4 的结论。</summary>
+public sealed record Solver4Verdict(
+    Solver4Outcome Outcome,
+    Recipe? Recipe,
+    Solver4Stage FailStage,
+    string Reason,
+    IReadOnlyList<string> Notes)
+{
+    public bool IsSolved => Outcome == Solver4Outcome.Solved;
+
+    /// <summary>配方里顶针次数（理论 II 的「尾部顶针次数」）。</summary>
+    public int Rank => Recipe?.Rank ?? 0;
+
+    public static Solver4Verdict Of(
+        Solver4Outcome outcome,
+        Recipe? recipe,
+        Solver4Stage stage,
+        string reason,
+        List<string> notes)
+    {
+        return new Solver4Verdict(outcome, recipe, stage, reason, notes.ToArray());
+    }
+}
+
+/// <summary>
+/// 图形 → 逐格文本（诊断 / 失败文档用）。
+/// <c>T</c> 普通角、<c>c</c> 晶体、<c>P</c> 针、<c>.</c> 空；层之间用 <c>|</c> 分隔，z0 在前。
+/// </summary>
+public static class Solver4Text
+{
+    /// <summary>单格字符。</summary>
+    public static char Cell(
+        ShapeDocument shape,
+        int layer,
+        int part)
+    {
+        return shape[layer, part].Type switch
+        {
+            CellType.Empty => '.',
+            CellType.Pin => 'P',
+            CellType.Crystal => 'c',
+            _ => 'T'
+        };
+    }
+
+    /// <summary>某一层的四（n）个字符。</summary>
+    public static string Layer(ShapeDocument shape, int layer)
+    {
+        var buffer = new char[shape.PartCount];
+
+        for (int part = 0; part < shape.PartCount; part++)
+        {
+            buffer[part] = Cell(shape, layer, part);
+        }
+
+        return new string(buffer);
+    }
+
+    /// <summary>整图：<c>z0..zH-1</c> 顺序，层用 <c>|</c> 分隔。</summary>
+    public static string Describe(ShapeDocument shape)
+    {
+        var builder = new System.Text.StringBuilder();
+
+        for (int layer = 0; layer < shape.LayerCount; layer++)
+        {
+            if (layer > 0)
+            {
+                builder.Append('|');
+            }
+
+            builder.Append(Layer(shape, layer));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>整图：<c>zH-1..z0</c> 顺序（人看图习惯，顶层在前），层用 <c>|</c> 分隔。</summary>
+    public static string DescribeTopDown(ShapeDocument shape)
+    {
+        var builder = new System.Text.StringBuilder();
+
+        for (int layer = shape.LayerCount - 1; layer >= 0; layer--)
+        {
+            if (layer < shape.LayerCount - 1)
+            {
+                builder.Append('|');
+            }
+
+            builder.Append(Layer(shape, layer));
+        }
+
+        return builder.ToString();
+    }
+}
+

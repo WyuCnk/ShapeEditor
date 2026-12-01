@@ -11,6 +11,9 @@ obj/
 publish/
 artifacts/
 
+# 本机离线 NuGet 源配置（见 docs/migration-tools-report.md §9；联网环境不需要）
+NuGet.config
+
 # Android packages
 *.apk
 *.aab

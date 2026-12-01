@@ -15,6 +15,16 @@ internal static class Program
     private static int Main(string[] args)
     {
         /*
+         * Solver4 校验探针（不是测试项）：
+         *   --solver4 witnesses / bin / sample / enumerate
+         * 详见 Solver4Probe 的注释。
+         */
+        if (Solver4Probe.TryRun(args, out int solver4ExitCode))
+        {
+            return solver4ExitCode;
+        }
+
+        /*
          * P1 迁移探针（不是测试项）：
          *   SHAPE_MIGRATION_P1=search / all
          * 只在这些环境变量存在时进入。
@@ -178,6 +188,11 @@ internal static class Program
             ("CLI:sort 排序去重", CliCommandTests.SortDeduplicatesAndSorts),
             ("CLI:compare 自身比较", CliCommandTests.CompareIdenticalBinsReportsZeroDifferences),
             ("CLI:export CSV 可读", CliCommandTests.ExportWritesReadableCsv),
+
+            // Tools：Excel 竖式图导出（EPPlus 只在 ShapeEditor.Tools）。
+            ("Tools:竖式图单元格规则", ToolsTests.ConverterMapsCellTypes),
+            ("Tools:失败清单 CSV 读取", ToolsTests.FailureCsvReadsHexAndShortCode),
+            ("Tools:失败清单 xlsx 结构", ToolsTests.FailureReportWorkbookHasTwoSheets),
 
             ("存档:往返一致", SaveFileTests.RoundTripKeepsDocument),
             ("存档:拒绝未知版本", SaveFileTests.RejectsUnknownVersion),
@@ -408,6 +423,17 @@ internal static class Program
             ("卡片:只有 v4 半边的角用角产物", CardHierarchyTests.OnlyV4HalfCornersUseCornerProducts),
             ("卡片:n=6 六角两层", CardHierarchyTests.SixQuadrantCardsAreComplete),
             ("卡片:校验失败降级", CardHierarchyTests.FailedCardsDropInputsAndExplain),
+
+            // Solver4（理论 II §4）：四象限任意层的完备逆推求解器。
+            ("Solver4:4q4l 跨半针撑门拱见证", Solver4Tests.GateArchWitnessSolvesAndReplays),
+            ("Solver4:规则 A 否定悬空晶体", Solver4Tests.RuleARejectsFloatingCrystal),
+            ("Solver4:K 类否定悬空粘连组", Solver4Tests.SupportClassRejectsHoveringGroup),
+            ("Solver4:K 类接受接地满柱", Solver4Tests.SupportClassAcceptsGroundedBlock),
+            ("Solver4:尾针上界公式", Solver4Tests.PinBoundMatchesTheory),
+            ("Solver4:回放拒绝被篡改的明细", Solver4Tests.ReplayRejectsTamperedDetails),
+            ("Solver4:4q1l 全枚举 256 条", Solver4Tests.OneLayerEnumerationAllSolvable),
+            ("Solver4:4q2l 抽样全部回放通过", Solver4Tests.TwoLayerSampleAlwaysReplays),
+            ("Solver4:非四象限报不支持", Solver4Tests.NonFourQuadrantsIsUnsupported),
 
             // 共享展示模型 ShapeEditor.Presentation（迁移自 Web，行为不变）。
             ("展示:交换半边文案", PresentationTests.ExchangeHalfTextRules),

@@ -4,6 +4,7 @@ using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Research.Verify;
 using ShapeEditor.Core.Storage;
+using ShapeEditor.Tools.Excel;
 
 namespace ShapeEditor.Cli.Commands;
 
@@ -16,6 +17,9 @@ namespace ShapeEditor.Cli.Commands;
 ///   → ExperimentRegistry.CreateDocumentCheck 生成的判据
 ///
 /// CLI 里不 new 任何规则：实验名只做查表，规则快照/描述都来自注册表。
+///
+/// --xlsx：全量校验（不是 stop-on-first-failure）结束后，把保留的失败样本
+/// 交给 ShapeEditor.Tools 写成「失败清单 + 竖式图」xlsx。
 /// </summary>
 public sealed class VerifyCommand : ICommand
 {
@@ -33,6 +37,7 @@ public sealed class VerifyCommand : ICommand
         new("dataset", true, "稳定/坍落判据使用的数据集：grouped（默认）或 simplified", "NAME"),
         new("limit", true, "只处理前 N 条（0 或不传 = 全量）", "N"),
         new("samples", true, "打印前 N 个失败样本短代码（默认 10，最多保留 1024）", "N"),
+        new("xlsx", true, "把失败图形写成 xlsx（失败清单 + 竖式图，走 ShapeEditor.Tools）", "PATH"),
         new("progress", true, "每处理多少条打印一次进度（默认 1000000）", "N"),
         new("cancel", false, "诊断用：触发取消路径（同 Ctrl+C）"),
         new("cancel-after", true, "配合 --cancel：处理 N 条后取消（默认 0）", "N"),
@@ -44,7 +49,7 @@ public sealed class VerifyCommand : ICommand
 
     public string Usage =>
         "verify --file data/p4_l4/grouped/unswappable-shapes.bin " +
-        "--experiment canonical [--layer 4 --part 4] [--limit N]";
+        "--experiment canonical [--layer 4 --part 4] [--limit N] [--xlsx failures.xlsx]";
 
     public IReadOnlyList<OptionDefinition> Options => OptionArray;
 
@@ -54,6 +59,8 @@ public sealed class VerifyCommand : ICommand
         CLI 只按名字取实验，不 new 规则。
         长任务支持 Ctrl+C：取消后打印已处理数量并以退出码 1 结束。
         --cancel / --cancel-after 是让取消路径可自动验证的诊断开关，行为与 Ctrl+C 相同。
+        --xlsx 用全量校验的保留样本（最多 1024 个）生成「失败清单 + 竖式图」xlsx；
+        失败数超过保留上限时，xlsx 只包含样本，命令会打印提示。
         """;
 
     public int Execute(CommandContext context)
@@ -172,6 +179,16 @@ public sealed class VerifyCommand : ICommand
             context.Output.WriteLine($"    {line}");
 
         WriteFailedSamples(report, config, displaySamples, context);
+
+        if (options.Has("xlsx"))
+        {
+            WriteFailureWorkbook(
+                options.GetRequired("xlsx"),
+                definition.Name,
+                report,
+                config,
+                context);
+        }
 
         reporter.Finish(
             report.ProcessedCount,
@@ -298,6 +315,61 @@ public sealed class VerifyCommand : ICommand
         Array.Copy(batch, offset, slice, 0, length);
 
         return slice;
+    }
+
+    /// <summary>
+    /// 把失败样本写成 xlsx（--xlsx）：
+    /// - 「失败清单」一行一个失败；
+    /// - 「竖式图」按 10 个/行、100 行/sheet 平铺，每个图形带 #序号 + 短代码标题。
+    ///
+    /// 失败样本来自 VerifyReport.FailedShapes（最多 1024 个），所以失败数更多时
+    /// 只写保留的样本，并打印提示；真实失败数仍以 FailedCount 为准。
+    /// </summary>
+    private static void WriteFailureWorkbook(
+        string path,
+        string stageName,
+        VerifyReport report,
+        ShapeConfig config,
+        CommandContext context)
+    {
+        var failures = new List<FailureRecord>(report.FailedShapes.Count);
+
+        int index = 0;
+
+        string reason = $"未通过实验「{stageName}」的规则";
+
+        foreach (ulong value in report.FailedShapes.Sort().StreamItems())
+        {
+            index++;
+
+            failures.Add(new FailureRecord
+            {
+                Index = index,
+                Value = value,
+                ShortCode = ShapeBridge.ToShortCode(value, config),
+                Cells = FailureRecord.CountFilled(value, config),
+                Stage = stageName,
+                Reason = reason,
+                Expected = "通过",
+                Actual = "失败",
+            });
+        }
+
+        new FailureReportExcelWriter().Write(path, config, failures);
+
+        var info = new FileInfo(path);
+
+        context.Output.WriteLine(
+            $"  失败 xlsx：{path}（{failures.Count:N0} 行清单 + " +
+            $"{failures.Count:N0} 个竖式图）");
+        context.Output.WriteLine($"  失败 xlsx 大小：{info.Length:N0} 字节");
+
+        if (report.FailedShapesAreSampled)
+        {
+            context.Output.WriteLine(
+                $"  注意：失败 {report.FailedCount:N0} 条，xlsx 只包含保留的 " +
+                $"{report.FailedShapes.Count:N0} 个样本。");
+        }
     }
 
     private static void WriteFailedSamples(

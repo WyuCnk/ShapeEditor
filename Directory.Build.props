@@ -30,4 +30,21 @@
 				$(_ProductVersionPatch)))))</AndroidVersionCode>
 	</PropertyGroup>
 
+	<!--
+	  本机离线包缓存（只在 artifacts/nuget-feed 存在时生效）。
+
+	  原因：这台机器的用户级全局缓存目录（C:\Users\<user>\.nuget\packages）在当前受限写
+	  环境下不可写，且 schannel 无法完成 TLS 握手（访问不了 nuget.org），
+	  EPPlus 8.6.0 只能从仓库内的离线源还原。
+	  有了 Exists 条件后：
+	  - 本机（有 artifacts/nuget-feed）→ 用仓库内包缓存，并关掉必然失败的漏洞数据查询；
+	  - 联网机器（没有该目录）→ 完全走默认全局缓存，行为与以前一致。
+
+	  对应的本地离线源见仓库根目录 NuGet.config（该文件已加入 .gitignore，不进仓库）。
+	-->
+	<PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)artifacts/nuget-feed')">
+		<RestorePackagesPath>$(MSBuildThisFileDirectory)artifacts/nuget-packages</RestorePackagesPath>
+		<NuGetAudit>false</NuGetAudit>
+	</PropertyGroup>
+
 </Project>

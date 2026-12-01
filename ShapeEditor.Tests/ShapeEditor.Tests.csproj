@@ -21,6 +21,12 @@
 		<ProjectReference Include="..\ShapeEditor.Cli\ShapeEditor.Cli.csproj" />
 		<ProjectReference Include="..\ShapeEditor.Presentation\ShapeEditor.Presentation.csproj" />
 		<ProjectReference Include="..\ShapeEditor.Wpf\ShapeEditor.Wpf.csproj" />
+
+		<!--
+		  Tools 通过项目引用拿到（EPPlus 只在 ShapeEditor.Tools 的 PackageReference 里）；
+		  测试项目本身不出现任何 PackageReference。
+		-->
+		<ProjectReference Include="..\ShapeEditor.Tools\ShapeEditor.Tools.csproj" />
 	</ItemGroup>
 
 </Project>

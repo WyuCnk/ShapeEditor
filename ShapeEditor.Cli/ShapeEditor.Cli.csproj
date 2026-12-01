@@ -11,13 +11,15 @@
 	</PropertyGroup>
 
 	<!--
-	  CLI 只引用 Core：
+	  CLI 引用 Core 与 Tools：
 	  - 参数解析、路径布局、进度/取消都在本项目管理；
 	  - 搜索 / 集合 / 比较 / 校验 / 存储全部复用 P0/P1 的 Core API；
-	  - 不引入任何第三方包（Excel 留给以后的可选包）。
+	  - 第三方包（EPPlus）只放在 ShapeEditor.Tools，本项目通过项目引用间接使用，
+	    这里不出现任何 PackageReference。
 	-->
 	<ItemGroup>
 		<ProjectReference Include="..\ShapeEditor.Core\ShapeEditor.Core.csproj" />
+		<ProjectReference Include="..\ShapeEditor.Tools\ShapeEditor.Tools.csproj" />
 	</ItemGroup>
 
 </Project>
