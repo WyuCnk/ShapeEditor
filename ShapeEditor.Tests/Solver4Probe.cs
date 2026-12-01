@@ -475,54 +475,20 @@ internal static class Solver4Probe
 
         ShapeConfig config = stream.Config;
 
+        long declared = stream.Header.Count;
+
+        long total = options.Limit > 0
+            ? Math.Min(options.Limit, declared)
+            : declared;
+
         trace($"读取 {options.File}");
-        trace($"配置 {config.Layer}x{config.Part}；文件头条数 {stream.Header.Count:N0}");
+        trace($"配置 {config.Layer}x{config.Part}；文件头条数 {declared:N0}");
+        trace(
+            $"本次处理 {total:N0} 条；模式 {options.Mode}；线程 {options.Threads}；" +
+            $"进度间隔 {options.ProgressStep:N0}；流式读取（峰值内存与文件大小无关）");
 
-        var batches = new List<ulong[]>();
-
-        long total = 0;
-
-        foreach (ulong[] batch in stream.Batches)
-        {
-            if (options.Limit > 0 && total >= options.Limit)
-            {
-                break;
-            }
-
-            batches.Add(batch);
-            total += batch.Length;
-        }
-
-        if (options.Limit > 0 && total > options.Limit)
-        {
-            total = options.Limit;
-        }
-
-        trace($"本次处理 {total:N0} 条；模式 {options.Mode}；线程 {options.Threads}");
-
-        return Process(
-            total,
-            index => ValueAt(batches, index),
-            config,
-            options,
-            trace);
-    }
-
-    private static ulong ValueAt(List<ulong[]> batches, long index)
-    {
-        long offset = index;
-
-        foreach (ulong[] batch in batches)
-        {
-            if (offset < batch.Length)
-            {
-                return batch[offset];
-            }
-
-            offset -= batch.Length;
-        }
-
-        throw new ArgumentOutOfRangeException(nameof(index));
+        // 流式：逐批读、逐批按连续块并行，不把整个文件读进内存。
+        return ProcessStream(stream.Batches, total, config, options, trace);
     }
 
     private static int RunSample(RunOptions options, Action<string> trace)
@@ -659,7 +625,49 @@ internal static class Solver4Probe
         return code;
     }
 
-    /// <summary>逐条跑 Solver4 + 独立回放；返回退出码并带出判定字节数组。</summary>
+    /// <summary>
+    /// 连续分块：<c>chunk = ceil(total / threads)</c>，
+    /// 线程 k 处理 <c>[k·chunk, min((k+1)·chunk, total))</c>。
+    ///
+    /// <para>
+    /// 保证：各块互不重叠、并集恰好覆盖 <c>[0, total)</c>；
+    /// <c>total</c> 不能被 <c>threads</c> 整除时余数全部落到最后一块；
+    /// <c>total &lt; threads</c> 时返回的块数等于 <c>total</c>（不产生空块）。
+    /// </para>
+    /// </summary>
+    internal static (long Start, long End)[] ComputeChunks(
+        long total,
+        int threads)
+    {
+        int count = Math.Clamp(threads, 1, 32);
+
+        if (total <= 0)
+        {
+            return Array.Empty<(long, long)>();
+        }
+
+        long chunk = (total + count - 1) / count;
+
+        var result = new List<(long, long)>();
+
+        for (int worker = 0; worker < count; worker++)
+        {
+            long start = worker * chunk;
+
+            if (start >= total)
+            {
+                break;
+            }
+
+            long end = Math.Min(start + chunk, total);
+
+            result.Add((start, end));
+        }
+
+        return result.ToArray();
+    }
+
+    /// <summary>逐条跑 Solver4 + 独立回放（整段一次性读入的入口：抽样 / 枚举）。</summary>
     internal static int ProcessShapes(
         long total,
         Func<long, ulong> get,
@@ -668,248 +676,375 @@ internal static class Solver4Probe
         Action<string> trace,
         out byte[] verdicts)
     {
-        var solverOptions = new Solver4Options
+        var stats = new RunStats
+        {
+            Total = total,
+            ReportStep = options.ProgressStep,
+            NextReport = options.ProgressStep
+        };
+
+        RunCore(0, 0, get, config, options, BuildSolverOptions(options), stats);
+
+        stats.Watch.Stop();
+
+        verdicts = Array.Empty<byte>();
+
+        return Report(stats, options, trace);
+    }
+
+    /// <summary>
+    /// 流式入口：按批次读（每批 ≤ 65,536 条），每批再按连续块并行。
+    /// 峰值内存与文件大小无关（4q5l 的 1.9 GB 文件也只占几十 MB）。
+    /// </summary>
+    internal static int ProcessStream(
+        IEnumerable<ulong[]> batches,
+        long total,
+        ShapeConfig config,
+        RunOptions options,
+        Action<string> trace)
+    {
+        var solverOptions = BuildSolverOptions(options);
+
+        var stats = new RunStats
+        {
+            Total = total,
+            ReportStep = options.ProgressStep,
+            NextReport = options.ProgressStep
+        };
+
+        long offset = 0;
+
+        foreach (ulong[] batch in batches)
+        {
+            if (stats.Cancellation.IsCancellationRequested || offset >= total)
+            {
+                break;
+            }
+
+            long count = batch.Length;
+
+            if (offset + count > total)
+            {
+                count = total - offset;
+            }
+
+            ulong[] slice = batch;
+
+            RunCore(
+                count,
+                offset,
+                index => slice[index],
+                config,
+                options,
+                solverOptions,
+                stats);
+
+            offset += count;
+        }
+
+        stats.Watch.Stop();
+
+        return Report(stats, options, trace);
+    }
+
+    /// <summary>汇总输出 + 失败文档。</summary>
+    private static int Report(
+        RunStats stats,
+        RunOptions options,
+        Action<string> trace)
+    {
+        long failureCount;
+
+        if (options.Mode == "failfast")
+        {
+            failureCount = stats.FirstFailure is null ? 0 : 1;
+        }
+        else if (options.ExpectProducible)
+        {
+            failureCount = stats.Unsolvable + stats.HalfUnproven +
+                           stats.Unsupported + stats.ReplayFailed + stats.ReplayBad;
+        }
+        else
+        {
+            failureCount = stats.ReplayBad + stats.ReplayFailed +
+                           (options.IncludeGaps ? stats.HalfUnproven : 0);
+        }
+
+        double seconds = Math.Max(stats.Watch.Elapsed.TotalSeconds, 0.001);
+
+        trace(string.Empty);
+        trace("== 判定分布 ==");
+        trace($"  可制作（回放通过）    {stats.Solved:N0}");
+        trace($"  不可制作（穷尽否定）  {stats.Unsolvable:N0}");
+        trace($"  半形未证明            {stats.HalfUnproven:N0}");
+        trace($"  可制作但回放失败      {stats.ReplayFailed:N0}");
+        trace($"  超出范围              {stats.Unsupported:N0}");
+        trace(
+            "  合计                  " +
+            $"{stats.Solved + stats.Unsolvable + stats.HalfUnproven + stats.ReplayFailed + stats.Unsupported:N0}" +
+            $" / {stats.Total:N0}");
+        trace(string.Empty);
+        trace("== 尾部顶针次数（rank）==");
+        trace($"  rank 0（无需尾针）    {stats.Rank0:N0}");
+        trace($"  rank 1                {stats.Rank1:N0}");
+        trace($"  rank ≥ 2              {stats.Rank2Plus:N0}");
+        trace(string.Empty);
+        trace("== 半形证据（按交换起点计）==");
+        trace($"  交换起点节点          {stats.Swaps:N0}");
+        trace($"  S 四件套（PillarPieces）{stats.AtomPillar:N0}");
+        trace($"  模板四（TemplateFour） {stats.AtomTemplate:N0}");
+        trace($"  理论断言（TheoryDirect）{stats.AtomTheory:N0}");
+        trace(string.Empty);
+        trace("== 真实物理回放 ==");
+        trace($"  回放check次 {stats.ReplayChecked:N0}；失败 {stats.ReplayBad + stats.ReplayFailed:N0}");
+        trace(
+            $"  线程 {Math.Clamp(options.Threads, 1, 32)}；" +
+            $"用时 {stats.Watch.Elapsed.TotalSeconds:F1}s；" +
+            $"吞吐 {stats.Processed / seconds:N0} 条/秒");
+        trace($"  判定指纹（记录级 累加-异或）{stats.DigestText}");
+
+        if (options.ExpectProducible)
+        {
+            trace(
+                "  口径：数据集即正例 ⇒ 判不可做 / 半形未证明 / 超范围 都算失败" +
+                $"（判不可做 {stats.Unsolvable:N0} 条）");
+        }
+
+        WriteFailures(stats, options, trace);
+
+        trace($"  失败记录 {failureCount:N0}（上限 {options.MaxFailures:N0}）");
+
+        if (stats.TruncatedFailures > 0)
+        {
+            trace($"  已截断：还有至少 {stats.TruncatedFailures:N0} 条失败未写入文档");
+        }
+
+        bool failFastHit =
+            options.Mode == "failfast" && stats.FirstFailure is not null;
+
+        return failFastHit || failureCount > 0
+            ? 1
+            : 0;
+    }
+    /// <summary>一次校验任务的累计统计（各线程只写自己的局部量，最后汇总到这里）。</summary>
+    internal sealed class RunStats
+    {
+        public long Total;
+
+        public long Processed;
+
+        public long Solved;
+
+        public long Unsolvable;
+
+        public long HalfUnproven;
+
+        public long ReplayFailed;
+
+        public long Unsupported;
+
+        public long Rank0;
+
+        public long Rank1;
+
+        public long Rank2Plus;
+
+        public long Swaps;
+
+        public long AtomPillar;
+
+        public long AtomTheory;
+
+        public long AtomTemplate;
+
+        public long ReplayChecked;
+
+        public long ReplayBad;
+
+        public long TruncatedFailures;
+
+        public readonly List<FailureRecord> Failures = new();
+
+        public readonly object FailureLock = new();
+
+        public FailureRecord? FirstFailure;
+
+        public CancellationTokenSource Cancellation { get; } = new();
+
+        /// <summary>
+        /// 判定指纹：每条记录一个独立的 64 位混合值，用「累加 + 异或」聚合。
+        /// 与线程数、分块边界都无关（每条独立贡献），所以两次跑同一份数据必须完全相同。
+        /// </summary>
+        public ulong DigestSum;
+
+        public ulong DigestXor;
+
+        public string DigestText => $"{DigestSum:X16}-{DigestXor:X16}";
+
+        public Stopwatch Watch { get; } = Stopwatch.StartNew();
+
+        public long NextReport;
+
+        public long ReportStep = 200_000;
+
+        public readonly object ProgressLock = new();
+    }
+
+    /// <summary>线程局部计数（不共享，线程结束时一次性汇总）。</summary>
+    private sealed class LocalCounters
+    {
+        public long Solved;
+
+        public long Unsolvable;
+
+        public long HalfUnproven;
+
+        public long ReplayFailed;
+
+        public long Unsupported;
+
+        public long Rank0;
+
+        public long Rank1;
+
+        public long Rank2Plus;
+
+        public long ReplayChecked;
+
+        public long ReplayBad;
+
+        public readonly EvidenceCounts Evidence = new();
+
+        public void MergeInto(RunStats stats)
+        {
+            Interlocked.Add(ref stats.Solved, Solved);
+            Interlocked.Add(ref stats.Unsolvable, Unsolvable);
+            Interlocked.Add(ref stats.HalfUnproven, HalfUnproven);
+            Interlocked.Add(ref stats.ReplayFailed, ReplayFailed);
+            Interlocked.Add(ref stats.Unsupported, Unsupported);
+            Interlocked.Add(ref stats.Rank0, Rank0);
+            Interlocked.Add(ref stats.Rank1, Rank1);
+            Interlocked.Add(ref stats.Rank2Plus, Rank2Plus);
+            Interlocked.Add(ref stats.ReplayChecked, ReplayChecked);
+            Interlocked.Add(ref stats.ReplayBad, ReplayBad);
+            Interlocked.Add(ref stats.Swaps, Evidence.Swaps);
+            Interlocked.Add(ref stats.AtomPillar, Evidence.Pillar);
+            Interlocked.Add(ref stats.AtomTheory, Evidence.Theory);
+            Interlocked.Add(ref stats.AtomTemplate, Evidence.Template);
+        }
+    }
+
+    private static Solver4Options BuildSolverOptions(RunOptions options)
+    {
+        return new Solver4Options
         {
             RequireHalfEvidence = options.Strict,
             BuildHalfRecipes = !options.Fast,
             SelfVerify = !options.NoSelfVerify
         };
+    }
 
-        byte[] verdictBytes = new byte[total];
-
-        Stopwatch stopwatch = Stopwatch.StartNew();
-
-        long solved = 0;
-        long unsolvable = 0;
-        long halfUnproven = 0;
-        long replayFailed = 0;
-        long unsupported = 0;
-
-        long rank0 = 0;
-        long rank1 = 0;
-        long rank2Plus = 0;
-
-        long swaps = 0;
-        long atomPillar = 0;
-        long atomTheory = 0;
-        long atomTemplate = 0;
-
-        long replayChecked = 0;
-        long replayBad = 0;
-
-        var failures = new List<FailureRecord>();
-
-        var failureLock = new object();
-
-        FailureRecord? firstFailure = null;
-
-        using var cancellation = new CancellationTokenSource();
-
-        var progressLock = new object();
-        long processed = 0;
-        long nextReport = 200_000;
-
-        int threads = Math.Clamp(
-            options.Threads,
-            1,
-            32);
+    /// <summary>
+    /// 跑一段连续区间 <c>[baseIndex, baseIndex + total)</c>。
+    ///
+    /// <para>
+    /// 分块：<c>chunk = ceil(total / threads)</c>，线程 k 处理
+    /// <c>[k·chunk, min((k+1)·chunk, total))</c>（见 <see cref="ComputeChunks"/>）。
+    /// 每线程只写自己的局部计数与本次调用内的一段判定字节；
+    /// FailFast 用 <see cref="Interlocked.CompareExchange"/> 抢首个失败后取消所有线程。
+    /// </para>
+    /// </summary>
+    internal static void RunCore(
+        long total,
+        long baseIndex,
+        Func<long, ulong> get,
+        ShapeConfig config,
+        RunOptions options,
+        Solver4Options solverOptions,
+        RunStats stats)
+    {
+        int threads = Math.Clamp(options.Threads, 1, 32);
 
         var parallelOptions = new ParallelOptions
         {
             MaxDegreeOfParallelism = threads
         };
 
+        (long Start, long End)[] chunks = ComputeChunks(total, threads);
+
+        var chunkSums = new ulong[chunks.Length];
+        var chunkXors = new ulong[chunks.Length];
+
         try
         {
             Parallel.For(
                 0,
-                threads,
+                chunks.Length,
                 parallelOptions,
                 worker =>
                 {
-                    long localSolved = 0;
-                    long localUnsolvable = 0;
-                    long localUnproven = 0;
-                    long localReplayFailed = 0;
-                    long localUnsupported = 0;
-                    long localRank0 = 0;
-                    long localRank1 = 0;
-                    long localRank2 = 0;
-                    var localEvidence = new EvidenceCounts();
-                    long localReplayChecked = 0;
-                    long localReplayBad = 0;
-                    long localFailures = 0;
+                    (long chunkStart, long chunkEnd) = chunks[worker];
 
-                    for (long index = worker; index < total; index += threads)
+                    var local = new LocalCounters();
+
+                    ulong chunkSum = 0;
+                    ulong chunkXor = 0;
+
+                    for (long localIndex = chunkStart;
+                         localIndex < chunkEnd;
+                         localIndex++)
                     {
-                        if (cancellation.IsCancellationRequested)
+                        if (stats.Cancellation.IsCancellationRequested)
                         {
                             break;
                         }
 
-                        ulong value = get(index);
+                        long index = baseIndex + localIndex;
 
-                        ShapeDocument document =
-                            ShapeBridge.ToDocument(value, config);
+                        ulong value = get(localIndex);
 
-                        Solver4Verdict verdict = Solver4.Solve(document, solverOptions);
+                        byte code = Handle(
+                            index,
+                            value,
+                            config,
+                            solverOptions,
+                            options,
+                            stats,
+                            local);
 
-                        verdictBytes[index] = Pack(verdict.Outcome, verdict.FailStage);
+                        ulong fingerprint = Mix(index, code);
 
-                        switch (verdict.Outcome)
+                        chunkSum += fingerprint;
+                        chunkXor ^= fingerprint;
+
+                        long processed = Interlocked.Increment(ref stats.Processed);
+
+                        if (processed >= stats.NextReport)
                         {
-                            case Solver4Outcome.Solved:
-                                localSolved++;
-
-                                if (verdict.Rank <= 0)
-                                {
-                                    localRank0++;
-                                }
-                                else if (verdict.Rank == 1)
-                                {
-                                    localRank1++;
-                                }
-                                else
-                                {
-                                    localRank2++;
-                                }
-
-                                CountRecipe(verdict.Recipe!, localEvidence);
-
-                                localReplayChecked++;
-
-                                if (!Replay.Verify(
-                                        verdict.Recipe!,
-                                        document,
-                                        out IReadOnlyList<string> errors))
-                                {
-                                    localReplayBad++;
-                                    localFailures++;
-
-                                    Record(new FailureRecord(
-                                        index,
-                                        value.ToString("X16", CultureInfo.InvariantCulture),
-                                        ShapeBridge.ToShortCode(value, config),
-                                        Solver4Text.DescribeTopDown(document),
-                                        "replay",
-                                        string.Join("；", errors),
-                                        Solver4Text.DescribeTopDown(document),
-                                        string.Empty));
-                                }
-
-                                break;
-
-                            case Solver4Outcome.HalfUnproven:
-                                localUnproven++;
-
-                                if (options.IncludeGaps)
-                                {
-                                    localFailures++;
-
-                                    Record(new FailureRecord(
-                                        index,
-                                        value.ToString("X16", CultureInfo.InvariantCulture),
-                                        ShapeBridge.ToShortCode(value, config),
-                                        Solver4Text.DescribeTopDown(document),
-                                        "template-missing",
-                                        verdict.Reason,
-                                        Solver4Text.DescribeTopDown(document),
-                                        string.Empty));
-                                }
-
-                                break;
-
-                            case Solver4Outcome.ReplayFailed:
-                                localReplayFailed++;
-                                localFailures++;
-
-                                Record(new FailureRecord(
-                                    index,
-                                    value.ToString("X16", CultureInfo.InvariantCulture),
-                                    ShapeBridge.ToShortCode(value, config),
-                                    Solver4Text.DescribeTopDown(document),
-                                    "replay",
-                                    verdict.Reason,
-                                    Solver4Text.DescribeTopDown(document),
-                                    string.Empty));
-
-                                break;
-
-                            case Solver4Outcome.Unsupported:
-                                localUnsupported++;
-                                break;
-
-                            default:
-                                localUnsolvable++;
-                                break;
-                        }
-
-                        Interlocked.Increment(ref processed);
-
-                        if (processed >= nextReport)
-                        {
-                            lock (progressLock)
+                            lock (stats.ProgressLock)
                             {
-                                if (processed >= nextReport)
+                                if (processed >= stats.NextReport)
                                 {
-                                    nextReport += 200_000;
+                                    stats.NextReport += stats.ReportStep;
+
+                                    double elapsed = Math.Max(
+                                        stats.Watch.Elapsed.TotalSeconds,
+                                        0.001);
 
                                     Console.WriteLine(
-                                        $"  … 已处理 {processed:N0} / {total:N0}" +
-                                        $"（{stopwatch.Elapsed.TotalSeconds:F1}s）");
+                                        $"  … 已处理 {processed:N0} / {stats.Total:N0}" +
+                                        $"（{elapsed:F1}s，" +
+                                        $"{processed / elapsed:N0} 条/秒，" +
+                                        $"工作集 {Environment.WorkingSet / 1048576.0:F0} MB）");
                                 }
                             }
                         }
                     }
 
-                    Interlocked.Add(ref solved, localSolved);
-                    Interlocked.Add(ref unsolvable, localUnsolvable);
-                    Interlocked.Add(ref halfUnproven, localUnproven);
-                    Interlocked.Add(ref replayFailed, localReplayFailed);
-                    Interlocked.Add(ref unsupported, localUnsupported);
-                    Interlocked.Add(ref rank0, localRank0);
-                    Interlocked.Add(ref rank1, localRank1);
-                    Interlocked.Add(ref rank2Plus, localRank2);
-                    Interlocked.Add(ref swaps, localEvidence.Swaps);
-                    Interlocked.Add(ref atomPillar, localEvidence.Pillar);
-                    Interlocked.Add(ref atomTheory, localEvidence.Theory);
-                    Interlocked.Add(ref atomTemplate, localEvidence.Template);
-                    Interlocked.Add(ref replayChecked, localReplayChecked);
-                    Interlocked.Add(ref replayBad, localReplayBad);
+                    local.MergeInto(stats);
 
-                    if (localFailures > 0)
-                    {
-                        // 失败明细已在 Record 里加锁写入；这里只保证计数。
-                        _ = localFailures;
-                    }
-
-                    return;
-
-                    void Record(FailureRecord record)
-                    {
-                        if (options.Mode == "failfast")
-                        {
-                            if (Interlocked.CompareExchange(
-                                    ref firstFailure,
-                                    record,
-                                    null) is null)
-                            {
-                                cancellation.Cancel();
-                            }
-
-                            return;
-                        }
-
-                        lock (failureLock)
-                        {
-                            if (failures.Count >= options.MaxFailures)
-                            {
-                                return;
-                            }
-
-                            failures.Add(record);
-                        }
-                    }
+                    chunkSums[worker] = chunkSum;
+                    chunkXors[worker] = chunkXor;
                 });
         }
         catch (OperationCanceledException)
@@ -917,49 +1052,231 @@ internal static class Solver4Probe
             // FailFast：正常路径。
         }
 
-        stopwatch.Stop();
+        for (int chunk = 0; chunk < chunks.Length; chunk++)
+        {
+            stats.DigestSum += chunkSums[chunk];
+            stats.DigestXor ^= chunkXors[chunk];
+        }
+    }
 
-        // 记录总失败数（failfast 只可能 1 条）
-        long failureCount = options.Mode == "failfast"
-            ? (firstFailure is null ? 0 : 1)
-            : replayBad + replayFailed +
-              (options.IncludeGaps ? halfUnproven : 0);
+    /// <summary>记录级 64 位指纹：只依赖 (index, 判定码)，与分块/线程无关。</summary>
+    private static ulong Mix(long index, byte code)
+    {
+        ulong z = (ulong)index * 0x9E3779B97F4A7C15UL +
+                  (code + 0x9E37UL) * 0xBF58476D1CE4E5B9UL;
 
-        trace(string.Empty);
-        trace("== 判定分布 ==");
-        trace($"  可制作（回放通过）    {solved:N0}");
-        trace($"  不可制作（穷尽否定）  {unsolvable:N0}");
-        trace($"  半形未证明            {halfUnproven:N0}");
-        trace($"  可制作但回放失败      {replayFailed:N0}");
-        trace($"  超出范围              {unsupported:N0}");
-        trace($"  合计                  {solved + unsolvable + halfUnproven + replayFailed + unsupported:N0} / {total:N0}");
-        trace(string.Empty);
-        trace("== 尾部顶针次数（rank）==");
-        trace($"  rank 0（无需尾针）    {rank0:N0}");
-        trace($"  rank 1                {rank1:N0}");
-        trace($"  rank ≥ 2              {rank2Plus:N0}");
-        trace(string.Empty);
-        trace("== 半形证据（按交换起点计）==");
-        trace($"  交换起点节点          {swaps:N0}");
-        trace($"  S 四件套（PillarPieces）{atomPillar:N0}");
-        trace($"  模板四（TemplateFour） {atomTemplate:N0}");
-        trace($"  理论断言（TheoryDirect）{atomTheory:N0}");
-        trace(string.Empty);
-        trace("== 真实物理回放 ==");
-        trace($"  回放check次 {replayChecked:N0}；失败 {replayBad + replayFailed:N0}");
-        trace($"  线程 {threads}；用时 {stopwatch.Elapsed.TotalSeconds:F1}s；" +
-              $"吞吐 {total / Math.Max(stopwatch.Elapsed.TotalSeconds, 0.001):N0} 条/秒");
-        trace($"  判定摘要（FNV-1a）{Digest(verdictBytes):X16}");
+        z ^= z >> 30;
+        z *= 0xBF58476D1CE4E5B9UL;
+        z ^= z >> 27;
+        z *= 0x94D049BB133111EBUL;
+        z ^= z >> 31;
 
-        WriteFailures(failures, firstFailure, options, trace);
+        return z;
+    }
 
-        trace($"  失败记录 {failureCount:N0}（上限 {options.MaxFailures:N0}）");
+    /// <summary>处理一条：判定 + 独立回放 + 计数 + 失败记录，返回判定字节。</summary>
+    private static byte Handle(
+        long index,
+        ulong value,
+        ShapeConfig config,
+        Solver4Options solverOptions,
+        RunOptions options,
+        RunStats stats,
+        LocalCounters local)
+    {
+        ShapeDocument document = ShapeBridge.ToDocument(value, config);
 
-        verdicts = verdictBytes;
+        long startedAt = Stopwatch.GetTimestamp();
 
-        bool failFastHit = options.Mode == "failfast" && firstFailure is not null;
+        Solver4Verdict verdict = Solver4.Solve(document, solverOptions);
 
-        return failFastHit || (replayBad + replayFailed) > 0 ? 1 : 0;
+        double elapsedMs =
+            (Stopwatch.GetTimestamp() - startedAt) * 1000.0 /
+            Stopwatch.Frequency;
+
+        string cells = Solver4Text.DescribeTopDown(document);
+
+        string hex = value.ToString("X16", CultureInfo.InvariantCulture);
+
+        string shortCode = ShapeBridge.ToShortCode(value, config);
+
+        /*
+         * 「数据集即正例」口径：Unsolved 之外的任何结论都算漏判。
+         * 这时候不再区分「可做但回放失败」和「判不可做」，一律记失败。
+         */
+        if (options.ExpectProducible && verdict.Outcome != Solver4Outcome.Solved)
+        {
+            RecordFailure(
+                stats,
+                options,
+                new FailureRecord(
+                    index,
+                    hex,
+                    shortCode,
+                    cells,
+                    StageText(verdict),
+                    $"rank {verdict.Rank}；{verdict.Reason}" +
+                    $"（求解 {elapsedMs:F2} ms；H = {document.LayerCount}）" +
+                    (verdict.Notes.Count > 0
+                        ? "；notes: " + string.Join(" / ", verdict.Notes.Take(3))
+                        : string.Empty),
+                    cells,
+                    string.Empty));
+        }
+
+        switch (verdict.Outcome)
+        {
+            case Solver4Outcome.Solved:
+                local.Solved++;
+
+                if (verdict.Rank <= 0)
+                {
+                    local.Rank0++;
+                }
+                else if (verdict.Rank == 1)
+                {
+                    local.Rank1++;
+                }
+                else
+                {
+                    local.Rank2Plus++;
+                }
+
+                CountRecipe(verdict.Recipe!, local.Evidence);
+
+                local.ReplayChecked++;
+
+                if (!Replay.Verify(
+                        verdict.Recipe!,
+                        document,
+                        out IReadOnlyList<string> errors))
+                {
+                    local.ReplayBad++;
+
+                    RecordFailure(
+                        stats,
+                        options,
+                        new FailureRecord(
+                            index,
+                            hex,
+                            shortCode,
+                            cells,
+                            "replay",
+                            $"{string.Join("；", errors)}（求解 {elapsedMs:F2} ms）",
+                            cells,
+                            string.Empty));
+                }
+
+                break;
+
+            case Solver4Outcome.HalfUnproven:
+                local.HalfUnproven++;
+
+                if (options.IncludeGaps && !options.ExpectProducible)
+                {
+                    RecordFailure(
+                        stats,
+                        options,
+                        new FailureRecord(
+                            index,
+                            hex,
+                            shortCode,
+                            cells,
+                            "template-missing",
+                            verdict.Reason,
+                            cells,
+                            string.Empty));
+                }
+
+                break;
+
+            case Solver4Outcome.ReplayFailed:
+                local.ReplayFailed++;
+
+                if (!options.ExpectProducible)
+                {
+                    RecordFailure(
+                        stats,
+                        options,
+                        new FailureRecord(
+                            index,
+                            hex,
+                            shortCode,
+                            cells,
+                            "replay",
+                            verdict.Reason,
+                            cells,
+                            string.Empty));
+                }
+
+                break;
+
+            case Solver4Outcome.Unsupported:
+                local.Unsupported++;
+                break;
+
+            default:
+                local.Unsolvable++;
+                break;
+        }
+
+        return Pack(verdict.Outcome, verdict.FailStage);
+    }
+
+    /// <summary>把 Solver4 的失败阶段映射成失败文档里的 <c>stage</c> 文本。</summary>
+    private static string StageText(Solver4Verdict verdict)
+    {
+        return verdict.Outcome switch
+        {
+            Solver4Outcome.HalfUnproven => "template-missing",
+            Solver4Outcome.Unsupported => "unsupported",
+            Solver4Outcome.ReplayFailed => "replay",
+            Solver4Outcome.Solved => "replay",
+            _ => verdict.FailStage switch
+            {
+                Solver4Stage.RuleA => "ruleA",
+                Solver4Stage.Support => "support",
+                Solver4Stage.Start => "start",
+                Solver4Stage.Tail => "tail",
+                Solver4Stage.Replay => "replay",
+                Solver4Stage.TemplateMissing => "template-missing",
+                _ => "unknown"
+            }
+        };
+    }
+
+    /// <summary>
+    /// 记录一次失败：FailFast 抢到首个失败就取消所有线程；
+    /// Full 模式加锁收集，受 <see cref="RunOptions.MaxFailures"/> 限制。
+    /// </summary>
+    private static void RecordFailure(
+        RunStats stats,
+        RunOptions options,
+        FailureRecord record)
+    {
+        if (options.Mode == "failfast")
+        {
+            if (Interlocked.CompareExchange(
+                    ref stats.FirstFailure,
+                    record,
+                    null) is null)
+            {
+                stats.Cancellation.Cancel();
+            }
+
+            return;
+        }
+
+        lock (stats.FailureLock)
+        {
+            if (stats.Failures.Count >= options.MaxFailures)
+            {
+                stats.TruncatedFailures++;
+                return;
+            }
+
+            stats.Failures.Add(record);
+        }
     }
 
     /// <summary>统计配方里交换起点与半形证据等级的计数器。</summary>
@@ -1035,11 +1352,14 @@ internal static class Solver4Probe
     }
 
     private static void WriteFailures(
-        List<FailureRecord> failures,
-        FailureRecord? firstFailure,
+        RunStats stats,
         RunOptions options,
         Action<string> trace)
     {
+        List<FailureRecord> failures = stats.Failures;
+
+        FailureRecord? firstFailure = stats.FirstFailure;
+
         if (options.Mode == "failfast")
         {
             if (firstFailure is null)
@@ -1169,7 +1489,17 @@ internal static class Solver4Probe
 
         public int MaxFailures { get; private set; } = 100_000;
 
+        /// <summary>进度打印间隔（条）。大文件默认 20 万，4q5l 全量用 --progress 5000000。</summary>
+        public long ProgressStep { get; private set; } = 200_000;
+
         public bool IncludeGaps { get; private set; }
+
+        /// <summary>
+        /// 数据集即正例：把 Unsolvable / HalfUnproven / Unsupported 也算失败。
+        /// `unswappable-shapes.bin` 里的图形都是「能做出来」的（只是不能靠简单交换做出来），
+        /// 所以按这套口径，算法判不可做就是漏判。
+        /// </summary>
+        public bool ExpectProducible { get; private set; }
 
         public bool Strict { get; private set; }
 
@@ -1249,8 +1579,19 @@ internal static class Solver4Probe
                         options.MaxFailures = int.Parse(Next(), CultureInfo.InvariantCulture);
                         break;
 
+                    case "--progress":
+                        options.ProgressStep = Math.Max(
+                            1,
+                            long.Parse(Next(), CultureInfo.InvariantCulture));
+                        break;
+
                     case "--include-gaps":
                         options.IncludeGaps = true;
+                        break;
+
+                    case "--expect-producible":
+                    case "--all-producible":
+                        options.ExpectProducible = true;
                         break;
 
                     case "--strict":

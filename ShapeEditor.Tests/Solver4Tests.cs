@@ -269,4 +269,52 @@ internal static class Solver4Tests
 
         Assert.Equal(Solver4Outcome.Unsupported, verdict.Outcome);
     }
+
+    /// <summary>并行分块必须「不重不漏」地覆盖全部元素。</summary>
+    public static void ParallelChunksCoverEveryIndexOnce()
+    {
+        long[] totals = { 0, 1, 2, 7, 8, 9, 100, 1_000_003, 2_002_457 };
+
+        int[] threadCounts = { 1, 2, 3, 4, 7, 8, 16, 32 };
+
+        foreach (long total in totals)
+        {
+            foreach (int threads in threadCounts)
+            {
+                (long Start, long End)[] chunks =
+                    Solver4Probe.ComputeChunks(total, threads);
+
+                if (total <= 0)
+                {
+                    Assert.Equal(0, chunks.Length);
+                    continue;
+                }
+
+                Assert.True(
+                    chunks.Length <= Math.Max(1, Math.Min(threads, (int)Math.Min(total, int.MaxValue))),
+                    $"块数 {chunks.Length} 超过线程数 {threads}（total={total}）");
+
+                long expected = 0;
+
+                foreach ((long start, long end) in chunks)
+                {
+                    Assert.Equal(
+                        expected,
+                        start,
+                        $"块起点不连续：期望 {expected}，实际 {start}（total={total}, threads={threads}）");
+
+                    Assert.True(
+                        end > start,
+                        $"出现空块（total={total}, threads={threads}）");
+
+                    expected = end;
+                }
+
+                Assert.Equal(
+                    total,
+                    expected,
+                    $"分块没有覆盖到末尾（total={total}, threads={threads}）");
+            }
+        }
+    }
 }

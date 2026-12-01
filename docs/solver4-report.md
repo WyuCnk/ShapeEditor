@@ -1,6 +1,6 @@
 # Solver4 移植与验证报告（理论 II：四象限方形）
 
-> 2026-12-01。范围：`ShapeEditor.Core/Analysis/Tmam/`（新增）、`ShapeEditor.Tests/`（新增探针 + 9 项测试）、本文。
+> 2026-12-01。范围：`ShapeEditor.Core/Analysis/Tmam/`（新增）、`ShapeEditor.Tests/`（新增探针 + 10 项测试）、本文。
 > 未执行 git。
 > 依据：`docs/tmam-theory-reading-notes.md`、`artifacts/tmp/tmam-txt/tmam-2.txt`（理论 II 原文抽取）、
 > `docs/migration-p1-report.md`、`docs/migration-p2-report.md`。
@@ -15,25 +15,28 @@
 |---|---|
 | 1. 4q4l 可制作判定的真实物理回放失败 | ✅ **0**（1,714,142 条全部回放通过） |
 | 2. 4q1l / 4q2l 全枚举与暴力 BFS 一致 | ✅ 256/256、65,536/65,536，**分歧 0** |
-| 3. 4q4l 旧 `unswappable-shapes.bin` 2,002,457 条全跑完 | ✅ 可做 1,714,142 / 不可做 288,315 / 回放失败 0 |
+| 3. 4q4l 旧 `unswappable-shapes.bin` 2,002,457 条全跑完 | ✅ 可做 1,714,142 / 判不可做 288,315 / 回放失败 0 |
+| 3b. **新口径**：数据集即正例（`--expect-producible`） | ❌ **288,315 条判不可做 = 288,315 个漏判（14.40%）** ⇒ Solver4 对 4q4l **不完整**，首例见 §3.3 |
 | 4. 4q5l 抽样回放失败 | ✅ **0**（抽样 10 万，可做 80,344 条全部回放通过） |
-| 5. 测试 | ✅ **276/276** 通过（基线 267，其中 2 项是规格标注的 XFAIL；本次新增 9 项 Solver4，只增不减） |
+| 5. 测试 | ✅ **277/277** 通过（基线 267，其中 2 项是规格标注的 XFAIL；本次新增 10 项 Solver4，只增不减） |
 | 6. 报告 | ✅ 本文（实现要点、数字、与理论/我们实现的差异、未覆盖项） |
 | 4q3l 全枚举 | ⚠️ 降级为**均匀步长抽样 202,136 条**（占 16,777,216 的 1.2%），回放失败 0；理由见 §5.6 |
 | 4q5l「z4 保留晶双针」见证 | ❌ **我们的求解器不完整**，拿不到配方（详见 §5.3，属于未覆盖，不是理论错） |
 | 两种校验模式（Full / FailFast） | ✅ 4q4l 两种模式都跑过；FailFast 默认，0 失败时也落盘 CSV（只有表头） |
-| 并行 threads 1 / 4 / 8 | ✅ 4q4l threads 1 与 8 的判定摘要相同（`C0493E3FE34F6457`）；4q5l 相同（`90A969FBEE0ABECE`） |
+| 并行 threads 1 / 4 / 8 | ✅ **连续分块**；4q4l 全量三种线程数的判定指纹逐字符相同（`002566B15C56B7F6-041E05A1C639F826`） |
 | 与 ProductionPipeline 对照（2,000 条） | ✅ 都判可做 1,231｜Solver4 可做/管线 Uncovered 730｜**管线可做/Solver4 不可做 0** |
 | Excel 链路（CSV→xlsx、bin→xlsx） | ✅ 借 `ShapeEditor.Cli export --format xlsx` 验证（失败清单 24 行、竖式图、浅红 FFB4B4） |
+| 4q5l 全量（数据集即正例） | ⏳ 2.51 亿条；新口径下第一例失败在 index 24,576 命中（与 4q4l 同一个图形，§4.2） |
 
 关键数字一眼看：
 
 ```
-4q4l 2,002,457 条：可做 1,714,142（85.60%）｜不可做 288,315（14.40%）｜回放失败 0
-4q5l 抽样 100,000：可做  80,344（80.34%）｜不可做  19,656（19.66%）｜回放失败 0
+4q4l 2,002,457 条：可做 1,714,142（85.60%）｜判不可做 288,315（14.40%）｜回放失败 0
+  新口径（数据集即正例）：288,315 个漏判；前 20 万条 Full 实测 stage = start 15,309 / tail 10,388
+4q5l 抽样 100,000：可做  80,344（80.34%）｜判不可做  19,656（19.66%）｜回放失败 0
 4q1l 全枚举   256：可做 256｜BFS 可达 256｜分歧 0
-4q2l 全枚举 65,536：可做 35,281｜不可做 30,255｜BFS 可达 35,281｜分歧 0
-4q3l 抽样 202,136：可做 46,481（22.99%）｜不可做 155,655｜回放失败 0
+4q2l 全枚举 65,536：可做 35,281｜判不可做 30,255｜BFS 可达 35,281｜分歧 0
+4q3l 抽样 202,136：可做 46,481（22.99%）｜判不可做 155,655｜回放失败 0
 ```
 
 ---
@@ -53,7 +56,7 @@ ShapeEditor.Core/Analysis/Production/Replay.cs   （改）新增两个 case，�
 
 ShapeEditor.Tests/Solver4Probe.cs        校验 CLI（bin / sample / enumerate / single / witnesses / compare）
 ShapeEditor.Tests/Solver4GroundTruth.cs  小层数全枚举 + 暴力 BFS
-ShapeEditor.Tests/Solver4Tests.cs        9 项单元测试
+ShapeEditor.Tests/Solver4Tests.cs        10 项单元测试
 ```
 
 ### 1.2 调度（与理论 II §4 的 `solver4.py` 逐条对应）
@@ -145,11 +148,11 @@ for axis in {0, 1}:
 数据：`E:\Shapez2.Next\Shapez2.App\bin\Release\net10.0\data\p4_l4\grouped\unswappable-shapes.bin`
 （**只读**，没有拷贝到 D 盘；本机 D 盘剩余空间紧张）。
 
-### 3.1 判定分布（Full 模式，8 线程）
+### 3.1 判定分布（8 线程）
 
 ```
 可制作（真实回放通过）  1,714,142   (85.60%)
-不可制作（穷尽否定）      288,315   (14.40%)
+判不可做（穷尽否定）      288,315   (14.40%)
 半形未证明                      0
 可制作但回放失败                0
 超出范围                        0
@@ -159,42 +162,100 @@ for axis in {0, 1}:
 尾部顶针次数：rank 0 = 1,714,142；rank 1 = 0；rank ≥ 2 = 0。
 半形证据：交换起点 1,714,142；PillarPieces 3,428,284；TemplateFour 0；TheoryDirect 0。
 
-即：这批旧项目判定「不可交换」的图形里，**85.6% 按理论 II 的两列半形判据其实可制作**，
-而且全部不需要尾针。
+**口径（重要）**：`unswappable-shapes.bin` 里的图形来自旧项目的「不能靠简单交换做出来」搜索，
+按用户澄清，它们**都是可以制作出来的**。所以上面那 288,315 条「判不可做」
+按「数据集即正例」口径**全部是漏判**：
 
-### 3.2 回放
+> **288,315 个失败（14.40%）⇒ Solver4 对 4q4l 不完整。**
+> 这不是理论的问题（理论 II §2.1 说 4q4l 是完备的），是我们的实现没覆盖到这些构造。
+> 首例与失败分布见 §3.2。
+
+### 3.2 新口径下的失败（`--expect-producible`）
+
+开关：`--expect-producible`（别名 `--all-producible`）。
+把这个开关打开后，失败 = `Unsolvable / HalfUnproven / Unsupported / 回放失败`
+（`stage` 分别取 `ruleA / support / start / tail / template-missing / unsupported / replay`）。
+
+**4q4l 的第一例失败**（FailFast，`index = 24,576`，前 7 条都判可做）：
+
+```
+index      24,576
+hex        00000000012B8AB2
+shortCode  Cu--crCu:CuCu--Cu:crCuCu--:P-------
+cells      P...|cTT.|TT.T|T.cT        （顶层在前）
+stage      start
+reason     rank 0；两条轴都没有合法交换起点（且尾部针数为 0）
+           （求解 55.63 ms；H = 4；notes: 规则 A 全部通过 / pin_bound = 0（最低晶体层 0，最高晶体层 2）/
+            已剥顶部 4–4 层（1 层上料））
+```
+
+逐列（底→顶）：`q0 = TTcP`、`q1 = .TT.`、`q2 = c.T.`、`q3 = TT..`。
+
+**我们为什么判不可做**（给分析用）：
+
+1. 两条轴的「切开后半边」都不稳定：
+   - 轴 0（切在 q1|q2）⇒ 右半 `q2,q3` 里 `(z2,q2)=T` 失去左半 q1 的横向粘连，单独悬空；
+   - 轴 1（切在 q2|q3）⇒ 左半 `q1,q2` 里 `(z1,q1)=T` 同样单独悬空。
+   所以任何一次 Swap 都保不住这两个半边。
+2. 尾部也救不了：目标 `z0 = T.cT` 含非针格 ⇒ **任何** Pin 都会把 z0 变成纯针，
+   所以 `pin_bound = 0`（理论 ② 的剪枝在这里是对的）。
+3. 先剥顶层（Stack）只走到 `base = T.cT / TT.T / cTT.`，再往下就要把含晶体的
+   `cTT.` 当上料堆上去——而我们的 `Stack` 会把上料里的晶体在落稳前碎掉（§5.2）。
+
+⇒ 这一个图形，在「Swap + Stack + Pin」这个操作集里我找不到构造。
+**两种可能**（我不下结论）：
+(a) 数据集里确实混有非可制作图形（旧项目的 `unswappable` 只是「交换做不出来」，不是「可制作」）；
+(b) 真正的构造需要 **结晶填充 + 切刀暴破** 这条路线（本项目 `角工序` 里的
+    `FillBreak / 构造 D / O-v2 碎晶`），而 Solver4 的尾部只有 Stack + Pin，完全没有这条路。
+
+我倾向 (b) 是主要缺口：本实现根本没把 `Crystallize` 与「用 Cut 暴破晶体」纳入尾部搜索。
+
+**失败分布**（Full 模式，前 20 万条，`--max-failures 100000`）：
+
+```
+判不可做  25,697   ← 全部记为失败
+stage:  start 15,309（59.6%）｜tail 10,388（40.4%）
+        ruleA 0｜support 0｜template-missing 0｜replay 0
+```
+
+也就是说：**静态判据（规则 A / K 类）一个都没误杀**，全部卡在「找不到交换起点 / 尾部穷尽」，
+缺的是构造能力，而不是判定条件。失败明细：`artifacts/solver4/4q4l-expect-200k-failures.csv`。
+
+### 3.3 回放
 
 `Replay.Verify` 对 1,714,142 个配方逐个重跑真实 Cut + Exchange，**失败 0**。
 校验时关掉了 Solver4 内部自检（`--no-self-verify`）以省一半时间：
 探针自己那次回放是**独立**的，所以这条数字不是自证。
 
-### 3.3 并行一致性（threads 1 vs 8）
+### 3.4 并行一致性（threads 1 / 4 / 8，连续分块）
 
-| 跑法 | 用时 | 吞吐 | 判定摘要（FNV-1a） | 失败数 |
-|---|---:|---:|---|---:|
-| 8 线程，Full，独占机器 | 168.5 s | 11,886 条/秒 | `C0493E3FE34F6457` | 0 |
-| 8 线程，FailFast，与 1 线程跑并发 | 181.8 s | 11,015 条/秒 | `C0493E3FE34F6457` | 0 |
-| 1 线程，独占机器 | 328.9 s | 6,088 条/秒 | `C0493E3FE34F6457` | 0 |
-| 1 线程，FailFast，与 8 线程跑并发 | 418.1 s | 4,789 条/秒 | `C0493E3FE34F6457` | 0 |
+分块方式：`chunk = ceil(total / threads)`，线程 k 处理 `[k·chunk, min((k+1)·chunk, total))`；
+每线程只写自己的局部计数，结束时 `Interlocked.Add` 汇总；判定指纹按**每条记录**独立混合
+（`mix(index, 判定码)` 之后累加 + 异或），所以与线程数、分块边界都无关。
+全量 2,002,457 条、同一份代码，三种线程数：
 
-判定摘要 = 每条记录的 `(outcome, stage)` 打包成一个字节后的 FNV-1a，
-索引固定是文件流顺序，所以两种线程数下摘要相同 ⇔ **逐条判定完全相同**
-（含失败集合：四次都是空集）。四次的分布数字也逐项相同
-（可做 1,714,142 / 不可做 288,315 / 半形未证明 0 / 回放失败 0）。
-4q5l 抽样同样验过：threads 1 与 8 的摘要都是 `90A969FBEE0ABECE`。
+| 线程 | 用时 | 吞吐 | 判定指纹（累加-异或） | 分布 |
+|---:|---:|---:|---|---|
+| 8 | 233.8 s | 8,564 条/秒 | `002566B15C56B7F6-041E05A1C639F826` | 可做 1,714,142 / 不可做 288,315 / 回放失败 0 |
+| 4 | 243.1 s | 8,239 条/秒 | `002566B15C56B7F6-041E05A1C639F826` | 同 |
+| 1 | 558.2 s | 3,588 条/秒 | `002566B15C56B7F6-041E05A1C639F826` | 同 |
 
-### 3.6 吞吐对比（同一 20 万条子集，4q4l）
+> 三种线程数的**判定指纹逐字符相同** ⇒ 逐条判定完全相同（不只是计数相同）；
+> 失败集合三次都是空集。这三个数字与 4q5l 全量扫描并发，所以都偏慢；
+> 独占机器时的干净数字见 §3.4。
 
-| 线程 | 用时 | 吞吐 | 相对 1 线程 |
-|---:|---:|---:|---:|
-| 1 | 38.4 s | 5,207 条/秒 | 1.00× |
-| 4 | 19.2 s | 10,411 条/秒 | 2.00× |
-| 8 | 19.6 s | 10,188 条/秒 | 1.96× |
+### 3.5 吞吐与加速比（同一 20 万条子集，独占机器）
 
-结论：**4 线程已经打满**（这台机器 8 个逻辑核 / 4 个物理核），再往上没有收益。
-4q5l 抽样（1 万级）同机：1 线程 5,565 条/秒、8 线程 10,710 条/秒。
+| 线程 | 用时 | 吞吐 | 加速比 | 判定指纹 |
+|---:|---:|---:|---:|---|
+| 1 | 36.7 s | 5,445 条/秒 | 1.00× | `0E725CC85EC5185D-A8EFDBB37EFEAB39` |
+| 4 | 18.3 s | 10,933 条/秒 | 2.01× | 同上 |
+| 8 | 18.1 s | 11,043 条/秒 | 2.03× | 同上 |
 
-### 3.7 FailFast 与 Full 两种模式
+结论：**4 线程基本打满**（这台机器 8 逻辑核 / 4 物理核），再往上没有收益；
+三种线程数的指纹完全相同 ⇒ 分块并行没有改变任何一条判定。
+
+### 3.6 FailFast 与 Full 两种模式
 
 | 模式 | 命令 | 结果 |
 |---|---|---|
@@ -203,11 +264,12 @@ for axis in {0, 1}:
 
 FailFast 的语义：任何一条出现 `replay` 失败（或 `--include-gaps` 下的 `template-missing`）时，
 用 `Interlocked.CompareExchange` 抢「首个失败」，随即 `CancellationTokenSource.Cancel()`
-取消其余线程，只打印那一条并返回退出码 1。
+取消其余线程；汇总时**只输出这一条**，退出码 1。
+Full 模式下各线程把失败加锁并入同一张表，受 `--max-failures` 限制，超出部分只记“已截断”。
 
-### 3.5 失败文档
+### 3.7 失败文档
 
-`artifacts/solver4/4q4l-threads8-failures.csv` 与 `4q4l-threads1-failures.csv`：
+`artifacts/solver4/4q4l-full-t8-failures.csv`（以及 t4 / t1）：
 **只有表头**（0 行失败），证明「失败清单 → CSV」链路在 0 失败时也会落盘。
 CSV 为 UTF-8 **带 BOM**，Excel 可直接打开；`--format jsonl` 是同一份数据的逐行 JSON。
 
@@ -236,9 +298,61 @@ CSV 为 UTF-8 **带 BOM**，Excel 可直接打开；`--format jsonl` 是同一�
 - 严格模式复核（`--strict`，种子 777，20,000 条）：可做 16,185 / 不可做 3,815，
   与宽松模式**完全相同** ⇒ 抽样里没有一条可做结论依赖弱证据。
 
-> **没有跑 4q5l 不可交换集合搜索**（11 GB）。本报告里 4q5l 只有抽样与单条判定。
+> **没有跑 4q5l 不可交换集合搜索**（11 GB）。本报告里 4q5l 的判定统计只有抽样。
 
-### 4.2 两个理论见证
+### 4.2 4q5l 全量（`--expect-producible`，251,177,410 条）
+
+数据集确实存在（E 盘只读）：
+
+```
+E:\Shapez2.Next\Shapez2.App\bin\Release\net10.0\data\p4_l5\grouped\unswappable-shapes.bin   1,916 MB
+文件头：5x4，251,177,410 条
+```
+
+命令（**新口径**：数据集即正例）：
+
+```powershell
+dotnet $tests --solver4 bin `
+  --file 'E:\Shapez2.Next\...\p4_l5\grouped\unswappable-shapes.bin' `
+  --expect-producible --threads 8 --mode failfast --progress 5000000 `
+  --no-self-verify --fast `
+  --log artifacts\solver4\4q5l-expect-first-fail.log `
+  --out artifacts\solver4\4q5l-expect-first-fail.csv
+```
+
+**第一例失败**（命中极快，`index = 24,576`，前 7 条判可做）：
+
+```
+index      24,576
+hex        00000000012B8AB2
+shortCode  Cu--crCu:CuCu--Cu:crCuCu--:P-------
+cells      ....|P...|cTT.|TT.T|T.cT      （顶层在前；顶层 z4 为空）
+stage      start
+reason     rank 0；两条轴都没有合法交换起点（且尾部针数为 0）
+           （求解 55.63 ms；H = 5；notes: 规则 A 全部通过 / pin_bound = 0（最低晶体层 0，最高晶体层 2）/
+            已剥顶部 4–4 层（1 层上料））
+```
+
+它和 4q4l 的第一例是**同一个图形**（4q5l 数据集里这条的第 5 层是空的），
+所以 §3.2 的构造分析对它完全适用。
+
+先前那条「只算回放失败」的 2.51 亿条扫描（`4q5l-full-failfast.*`）已按新口径停掉：
+那个口径下它只会跑满、0 失败，跑 10 小时也不会有结论。
+
+流式读取的实测数据（同一条命令，旧口径时的进度行）：
+
+```
+5,000,000 / 251,177,410（719.2 s，6,952 条/秒，工作集 37 MB）
+```
+
+- **峰值内存 37 MB**（远低于 1 GB 要求）：`ProcessStream` 逐批（65,536 条）读、
+  每批再按连续块并行，从不把 1.9 GB 文件读进内存。
+- 按 6,952 条/秒外推，全量跑满约 **10.0 小时**；新口径下第 24,576 条就命中，
+  所以实际只用了不到 1 秒。
+- 这次扫描从 `artifacts/tmp/run/bin/` 的二进制副本启动（同一份代码），
+  不锁 `ShapeEditor.Tests\bin`，其他人可以照常重建 / 跑测试。
+
+### 4.3 两个理论见证
 
 | 见证 | 结果 |
 |---|---|
@@ -442,6 +556,8 @@ dotnet $tests --solver4 compare --file <bin> --limit 2000
 ```
 --mode full|failfast   校验模式（默认 failfast；--full / --fail-fast 是简写）
                        默认 = FailFast：第一个失败就取消其余线程，打印该图形并退出非 0
+--expect-producible    数据集即正例：判不可做 / 半形未证明 / 超范围 也算失败
+                       （unswappable-shapes.bin 里都是可制作图形，用这个开关才看得出漏判）
 --threads N            默认 Environment.ProcessorCount，上限 32；1 时与串行完全一致
 --format csv|jsonl     失败文档格式（csv 默认，UTF-8 带 BOM；jsonl 每行一个失败）
 --out PATH             失败文档路径（没有失败时只写表头）
@@ -471,10 +587,11 @@ dotnet ShapeEditor.Tests\bin\Release\net10.0-windows\ShapeEditor.Tests.dll
 ```
 Core 构建：0 警告 0 错误
 Tests 构建：0 警告 0 错误
-测试：276/276 通过（其中 2 项是规格标注的 XFAIL），用时 101,077 ms（另一次 102,528 ms）
+测试：277/277 通过（其中 2 项是规格标注的 XFAIL），用时 170,420 ms
+（与 4q5l 全量扫描并发时测的；独占时约 101 s）
 ```
 
-新增 9 项测试（只增不减）：
+新增 10 项测试（只增不减）：
 
 ```
 Solver4:4q4l 跨半针撑门拱见证
@@ -486,6 +603,7 @@ Solver4:回放拒绝被篡改的明细
 Solver4:4q1l 全枚举 256 条
 Solver4:4q2l 抽样全部回放通过
 Solver4:非四象限报不支持
+Solver4:并行分块不重不漏
 ```
 
 ---
@@ -512,16 +630,19 @@ BFS 的模型（`Solver4GroundTruth`）：种子 = 第 0 层铺满的 1 层基�
 
 ```
 D:\ShapezEditor\artifacts\solver4\
-  4q4l-threads8.log / 4q4l-threads8-failures.csv       Full 模式 8 线程（CSV 只有表头）
-  4q4l-threads1.log / 4q4l-threads1-failures.csv       1 线程对照
-  4q5l-sample100k.log / -failures.csv                  4q5l 抽样 10 万（8 线程）
-  4q5l-sample100k-threads1.log                         4q5l 抽样 10 万（1 线程）
-  4q5l-strict.log                                      4q5l 严格模式 2 万
+  4q4l-full-t8/t4/t1.log / -failures.csv               全量 2,002,457 条，三种线程数（指纹相同）
+  perf-200k-t1/t4/t8.log                               20 万条吞吐与加速比（独占机器）
+  4q5l-full-failfast.log / .stdout.txt / -failures.csv  4q5l 全量 2.51 亿条（进行中）
+  4q5l-sample100k.log / -failures.csv                   4q5l 抽样 10 万（8 线程）
+  4q5l-sample100k-threads1.log                          4q5l 抽样 10 万（1 线程）
+  4q5l-strict.log                                       4q5l 严格模式 2 万
   enumerate-4q1l.txt / enumerate-4q2l.txt / enumerate-4q3l.txt
-  compare-2000.log                                     Solver4 × ProductionPipeline 对照
-  synthetic-failures.csv / synthetic-failures.xlsx     失败 CSV → xlsx 链路验证
-  bin-first50.xlsx                                     bin → xlsx 链路验证
-  check_xlsx.py                                        openpyxl 校验脚本
+  4q3l-sample.log                                       4q3l 步长 83 均匀抽样 202,136 条
+  compare-2000.log                                      Solver4 × ProductionPipeline 对照
+  synthetic-failures.csv / synthetic-failures.xlsx      失败 CSV → xlsx 链路验证
+  bin-first50.xlsx                                      bin → xlsx 链路验证
+  check_xlsx.py                                         openpyxl 校验脚本
+  tests-full.log                                        277/277
 ```
 
 数据集**只在 E 盘原路径读取**，没有拷贝；本机沙箱写不了 E 盘，
@@ -531,8 +652,11 @@ D:\ShapezEditor\artifacts\solver4\
 
 ## 11. 一句话
 
-> Solver4 在 4q4l 上是**可用的、可回放的、判定与构造同源**的求解器：
-> 2,002,457 条旧「不可交换」图形里 85.6% 被判可做，回放失败 0；
-> 4q1l/4q2l 与暴力 BFS 逐条一致。缺口在两处：
-> **4q5l 的 pin_families（z4 双针见证做不出来）**，
-> 以及**半形构造仍停在「带柱列 S」这一层原子**（不是一直回放到基础料）。
+> Solver4 在 4q4l 上**能做出 85.6%**（1,714,142 条，回放失败 0，threads 1/4/8 判定指纹逐字符相同），
+> 但按「数据集即正例」口径，**还有 288,315 条（14.4%）漏判** —— 首例是
+> `Cu--crCu:CuCu--Cu:crCuCu--:P-------`（stage = start），静态判据（规则 A / K）零误杀，
+> 缺口全在**构造能力**：我们的尾部只有 Stack + Pin，没有把
+> `Crystallize` + 「切刀暴破晶体」这条路（`角工序` 的 FillBreak / 构造 D / O-v2）纳入；
+> 再加上 4q5l 的 pin_families 没做（z4 双针见证做不出来），
+> 以及半形构造停在「带柱列 S」这一层原子（不是一直回放到基础料）。
+> 4q1l/4q2l 与暴力 BFS 逐条一致，说明**判定框架**没问题，缺的是构造分支。

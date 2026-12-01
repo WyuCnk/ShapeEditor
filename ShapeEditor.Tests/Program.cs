@@ -434,6 +434,7 @@ internal static class Program
             ("Solver4:4q1l 全枚举 256 条", Solver4Tests.OneLayerEnumerationAllSolvable),
             ("Solver4:4q2l 抽样全部回放通过", Solver4Tests.TwoLayerSampleAlwaysReplays),
             ("Solver4:非四象限报不支持", Solver4Tests.NonFourQuadrantsIsUnsupported),
+            ("Solver4:并行分块不重不漏", Solver4Tests.ParallelChunksCoverEveryIndexOnce),
 
             // 共享展示模型 ShapeEditor.Presentation（迁移自 Web，行为不变）。
             ("展示:交换半边文案", PresentationTests.ExchangeHalfTextRules),
