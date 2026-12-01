@@ -587,6 +587,304 @@ internal static class Solver4Tests
         Assert.True(Solver4Inverse.PinBasePossible(groundedPins), "地面全针应判 base 可行");
     }
 
+    /// <summary>
+    /// 4q5l 的「必用两次尾针」见证（参考实现 <c>docs/4q5l.md</c> §3 给出的目标）：
+    /// <c>--P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu</c>。
+    ///
+    /// <para>参考原文：「最坏需两次尾针。第 4 层没有保留晶体时至多一次。
+    /// 必用两次的目标是 <c>--P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu</c>」。
+    /// 它不是论文插图 <c>c...|NNNN|.c..|NNNN|PPPP</c>（那张图是示意图，
+    /// 按图复刻会违反规则 A，见 tester 报告）—— 真正的紧确界见证是上面这条短代码。</para>
+    ///
+    /// <para>断言：<c>pin_bound = 2</c>、判定 Solved、<c>rank = 2</c>（尾部正好两次 Pin）、
+    /// 整条配方真实物理回放逐格通过。</para>
+    /// </summary>
+    public static void TwoPinWitnessSolvesAndReplays()
+    {
+        ShapeDocument target = FromShortCode(
+            "--P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu");
+
+        Assert.Equal(2, Solver4.PinBound(target), "4q5l 的 z4 保留晶见证 pin_bound 应为 2");
+
+        Solver4Verdict verdict = Solver4.Solve(target);
+
+        Assert.Equal(Solver4Outcome.Solved, verdict.Outcome, verdict.Reason);
+        Assert.Equal(2, verdict.Rank);
+        Assert.True(verdict.Recipe is not null, "没有配方");
+
+        Assert.True(
+            Replay.Verify(verdict.Recipe!, target, out IReadOnlyList<string> errors),
+            "回放失败：" + string.Join("；", errors));
+
+        Assert.Equal(2, CountKind(verdict.Recipe!, RecipeKind.Pin));
+    }
+
+    /// <summary>
+    /// <c>pin_families</c> 的自洽性：每个族（前四层 + 顶层晶体掩码）的<b>每个成员</b>
+    /// 经真实 <see cref="ShapePhysics.Pin"/> 都必须送回同一个中间态。
+    ///
+    /// <para>这正好是「族」的定义（族内一次顶针的输出相同），也是
+    /// <c>_family_recipe</c> 能复用一次 Pin 核对的前提。</para>
+    /// </summary>
+    public static void PinFamiliesMembersShareOneRealPin()
+    {
+        ShapeDocument pushed = FromShortCode(
+            "--P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu");
+
+        int families = 0;
+        int members = 0;
+
+        foreach (Solver4Inverse.PinFamily family in Solver4Inverse.PinFamilies(pushed, 5))
+        {
+            families++;
+
+            int inFamily = 0;
+
+            foreach (ShapeDocument member in family.Members(5, 4))
+            {
+                inFamily++;
+                members++;
+
+                Assert.True(
+                    ShapeOps.Same(ShapePhysics.Pin(member).Document, pushed),
+                    "族成员的顶针输出不是指定中间态：" +
+                    Solver4Text.DescribeTopDown(member));
+
+                for (int part = 0; part < member.PartCount; part++)
+                {
+                    var column = new ShapeCell[member.LayerCount];
+
+                    for (int layer = 0; layer < member.LayerCount; layer++)
+                    {
+                        column[layer] = member[layer, part];
+                    }
+
+                    Assert.True(
+                        Solver4Inverse.Admissible(column),
+                        $"第 {part + 1} 列不过 admissible：" +
+                        Solver4Text.DescribeTopDown(member));
+                }
+            }
+
+            Assert.True(inFamily > 0, "出现了空族");
+        }
+
+        Assert.True(families > 0, "pin_families 没有产出任何族");
+        Console.WriteLine($"        （{families} 个族，{members} 个成员，全部经真实 Pin 复核）");
+    }
+
+    /// <summary>
+    /// <c>pin_image_matches</c>（<c>check_output=False</c> 的快判据）必须与
+    /// <b>真实 Pin</b> 的结论一致：两者都是「这个族的前态能不能产出目标」。
+    ///
+    /// <para>用族自己给出的 <c>(lower, top_crystals)</c> 建代表性前态，
+    /// 逐族比较「静止集合判据」与「真实 Pin 逐格相等」。</para>
+    /// </summary>
+    public static void PinImageMatchesAgreesWithRealPin()
+    {
+        ShapeDocument pushed = FromShortCode(
+            "--P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu");
+
+        int compared = 0;
+
+        foreach (Solver4Inverse.PinFamily family in Solver4Inverse.PinFamilies(pushed, 5))
+        {
+            var cells = new Dictionary<(int Layer, int Part), ShapeCell>();
+
+            for (int layer = 0; layer < 4; layer++)
+            {
+                for (int part = 0; part < 4; part++)
+                {
+                    if (family.Lower[layer, part].Type != CellType.Empty)
+                    {
+                        cells[(layer, part)] = family.Lower[layer, part];
+                    }
+                }
+            }
+
+            for (int part = 0; part < 4; part++)
+            {
+                if ((family.TopCrystals & (1 << part)) != 0)
+                {
+                    cells[(4, part)] = ShapeCell.Crystal('r');
+                }
+            }
+
+            var representative = new ShapeDocument(5, 4);
+
+            foreach (((int layer, int part), ShapeCell cell) in cells)
+            {
+                representative[layer, part] = cell;
+            }
+
+            bool byPin = ShapeOps.Same(ShapePhysics.Pin(representative).Document, pushed);
+
+            bool byImage = Solver4Inverse.PinImageMatches(
+                family.Lower,
+                family.TopCrystals,
+                pushed,
+                4,
+                5);
+
+            Assert.Equal(byPin, byImage, "pin_image_matches 与真实 Pin 结论不一致");
+
+            compared++;
+        }
+
+        Assert.True(compared > 0, "没有可比较的族");
+        Console.WriteLine($"        （{compared} 个族：静止集合判据与真实 Pin 一致）");
+    }
+
+    /// <summary>
+    /// <c>cut_families</c> 的自洽性：族成员经<b>真实 <see cref="ShapePhysics.Cut"/></b>
+    /// 切出来的西半边必须逐格等于目标。
+    ///
+    /// <para>每个族只取前 3 个成员（另一半的枚举空间是 4^10，逐个跑太慢）。
+    /// 这是「切割逆像族覆盖真实前态」的正面证据。</para>
+    /// </summary>
+    public static void CutFamiliesRecoverTargetHalf()
+    {
+        ShapeDocument target = FromTopDown(
+            5,
+            "....",
+            "....",
+            "TT..",
+            ".c..",
+            "TT..");
+
+        int families = 0;
+        int checkedMembers = 0;
+
+        foreach (Solver4Inverse.CutFamily family in Solver4Inverse.CutFamilies(target, 5))
+        {
+            families++;
+
+            int taken = 0;
+
+            foreach (ShapeDocument member in family.Members(5, 4))
+            {
+                ShapeDocument? west = ShapePhysics.Cut(member).West;
+
+                Assert.True(
+                    west is not null && ShapeOps.Same(west, target),
+                    "切割逆像族的成员没有切回目标：" +
+                    Solver4Text.DescribeTopDown(member) + " → " +
+                    (west is null ? "null" : Solver4Text.DescribeTopDown(west)));
+
+                checkedMembers++;
+
+                if (++taken >= 3)
+                {
+                    break;
+                }
+            }
+        }
+
+        Assert.True(families > 0, "cut_families 没有产出任何族");
+        Console.WriteLine($"        （{families} 个族，{checkedMembers} 个成员经真实 Cut 复核）");
+    }
+
+    /// <summary>
+    /// <c>in_support_class(..., optional_top=True)</c> 的豁免范围：
+    /// <b>只有最高层的普通格</b>允许不在可达集里；针与晶体不享受这条豁免。
+    /// </summary>
+    public static void OptionalTopOnlyRelaxesOrdinaryTopCells()
+    {
+        ShapeDocument ordinary = FromTopDown(5, "T...", "....", "....", "....", "T...");
+
+        Assert.False(
+            Solver4.InSupportClass(ordinary),
+            "最高层普通格悬空时，严格 K 类不应接受");
+        Assert.True(
+            Solver4.InSupportClass(ordinary, grounded: false, optionalTop: true),
+            "optional_top 应允许最高层普通格不在可达集");
+
+        ShapeDocument crystal = FromTopDown(5, "c...", "....", "....", "....", "T...");
+
+        Assert.False(
+            Solver4.InSupportClass(crystal, grounded: false, optionalTop: true),
+            "最高层晶体不享受 optional_top 豁免");
+
+        ShapeDocument pin = FromTopDown(5, "P...", "....", "....", "....", "T...");
+
+        Assert.False(
+            Solver4.InSupportClass(pin, grounded: false, optionalTop: true),
+            "针不享受 optional_top 豁免（浮空针本来就否定）");
+    }
+
+    /// <summary>
+    /// <c>--stride</c>（bin 流式路径的跨文件均匀取样）必须按<b>全局文件行号</b>过滤：
+    /// 只交出行号 <c>% stride == 0</c> 的记录，且分批读不会让行号漂移；
+    /// <c>--limit</c> 统计的是实际送检条数。
+    ///
+    /// <para>回归背景：这个参数以前只被解析、从未参与取样（死参数）。</para>
+    /// </summary>
+    public static void StridedBatchesSelectEveryNthFileRow()
+    {
+        // 用「值 = 文件行号」构造三批（0–9 / 10–19 / 20–29）。
+        var batches = new List<ulong[]>();
+
+        for (int start = 0; start < 30; start += 10)
+        {
+            var batch = new ulong[10];
+
+            for (int index = 0; index < 10; index++)
+            {
+                batch[index] = (ulong)(start + index);
+            }
+
+            batches.Add(batch);
+        }
+
+        List<ulong> Selected(int stride)
+        {
+            var values = new List<ulong>();
+
+            foreach (ulong[] batch in Solver4Probe.StridedBatches(batches, stride))
+            {
+                values.AddRange(batch);
+            }
+
+            return values;
+        }
+
+        // stride = 1：原样全给。
+        Assert.True(
+            Selected(1).SequenceEqual(Enumerable.Range(0, 30).Select(value => (ulong)value)),
+            "stride = 1 时不应丢弃任何记录");
+
+        // stride = 3：行号 0,3,…,27（跨批边界连续，不漂移）。
+        Assert.True(
+            Selected(3).SequenceEqual(
+                Enumerable.Range(0, 10).Select(index => (ulong)(index * 3))),
+            "stride = 3 应取 0,3,…,27，实际：" + string.Join(",", Selected(3)));
+
+        // stride = 251：30 行里只剩行号 0（= --stride 251 --limit 1 的那一条）。
+        Assert.True(
+            Selected(251).SequenceEqual(new ulong[] { 0 }),
+            "stride = 251 时只应留下行号 0");
+
+        // 空输入不产出任何批次。
+        Assert.Equal(0, Solver4Probe.StridedBatches(Array.Empty<ulong[]>(), 7).Count());
+    }
+
+    /// <summary>配方树里指定工序的节点数。</summary>
+    private static int CountKind(Recipe recipe, RecipeKind kind)    {
+        int total = recipe.Kind == kind ? 1 : 0;
+
+        foreach (Recipe input in recipe.Inputs)
+        {
+            total += CountKind(input, kind);
+        }
+
+        if (recipe.BlockRecipe is not null)
+        {
+            total += CountKind(recipe.BlockRecipe, kind);
+        }
+
+        return total;
+    }
+
     /// <summary>配方树里第一个指定工序（先序）。</summary>
     private static Recipe? FindFirst(Recipe recipe, RecipeKind kind)
     {

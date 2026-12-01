@@ -225,8 +225,16 @@ public static class Solver4
     /// <item>沿「上格被下格托住 / 同层非针粘连 / 晶体竖向融合」扩展；</item>
     /// <item>能遍历到全部非空格才属于 K。</item>
     /// </list>
+    ///
+    /// <para><paramref name="optionalTop"/> 对应参考实现的
+    /// <c>in_support_class(..., optional_top=True)</c>：模板最高层的<b>普通格</b>
+    /// 允许不在可达集里（五层 <c>_family_recipe</c> 的模板会故意留一层
+    /// 会被 Pin 丢弃的普通块）。针与晶体不享受这条豁免。</para>
     /// </summary>
-    public static bool InSupportClass(ShapeDocument shape, bool grounded = false)
+    public static bool InSupportClass(
+        ShapeDocument shape,
+        bool grounded = false,
+        bool optionalTop = false)
     {
         int layers = shape.LayerCount;
         int parts = shape.PartCount;
@@ -320,7 +328,32 @@ public static class Solver4
             }
         }
 
-        return count == total;
+        if (!optionalTop)
+        {
+            return count == total;
+        }
+
+        // optional_top：最高层的普通格允许不在可达集里（会被 Pin 丢弃的模板顶盖）。
+        for (int layer = 0; layer < layers; layer++)
+        {
+            for (int part = 0; part < parts; part++)
+            {
+                if (!solid[layer, part] || seen[layer, part])
+                {
+                    continue;
+                }
+
+                if (layer == layers - 1 &&
+                    type[layer, part] is not (CellType.Pin or CellType.Crystal))
+                {
+                    continue;
+                }
+
+                return false;
+            }
+        }
+
+        return true;
 
         void TryVisit(int layer, int part)
         {
@@ -336,7 +369,6 @@ public static class Solver4
             queue.Enqueue((layer, part));
         }
     }
-
     /// <summary>最低晶体层（0 起）；没有晶体返回 −1。</summary>
     public static int LowestCrystalLayer(ShapeDocument shape)
     {
@@ -424,15 +456,24 @@ public static class Solver4
     /// 先试直接拆两半；失败后沿 <b>Stack 前缀</b> 与 <b>一次顶针</b> 逆推。
     ///
     /// <code>
-    /// _tail(target, remaining_pins):
-    ///   _start(target) 成功                ⇒ 返回
-    ///   remaining_pins ≤ 0                 ⇒ null
-    ///   lowest = 最低晶体层；lowest ≤ 0     ⇒ null（无晶体或 z0 有晶体）
-    ///   for pushed in stack_predecessors(target):      ← 参考实现的 predecessors
-    ///       for source in pin_predecessors(pushed):
-    ///           inner = _tail(source, remaining_pins − 1)
-    ///           pin(inner) 必须逐格等于 pushed（参考实现此处断言）
-    ///           return _finish(pin(inner), target)
+    /// _tail(target, remaining_pins, skip_start):
+    ///   not skip_start 且 _start(target) 成功 ⇒ 返回
+    ///   remaining_pins ≤ 0                   ⇒ null
+    ///   lowest = 最低晶体层；lowest ≤ 0       ⇒ null（无晶体或 z0 有晶体）
+    ///   五层（H = 5）：
+    ///       limits = pin_prefix_limits(target)
+    ///       min(limits) &lt; 0 或不在 K 类（grounded）⇒ null
+    ///       for pushed in stack_predecessors(target, grounded=True, limits):
+    ///           for family in pin_families(pushed, check_output=...):
+    ///               inner = _family_recipe(family, lowest, remaining_pins − 1)
+    ///               pin(inner) 必须逐格等于 pushed（参考实现此处断言）
+    ///               return _finish(pin(inner), target)
+    ///   其它层高：
+    ///       for pushed in predecessors(target):
+    ///           for source in pin_predecessors(pushed):
+    ///               inner = _tail(source, remaining_pins − 1)
+    ///               pin(inner) 必须逐格等于 pushed
+    ///               return _finish(pin(inner), target)
     ///   return null
     /// </code>
     ///
@@ -443,13 +484,22 @@ public static class Solver4
     /// 再对<b>每个 pushed 本身</b>求顶针前态。这样 Pin 与 Stack 可以任意交替，
     /// 「Pin 之后还能继续堆叠含针块」也自然成立。
     /// </para>
+    ///
+    /// <para>
+    /// <b>五层分支</b>（Phase 2）把「逐格枚举顶针前态」换成参考实现的
+    /// <see cref="Solver4Inverse.PinFamilies"/> 族级逆像：Pin 的输出只由
+    /// 「前四层 + 顶层晶体掩码」决定，所以每族先做一次正向 Pin 核对（或
+    /// <c>certificate_first</c> 时的静止集合判据），再对族成员单独求制造配方。
+    /// <c>skip_start</c> = true 时不再试交换起点（族成员自己已经带起点）。
+    /// </para>
     /// </summary>
     private static Recipe? Tail(
         Context context,
         ShapeDocument target,
-        int remainingPins)
+        int remainingPins,
+        bool skipStart = false)
     {
-        if (TryStart(context, target) is { } direct)
+        if (!skipStart && TryStart(context, target) is { } direct)
         {
             return direct;
         }
@@ -467,6 +517,11 @@ public static class Solver4
             return null;
         }
 
+        if (context.Height == FiveLayerHeight)
+        {
+            return TailFiveLayers(context, target, lowest, remainingPins);
+        }
+
         foreach (ShapeDocument pushed in
                  Solver4Inverse.StackPredecessors(target, context.Height))
         {
@@ -480,28 +535,192 @@ public static class Solver4
                     continue;
                 }
 
-                // 参考实现的 builder.apply("pin", previous) + 断言：
-                // 顶针前态的制造证书必须正好产生 pushed。
-                ShapeDocument? pinned = ShapePhysics.Pin(inner.Shape).Document;
-
-                if (pinned is null || !ShapeOps.Same(pinned, pushed))
-                {
-                    if (context.Options.DebugNotes)
-                    {
-                        context.Notes.Add(
-                            "  顶针前态的制造证书没有产生指定中间输出，跳过该候选。");
-                    }
-
-                    continue;
-                }
-
-                Recipe pinnedRecipe = Recipe.Pin(inner, pushed);
-
-                // _finish：把 pushed 与 target 之间的层逐层真实 Stack 追加。
-                if (FinishWithStacks(pinnedRecipe, pushed, target, target) is { } finished)
+                if (PinAndFinish(context, inner, pushed, target) is { } finished)
                 {
                     return finished;
                 }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>五层的层高常量（参考实现 <c>five_layers = rules.height == 5</c>）。</summary>
+    private const int FiveLayerHeight = 5;
+
+    /// <summary>
+    /// 五层分支（参考实现 <c>_tail</c> 的 <c>if five_layers</c>）：
+    /// 先用 <c>pin_prefix_limits</c> 剪枝并换成 grounded 的
+    /// <c>stack_predecessors</c>，再对每个 <c>pushed</c> 走
+    /// <see cref="Solver4Inverse.PinFamilies"/> + <see cref="FamilyRecipe"/>。
+    /// </summary>
+    private static Recipe? TailFiveLayers(
+        Context context,
+        ShapeDocument target,
+        int lowest,
+        int remainingPins)
+    {
+        int[] limits = Solver4Inverse.PinPrefixLimits(target);
+
+        if (limits.Min() < 0 || !InSupportClass(target, grounded: true))
+        {
+            return null;
+        }
+
+        foreach (ShapeDocument pushed in Solver4Inverse.StackPredecessors(
+                     target,
+                     context.Height,
+                     grounded: true,
+                     limits))
+        {
+            foreach (Solver4Inverse.PinFamily family in Solver4Inverse.PinFamilies(
+                         pushed,
+                         context.Height,
+                         checkOutput: !context.Options.CertificateFirst))
+            {
+                Recipe? previous = FamilyRecipe(context, family, lowest, remainingPins - 1);
+
+                if (previous is null)
+                {
+                    continue;
+                }
+
+                if (PinAndFinish(context, previous, pushed, target) is { } finished)
+                {
+                    return finished;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 参考实现的 <c>builder.apply("pin", previous)</c> + 断言 + <c>_finish</c>：
+    /// 顶针前态的制造证书必须正好产生 <paramref name="pushed"/>，
+    /// 再把它与目标之间的层逐层真实 Stack 追加。
+    ///
+    /// <para><b>推断标注</b>：参考实现在这里抛 <c>RuntimeError</c>
+    /// （「顶针前态的制造证书未产生指定中间输出」）。批量跑 2 亿条时抛异常会打断整批，
+    /// 所以我们改成「跳过该候选」并记 note —— 判定结论不受影响
+    /// （参考实现认为这条分支不可能发生，跳过只会更保守）。</para>
+    /// </summary>
+    private static Recipe? PinAndFinish(
+        Context context,
+        Recipe previous,
+        ShapeDocument pushed,
+        ShapeDocument target)
+    {
+        ShapeDocument? pinned = ShapePhysics.Pin(previous.Shape).Document;
+
+        if (pinned is null || !ShapeOps.Same(pinned, pushed))
+        {
+            if (context.Options.DebugNotes)
+            {
+                context.Notes.Add(
+                    "  顶针前态的制造证书没有产生指定中间输出，跳过该候选。");
+            }
+
+            return null;
+        }
+
+        Recipe pinnedRecipe = Recipe.Pin(previous, pushed);
+
+        // _finish：把 pushed 与 target 之间的层逐层真实 Stack 追加。
+        return FinishWithStacks(pinnedRecipe, pushed, target, target);
+    }
+
+    /// <summary>
+    /// <c>_family_recipe</c>（参考实现 <c>solver4.py::_family_recipe</c> 的逐行移植）：
+    /// 每族共用两次 A→S 闭包（<c>minimal_start(optional_top=True)</c> + 两半交换），
+    /// 失败后才退回「对族成员逐个再解一层尾部」。
+    ///
+    /// <para><b>模板</b>：前四层照抄族成员，顶层按 <c>top_crystals</c> 放 <c>cr</c>、
+    /// 其余列放普通块。这样模板的 Pin 输出等于 <c>pushed</c>，而顶层那些会被丢弃的
+    /// 普通块允许 <c>minimal_start(optional_top=True)</c> 不覆盖它们。</para>
+    ///
+    /// <para><b>minimal_start 的两个切向</b>：参考实现写 <c>for start in range(2)</c>；
+    /// 我们的 <c>minimal_start</c> 走「切点框架」实现，等价于把目标逆时针转
+    /// <c>axis</c> 个象限再取 0 切向，所以这里同样循环 <c>axis ∈ {0, 1}</c>。</para>
+    /// </summary>
+    private static Recipe? FamilyRecipe(
+        Context context,
+        Solver4Inverse.PinFamily family,
+        int lowest,
+        int remainingPins)
+    {
+        ShapeDocument template = family.Template(context.Height, SupportedPartCount);
+        Dictionary<(int Layer, int Part), ShapeCell> desired = Solver4Inverse.Cells(template);
+
+        for (int axis = 0; axis < 2; axis++)
+        {
+            (Recipe Swap, ShapeDocument Initial)? start =
+                TryBuildMinimalSwap(context, template, axis, optionalTop: true);
+
+            if (start is null)
+            {
+                continue;
+            }
+
+            // completed = 前四层全部 + 所有晶体 + minimal_start 选中的顶层格。
+            // 顶层那些「只为让模板非空」的普通块不进 completed：它们会被 Pin 丢弃。
+            Dictionary<(int Layer, int Part), ShapeCell> selected =
+                Solver4Inverse.Cells(start.Value.Initial);
+
+            var cells = new Dictionary<(int Layer, int Part), ShapeCell>();
+
+            foreach (((int layer, int part), ShapeCell cell) in desired)
+            {
+                if (layer < FiveLayerHeight - 1 ||
+                    cell.Type == CellType.Crystal ||
+                    selected.ContainsKey((layer, part)))
+                {
+                    cells[(layer, part)] = cell;
+                }
+            }
+
+            ShapeDocument? completed = Solver4Inverse.Fold(cells, context.Height, SupportedPartCount);
+
+            if (completed is null)
+            {
+                continue;
+            }
+
+            if (FinishWithStacks(start.Value.Swap, start.Value.Initial, completed, completed)
+                is { } finished)
+            {
+                return finished;
+            }
+        }
+
+        if (remainingPins == 0 ||
+            !Solver4Inverse.PinBasePossible(template) ||
+            !InSupportClass(template, grounded: true, optionalTop: true))
+        {
+            return null;
+        }
+
+        int sourceLowest = LowestCrystalLayer(template);
+
+        if (sourceLowest >= lowest)
+        {
+            // 参考实现此处抛「顶针逆像没有使最低保留晶体严格降低」；
+            // 批量跑改成跳过（见 PinAndFinish 的推断标注）。
+            if (context.Options.DebugNotes)
+            {
+                context.Notes.Add("  顶针逆像没有使最低保留晶体严格降低，跳过该族。");
+            }
+
+            return null;
+        }
+
+        foreach (ShapeDocument source in family.Members(context.Height, SupportedPartCount))
+        {
+            Recipe? previous = Tail(context, source, remainingPins, skipStart: true);
+
+            if (previous is not null)
+            {
+                return previous;
             }
         }
 
@@ -691,14 +910,56 @@ public static class Solver4
         ShapeDocument target,
         int axis)
     {
-        // 轴 0 时 operand == target，切点框架就是原坐标系，行为与修改前完全一致。
+        (Recipe Swap, ShapeDocument Initial)? start =
+            TryBuildMinimalSwap(context, target, axis, optionalTop: false);
+
+        if (start is null)
+        {
+            context.Notes.Add($"轴 {axis}：minimal_start 判定该切向不可用，或两半交换失败。");
+            return null;
+        }
+
+        ShapeDocument back = start.Value.Initial;
+
+        Recipe? finished = FinishWithStacks(start.Value.Swap, back, target, target);
+
+        if (finished is null)
+        {
+            context.Notes.Add(
+                $"轴 {axis}：逐层堆叠追加回目标失败（起点 {Solver4Text.Describe(back)}）。");
+            return null;
+        }
+
+        context.Notes.Add(
+            $"交换起点（minimal_start）：轴 {axis}，切点框架起点 " +
+            $"{Solver4Text.Describe(ShapeOps.Rotate(back, -axis))}，" +
+            $"转回原坐标系 {Solver4Text.Describe(back)}；其余层逐层堆叠追加。");
+
+        return finished;
+    }
+
+    /// <summary>
+    /// <c>_start</c> 的「minimal_start + paired_halves」这一段，供
+    /// <see cref="TryStartMinimal"/> 与五层的 <see cref="FamilyRecipe"/> 共用。
+    ///
+    /// <para>返回交换节点的配方，以及它在<b>原坐标系</b>里的产物
+    /// <c>Initial = Rotate(minimal_start, axis)</c>。调用方自己决定
+    /// <c>_finish</c> 追到哪个形状（<see cref="TryStartMinimal"/> 追到目标本身；
+    /// <see cref="FamilyRecipe"/> 追到 <c>completed</c>）。</para>
+    /// </summary>
+    private static (Recipe Swap, ShapeDocument Initial)? TryBuildMinimalSwap(
+        Context context,
+        ShapeDocument target,
+        int axis,
+        bool optionalTop)
+    {
+        // 轴 0 时 operand == target，切点框架就是原坐标系。
         ShapeDocument operand = ShapeOps.Rotate(target, -axis);
 
-        ShapeDocument? source = Solver4MinimalStart.Build(operand, 0);
+        ShapeDocument? source = Solver4MinimalStart.Build(operand, 0, optionalTop);
 
         if (source is null)
         {
-            context.Notes.Add($"轴 {axis}：minimal_start 判定该切向不可用。");
             return null;
         }
 
@@ -715,28 +976,7 @@ public static class Solver4
 
         Recipe? swap = TryBuildSwap(source, axis, back, leftPlan, rightPlan);
 
-        if (swap is null)
-        {
-            context.Notes.Add(
-                $"轴 {axis}：起点 {Solver4Text.Describe(back)} 的两半交换失败。");
-            return null;
-        }
-
-        Recipe? finished = FinishWithStacks(swap, back, target, target);
-
-        if (finished is null)
-        {
-            context.Notes.Add(
-                $"轴 {axis}：逐层堆叠追加回目标失败（起点 {Solver4Text.Describe(back)}）。");
-            return null;
-        }
-
-        context.Notes.Add(
-            $"交换起点（minimal_start）：轴 {axis}，切点框架起点 {Solver4Text.Describe(source)}，" +
-            $"转回原坐标系 {Solver4Text.Describe(back)}，" +
-            $"左半形 {DescribeHalf(leftPlan)}，右半形 {DescribeHalf(rightPlan)}；其余层逐层堆叠追加。");
-
-        return finished;
+        return swap is null ? null : (swap, back);
     }
     /// <summary>
     /// <c>_finish</c>：交换得到起点后，把它削掉的层用真实的逐层

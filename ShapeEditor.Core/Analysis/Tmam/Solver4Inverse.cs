@@ -21,7 +21,7 @@ namespace ShapeEditor.Core.Analysis.Tmam;
 /// （对应参考实现的 <c>rules.height - 1</c>）。因此两边都必须在同一层数下比较，
 /// 逐格比较与参考实现的规范化折叠等价。</para>
 /// </summary>
-internal static class Solver4Inverse
+internal static partial class Solver4Inverse
 {
     private const char PlainShapeCode = 'C';
 

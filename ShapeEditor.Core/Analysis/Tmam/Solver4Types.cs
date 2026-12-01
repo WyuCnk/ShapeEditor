@@ -150,6 +150,16 @@ public sealed record Solver4Options
 
     /// <summary>把每个候选的否决原因也写进 Notes（人工诊断用，批量跑时关掉）。</summary>
     public bool DebugNotes { get; init; }
+
+    /// <summary>
+    /// 参考实现 <c>Solver4(certificate_first=True)</c>：五层的
+    /// <c>pin_families</c> 用「最大静止集合 + 块支撑」精确判据
+    /// （<see cref="Solver4Inverse.PinImageMatches"/>）代替每族一次正向 Pin。
+    ///
+    /// <para>默认关闭：正向 Pin 用真实物理，判定与构造同源；打开后省一次
+    /// <see cref="Physics.ShapePhysics.Pin"/>，但输出的族仍须另找制造证书。</para>
+    /// </summary>
+    public bool CertificateFirst { get; init; }
 }
 
 /// <summary>Solver4 的结论。</summary>

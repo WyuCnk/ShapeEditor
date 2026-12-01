@@ -1,4 +1,4 @@
-﻿using ShapeEditor.Core.Analysis.Production;
+using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Physics;
 
@@ -24,8 +24,19 @@ internal static class Solver4MinimalStart
     private const int Pin = 2;
     private const int Crystal = 3;
 
-    /// <summary>按切向求最小交换起点；不可用返回 null。</summary>
-    public static ShapeDocument? Build(ShapeDocument target, int start)
+    /// <summary>
+    /// 按切向求最小交换起点；不可用返回 null。
+    ///
+    /// <para><paramref name="optionalTop"/> 对应参考实现的
+    /// <c>minimal_start(..., optional_top=True)</c>：模板最高层的普通格可以
+    /// 不被前缀闭包覆盖（它会在交换之后由 <c>_family_recipe</c> 的 Pin 尾部处理）。
+    /// 参考实现判断的是 <c>z == rules.height - 1</c>；因为带 optional_top 的调用
+    /// 一律传五层模板，这里用文档自身层数减一，两者在五层下完全一致。</para>
+    /// </summary>
+    public static ShapeDocument? Build(
+        ShapeDocument target,
+        int start,
+        bool optionalTop = false)
     {
         int parts = target.PartCount;
         int layers = target.LayerCount;
@@ -132,15 +143,18 @@ internal static class Solver4MinimalStart
                 delta[q] = heights[q] <= z ? row[q] : 0;
             }
 
-            for (int q = 0; q < parts; q++)
+            if (!(optionalTop && z == layers - 1))
             {
-                heights[q] = AdvanceStackHeight(
-                    heights[q],
-                    z + 1,
-                    delta[q],
-                    delta[(q + 3) % parts],
-                    delta[(q + 1) % parts],
-                    delta[(q + 2) % parts]);
+                for (int q = 0; q < parts; q++)
+                {
+                    heights[q] = AdvanceStackHeight(
+                        heights[q],
+                        z + 1,
+                        delta[q],
+                        delta[(q + 3) % parts],
+                        delta[(q + 1) % parts],
+                        delta[(q + 2) % parts]);
+                }
             }
 
             foreach ((int q, int r) in plainPairs)

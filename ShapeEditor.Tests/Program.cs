@@ -442,6 +442,12 @@ internal static class Program
             ("Solver4:顶针前缀上界分支", Solver4Tests.PinPrefixLimitsMatchReferenceCases),
             ("Solver4:非四象限报不支持", Solver4Tests.NonFourQuadrantsIsUnsupported),
             ("Solver4:并行分块不重不漏", Solver4Tests.ParallelChunksCoverEveryIndexOnce),
+            ("Solver4:4q5l 双针见证（必用两次尾针）求解并回放", Solver4Tests.TwoPinWitnessSolvesAndReplays),
+            ("Solver4:顶针族成员共用一次真实 Pin", Solver4Tests.PinFamiliesMembersShareOneRealPin),
+            ("Solver4:顶针像判据与真实 Pin 一致", Solver4Tests.PinImageMatchesAgreesWithRealPin),
+            ("Solver4:切割逆像族真实 Cut 切回目标", Solver4Tests.CutFamiliesRecoverTargetHalf),
+            ("Solver4:optional_top 只豁免最高层普通格", Solver4Tests.OptionalTopOnlyRelaxesOrdinaryTopCells),
+            ("Solver4:--stride 按全局文件行号均匀取样", Solver4Tests.StridedBatchesSelectEveryNthFileRow),
 
             // 共享展示模型 ShapeEditor.Presentation（迁移自 Web，行为不变）。
             ("展示:交换半边文案", PresentationTests.ExchangeHalfTextRules),

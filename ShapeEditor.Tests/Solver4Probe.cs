@@ -33,6 +33,8 @@ namespace ShapeEditor.Tests;
 /// --include-gaps     把「半形模板缺失」也记成失败行
 /// --strict           半形必须有具体构造证据（S 四件套 / 模板四）
 /// --no-self-verify   关掉 Solver4 内部自检（只影响速度）
+/// --stride N         bin 模式跨整个文件均匀取样：只把文件行号 % N == 0 的记录送检；
+///                    --limit 统计的是**实际送检条数**，所以 N=50 时读的是整份文件的 1/50
 /// </code>
 ///
 /// 输出目录：artifacts/solver4/。
@@ -187,6 +189,23 @@ internal static class Solver4Probe
         Report(trace, threePin, "三针思路");
         Report(trace, twoPin, "两针以内");
 
+        // 见证三（真·紧确界）：参考实现 docs/4q5l.md §3 的「必用两次尾针的目标」。
+        var requiredTwoPin = FromTopDown(
+            five,
+            "c..T",
+            "Tc..",
+            ".TT.",
+            ".PP.",
+            ".PP.");
+
+        trace(string.Empty);
+        trace("== 见证三：4q5l「必用两次尾针」 ==");
+        trace(
+            "参考实现短代码 --P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu（顶层在前）：" +
+            Solver4Text.DescribeTopDown(requiredTwoPin));
+
+        Report(trace, requiredTwoPin, "必用两次尾针");
+
         return 0;
     }
 
@@ -195,7 +214,13 @@ internal static class Solver4Probe
         ShapeDocument shape,
         string label)
     {
-        Solver4Verdict verdict = Solver4.Solve(shape);
+        Solver4Verdict verdict = Solver4.Solve(
+            shape,
+            new Solver4Options
+            {
+                SelfVerify = true,
+                DebugNotes = true
+            });
 
         trace(
             $"  [{label}] 结论 {verdict.Outcome}，阶段 {verdict.FailStage}，" +
@@ -672,18 +697,93 @@ internal static class Solver4Probe
 
         long declared = stream.Header.Count;
 
+        int stride = Math.Max(1, options.Stride);
+
+        // 跨整个文件均匀取样：送检的是行号 0、stride、2·stride、…，
+        // 所以 --limit 统计的是**实际送检条数**（文件只需读到第 (limit−1)·stride 行）。
+        long available = (declared + stride - 1) / stride;
+
         long total = options.Limit > 0
-            ? Math.Min(options.Limit, declared)
-            : declared;
+            ? Math.Min(options.Limit, available)
+            : available;
 
         trace($"读取 {options.File}");
         trace($"配置 {config.Layer}x{config.Part}；文件头条数 {declared:N0}");
+
+        if (stride > 1)
+        {
+            trace(
+                $"步长 {stride}（跨整个文件均匀取样：只送检行号 % {stride} == 0 的记录，" +
+                $"可送检 {available:N0} 条 ⇒ 本次覆盖前 {total * stride:N0} 行）");
+        }
+
         trace(
             $"本次处理 {total:N0} 条；模式 {options.Mode}；线程 {options.Threads}；" +
             $"进度间隔 {options.ProgressStep:N0}；流式读取（峰值内存与文件大小无关）");
 
         // 流式：逐批读、逐批按连续块并行，不把整个文件读进内存。
-        return ProcessStream(stream.Batches, total, config, options, trace);
+        return ProcessStream(
+            StridedBatches(stream.Batches, stride),
+            total,
+            config,
+            options,
+            trace);
+    }
+
+    /// <summary>
+    /// 跨整个文件均匀取样：按<b>文件行号</b>过滤（<c>行号 % stride == 0</c>），
+    /// 每批只把选中的记录交出去。行号是全局的，所以分段读也不会漂移；
+    /// <c>--limit</c> 统计的是<b>实际送检条数</b>（不是文件行数）。
+    /// </summary>
+    internal static IEnumerable<ulong[]> StridedBatches(
+        IEnumerable<ulong[]> batches,
+        int stride)
+    {
+        if (stride <= 1)
+        {
+            foreach (ulong[] batch in batches)
+            {
+                yield return batch;
+            }
+
+            yield break;
+        }
+
+        long row = 0;
+
+        foreach (ulong[] batch in batches)
+        {
+            int count = 0;
+
+            for (int index = 0; index < batch.Length; index++)
+            {
+                if ((row + index) % stride == 0)
+                {
+                    count++;
+                }
+            }
+
+            if (count == 0)
+            {
+                row += batch.Length;
+                continue;
+            }
+
+            var selected = new ulong[count];
+            int cursor = 0;
+
+            for (int index = 0; index < batch.Length; index++)
+            {
+                if ((row + index) % stride == 0)
+                {
+                    selected[cursor++] = batch[index];
+                }
+            }
+
+            row += batch.Length;
+
+            yield return selected;
+        }
     }
 
     private static int RunSample(RunOptions options, Action<string> trace)
@@ -993,6 +1093,14 @@ internal static class Solver4Probe
         trace($"  rank 1                {stats.Rank1:N0}");
         trace($"  rank ≥ 2              {stats.Rank2Plus:N0}");
         trace(string.Empty);
+        trace("== 失败阶段分布（非 Solved）==");
+        trace($"  ruleA                 {stats.Stages[(int)Solver4Stage.RuleA]:N0}");
+        trace($"  support               {stats.Stages[(int)Solver4Stage.Support]:N0}");
+        trace($"  start                 {stats.Stages[(int)Solver4Stage.Start]:N0}");
+        trace($"  tail                  {stats.Stages[(int)Solver4Stage.Tail]:N0}");
+        trace($"  replay                {stats.Stages[(int)Solver4Stage.Replay]:N0}");
+        trace($"  template-missing      {stats.Stages[(int)Solver4Stage.TemplateMissing]:N0}");
+        trace(string.Empty);
         trace("== 半形证据（按交换起点计）==");
         trace($"  交换起点节点          {stats.Swaps:N0}");
         trace($"  S 四件套（PillarPieces）{stats.AtomPillar:N0}");
@@ -1004,8 +1112,12 @@ internal static class Solver4Probe
         trace(
             $"  线程 {Math.Clamp(options.Threads, 1, 32)}；" +
             $"用时 {stats.Watch.Elapsed.TotalSeconds:F1}s；" +
-            $"吞吐 {stats.Processed / seconds:N0} 条/秒");
+            $"吞吐 {stats.Processed / seconds:N0} 条/秒" +
+            (options.Stride > 1
+                ? $"；步长 {options.Stride}（跨整个文件均匀取样，送检 {stats.Total:N0} 条）"
+                : string.Empty));
         trace($"  判定指纹（记录级 累加-异或）{stats.DigestText}");
+        trace($"  内容指纹（含记录值 累加-异或）{stats.ContentText}");
 
         if (options.ExpectProducible)
         {
@@ -1065,6 +1177,9 @@ internal static class Solver4Probe
 
         public long ReplayBad;
 
+        /// <summary>失败阶段直方图（下标 = <see cref="Solver4Stage"/>；只有非 Solved 计入）。</summary>
+        public readonly long[] Stages = new long[8];
+
         public long TruncatedFailures;
 
         public readonly List<FailureRecord> Failures = new();
@@ -1078,12 +1193,26 @@ internal static class Solver4Probe
         /// <summary>
         /// 判定指纹：每条记录一个独立的 64 位混合值，用「累加 + 异或」聚合。
         /// 与线程数、分块边界都无关（每条独立贡献），所以两次跑同一份数据必须完全相同。
+        /// <para>注意：它只混合「记录序号 + 判定码」，所以两次抽样即使内容不同，
+        /// 只要判定码序列相同（例如全是 Solved），指纹也会相同。
+        /// 需要区分「抽样内容」时看 <see cref="ContentText"/>。</para>
         /// </summary>
         public ulong DigestSum;
 
         public ulong DigestXor;
 
         public string DigestText => $"{DigestSum:X16}-{DigestXor:X16}";
+
+        /// <summary>
+        /// 内容指纹：把<b>记录本身的 64 位值</b>也混进同一个聚合里。
+        /// 同一条记录（同序号、同值、同判定）必须给出相同贡献，因此它同样与线程数无关，
+        /// 但能区分「判定码序列相同、抽样内容不同」的两次运行（<c>--stride</c> 自测就靠它）。
+        /// </summary>
+        public ulong ContentSum;
+
+        public ulong ContentXor;
+
+        public string ContentText => $"{ContentSum:X16}-{ContentXor:X16}";
 
         public Stopwatch Watch { get; } = Stopwatch.StartNew();
 
@@ -1122,6 +1251,9 @@ internal static class Solver4Probe
 
         public readonly EvidenceCounts Evidence = new();
 
+        /// <summary>按 <see cref="Solver4Stage"/> 的失败阶段直方图（只看非 Solved）。</summary>
+        public readonly long[] Stages = new long[8];
+
         public void MergeInto(RunStats stats)
         {
             Interlocked.Add(ref stats.Solved, Solved);
@@ -1138,6 +1270,11 @@ internal static class Solver4Probe
             Interlocked.Add(ref stats.AtomPillar, Evidence.Pillar);
             Interlocked.Add(ref stats.AtomTheory, Evidence.Theory);
             Interlocked.Add(ref stats.AtomTemplate, Evidence.Template);
+
+            for (int index = 0; index < Stages.Length; index++)
+            {
+                Interlocked.Add(ref stats.Stages[index], Stages[index]);
+            }
         }
     }
 
@@ -1181,6 +1318,8 @@ internal static class Solver4Probe
 
         var chunkSums = new ulong[chunks.Length];
         var chunkXors = new ulong[chunks.Length];
+        var chunkContentSums = new ulong[chunks.Length];
+        var chunkContentXors = new ulong[chunks.Length];
 
         try
         {
@@ -1196,6 +1335,8 @@ internal static class Solver4Probe
 
                     ulong chunkSum = 0;
                     ulong chunkXor = 0;
+                    ulong chunkContentSum = 0;
+                    ulong chunkContentXor = 0;
 
                     for (long localIndex = chunkStart;
                          localIndex < chunkEnd;
@@ -1231,6 +1372,11 @@ internal static class Solver4Probe
                         chunkSum += fingerprint;
                         chunkXor ^= fingerprint;
 
+                        ulong content = MixContent(index, code, value);
+
+                        chunkContentSum += content;
+                        chunkContentXor ^= content;
+
                         long processed = Interlocked.Increment(ref stats.Processed);
 
                         if (processed >= stats.NextReport)
@@ -1259,6 +1405,8 @@ internal static class Solver4Probe
 
                     chunkSums[worker] = chunkSum;
                     chunkXors[worker] = chunkXor;
+                    chunkContentSums[worker] = chunkContentSum;
+                    chunkContentXors[worker] = chunkContentXor;
                 });
         }
         catch (OperationCanceledException)
@@ -1270,7 +1418,28 @@ internal static class Solver4Probe
         {
             stats.DigestSum += chunkSums[chunk];
             stats.DigestXor ^= chunkXors[chunk];
+            stats.ContentSum += chunkContentSums[chunk];
+            stats.ContentXor ^= chunkContentXors[chunk];
         }
+    }
+
+    /// <summary>
+    /// 记录级内容指纹：混合 (index, 判定码, 记录值)。与分块/线程无关
+    /// （每条独立贡献），但抽样内容一变就会变 —— 用来验证 <c>--stride</c> 真的换了样本。
+    /// </summary>
+    private static ulong MixContent(long index, byte code, ulong value)
+    {
+        ulong z = value ^
+                  ((ulong)index * 0x9E3779B97F4A7C15UL) ^
+                  ((code + 0x9E37UL) * 0xBF58476D1CE4E5B9UL);
+
+        z ^= z >> 30;
+        z *= 0xBF58476D1CE4E5B9UL;
+        z ^= z >> 27;
+        z *= 0x94D049BB133111EBUL;
+        z ^= z >> 31;
+
+        return z;
     }
 
     /// <summary>记录级 64 位指纹：只依赖 (index, 判定码)，与分块/线程无关。</summary>
@@ -1432,6 +1601,11 @@ internal static class Solver4Probe
             default:
                 local.Unsolvable++;
                 break;
+        }
+
+        if (verdict.Outcome != Solver4Outcome.Solved)
+        {
+            local.Stages[(int)verdict.FailStage]++;
         }
 
         return Pack(verdict.Outcome, verdict.FailStage);

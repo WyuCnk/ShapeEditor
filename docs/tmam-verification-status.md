@@ -91,11 +91,16 @@ Phase 1 补齐 `pin_predecessors` / `stack_predecessors` 后，最后那条
 `P-P-P-P-:----P-Cu:CuCu--Cu:crP-----` 已可解（rank 1）：
 尾部 = **一次真实 Pin（z0 全变针）+ 两次含针上料 Stack**，与参考实现第 43–47 步完全一致。
 
-### 3.4 4q5l（未全量）
+### 3.4 4q5l（抽样，未全量）
 
-- 早期抽样 10 万：可做 80,344（80.34%）/ 不可做 19,656 / 回放失败 0；
-- 全量数据集存在（251,177,410 条），流式读取 37 MB、约 6,952 条/秒（外推约 10 小时）；
-- **本轮未跑**（任务书要求先做 4q4l）。
+- 数据集 251,177,410 条；
+- **前缀 100 万抽样（Phase 2，4 线程）**：可做 1,000,000 / **不可做 0** / 回放失败 0；
+  rank 0 = 996,821、rank 1 = 3,179、rank ≥2 = 0；673 s / 1,485 条/秒 / 工作集 42 MB；
+- **Phase 1 基线（同一样本）**：判定指纹完全相同、同样 0 失败 ⇒ 该前缀上无退化，但也说明
+  前缀样本覆盖不到 Phase 2 的增益（需跨文件抽样或全量）；
+- 见证：参考实现的「必用两次尾针」目标
+  `--P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu` → **Solved，pin_bound = 2，rank = 2，回放通过**；
+  注意：论文示意图 `c...|NNNN|.c..|NNNN|PPPP` 不是可制作见证（按图复刻违反规则 A），已作废。
 
 ---
 
@@ -150,13 +155,22 @@ ShapePhysics.Cut 只能切 West=(q0,q1) / East=(q2,q3)
 单例 P-P-P-P-:...：Solved，rank 1，11 ms（6 步尾部与参考实现逐行一致）
 ```
 
-### 剩给 Phase 2 的
+### Phase 2：4q5l 尾部（已完成）
 
-```
-pin_families      4q5l 专用（按顶层晶体掩码分类）
-cut_families      Cut 逆推
-4q5l 五层 _tail 分支（limits + pin_families）
-```
+| 函数 | 位置 | 说明 |
+|---|---|---|
+| `pin_families` | `Solver4InverseFamilies.cs` | 族 = `lower`(前四层逐格) + `top_crystals`(顶层晶体掩码)；含 `_source_patterns` / `pin_column_at` / `pin_column` / `_required_cap_contacts` / `pin_image_matches` / `PinFamily.members` |
+| `cut_families` | 同上 | 按融合分量删除效果枚举，`CutFamily.members` |
+| 五层 `_tail` 分支 | `Solver4.cs` | `pin_prefix_limits` → grounded `stack_predecessors` → `pin_families` → `_family_recipe` → 递归 |
+| `optional_top` | `Solver4MinimalStart.cs` | 只在五层模板上使用 |
+
+注明「推断/实现层选择」的 4 处（详见 `docs/solver4-report.md`）：
+① `cut_families` 收口用真实 `ShapePhysics.Collapse` 代替 `rules.collapse`（同语义）；
+② 内部断言 `RuntimeError` 改为「跳过候选 + debug note」；
+③ `minimal_start` 两个切向用「转切点框架 + start=0」实现（同一划分）；
+④ `optional_top` 用 `z == layers-1` 判定（五层下等价）。
+
+结果：4q5l 前缀 100 万抽样 0 不可做、回放 0 失败；4q5l 双针见证 Solved（rank 2）。
 ## 6. 已知偏差与限制（如实记录）
 
 1. **4q4l「恰 1 次尾针紧确」没复现**：论文门拱见证我们零尾针就做出来了（真实回放通过），
