@@ -145,8 +145,25 @@ public sealed record Solver4Options
     /// <summary>模板四（降格 + 顶针 / 堆叠）的递归深度上限。</summary>
     public int MaxHalfTemplateDepth { get; init; } = 1;
 
-    /// <summary>求解后是否再跑一遍完整回放（验收要求：失败数必须为 0）。</summary>
-    public bool SelfVerify { get; init; } = true;
+    /// <summary>
+    /// 求解后是否在 Solver4 内部再跑一遍完整回放
+    /// （<see cref="Production.Replay.Verify"/>）。
+    ///
+    /// <para>
+    /// <b>默认关闭</b>（2026-12-01 起）。原因：内部自检与批量探针外层的
+    /// <see cref="Production.Replay.Verify"/> 是同一件事，配方已经造出来之后
+    /// 再在内部回放一次，等于把每条 Solved 配方的物理回放做两遍。
+    /// 批量校验的正确做法是<b>外层回放兜底</b>：探针 / 调用方对每条 Solved 配方
+    /// 仍然逐条调用 <see cref="Production.Replay.Verify"/>，一条都不少。
+    /// </para>
+    ///
+    /// <para>
+    /// 打开后（<c>SelfVerify = true</c>）单个调用方不依赖外层也能拿到
+    /// 「回放不通过 ⇒ <see cref="Solver4Outcome.ReplayFailed"/>」的结论，
+    /// 适合一次性求解、没有外层回放的场景。
+    /// </para>
+    /// </summary>
+    public bool SelfVerify { get; init; }
 
     /// <summary>把每个候选的否决原因也写进 Notes（人工诊断用，批量跑时关掉）。</summary>
     public bool DebugNotes { get; init; }

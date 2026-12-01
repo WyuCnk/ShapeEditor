@@ -18,11 +18,42 @@ namespace ShapeEditor.Core.Analysis.Production;
 /// 末次交换后与目标「旋转等价」即成功。
 /// </code>
 /// 刀口固定 n/2，交换语义见 <see cref="ShapeExchange"/>。
+///
+/// <para>
+/// 全方向搜索 <see cref="TryBuild(ShapeDocument, out Recipe?)"/> 外面套了一层
+/// 只读记忆化 <see cref="HalfRecipeCache"/>：同一条半边只真正搜一次交换链，
+/// 命中时直接返回缓存的配方（或缓存的否定结果）。缓存不改判定、不改配方内容，
+/// 只省重复计算；详细口径见 <see cref="HalfRecipeCache"/>。
+/// </para>
 /// </summary>
 public static class ExchangeChain
 {
-    /// <summary>遍历全部 (轴, 左切点, 右切点)，找不到返回 false。</summary>
+    /// <summary>
+    /// 遍历全部 (轴, 左切点, 右切点)，找不到返回 false。
+    ///
+    /// <para>这是半形配方缓存唯一的入口：命中时直接返回缓存结果，
+    /// 未命中才真正搜索，并把「成功配方 / 确定性失败」写回缓存。</para>
+    /// </summary>
     public static bool TryBuild(
+        ShapeDocument target,
+        out Recipe? recipe)
+    {
+        if (HalfRecipeCache.TryLookup(target, out recipe, out _))
+        {
+            return recipe is not null;
+        }
+
+        bool built = TryBuildCore(target, out recipe);
+
+        HalfRecipeCache.Store(
+            target,
+            built ? recipe : null);
+
+        return built;
+    }
+
+    /// <summary>不带缓存的原始搜索（缓存未命中时走这里）。</summary>
+    private static bool TryBuildCore(
         ShapeDocument target,
         out Recipe? recipe)
     {

@@ -449,6 +449,15 @@ internal static class Program
             ("Solver4:optional_top 只豁免最高层普通格", Solver4Tests.OptionalTopOnlyRelaxesOrdinaryTopCells),
             ("Solver4:--stride 按全局文件行号均匀取样", Solver4Tests.StridedBatchesSelectEveryNthFileRow),
 
+            // 半形配方缓存（只读记忆化）：判定 / 配方逐条不变，容量与线程安全。
+            ("Solver4:半形缓存开/关判定逐条一致", HalfRecipeCacheTests.CacheOffAndOnAgreeOnVerdicts),
+            ("Solver4:半形缓存第二轮命中且配方不变", HalfRecipeCacheTests.SecondPassHitsCacheAndKeepsRecipes),
+            ("Solver4:半形缓存否定结果也缓存", HalfRecipeCacheTests.NegativeResultsAreCached),
+            ("Solver4:半形缓存多线程结果一致", HalfRecipeCacheTests.CacheIsThreadSafe),
+            ("Solver4:半形缓存容量上限生效", HalfRecipeCacheTests.CapacityLimitsAreEnforced),
+            ("Solver4:半形缓存 key 含颜色", HalfRecipeCacheTests.ColorsArePartOfTheKey),
+            ("Solver4:默认关闭内部自检且外层回放兜底", HalfRecipeCacheTests.DefaultSkipsInternalVerifyButOuterReplayCovers),
+
             // 共享展示模型 ShapeEditor.Presentation（迁移自 Web，行为不变）。
             ("展示:交换半边文案", PresentationTests.ExchangeHalfTextRules),
             ("展示:工序卡片三层投影", PresentationTests.CardLayersMirrorCardSet),

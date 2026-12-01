@@ -32,7 +32,10 @@ namespace ShapeEditor.Tests;
 /// --max-failures N   默认 100000
 /// --include-gaps     把「半形模板缺失」也记成失败行
 /// --strict           半形必须有具体构造证据（S 四件套 / 模板四）
-/// --no-self-verify   关掉 Solver4 内部自检（只影响速度）
+/// --self-verify      打开 Solver4 内部自检（默认关闭：每条 Solved 配方由外层
+///                    Replay.Verify 真实回放一次，内部不再重复回放）
+/// --no-self-verify   历史参数，等价于默认行为（保留只为兼容旧命令行）
+/// --no-half-cache    关掉半形配方缓存（对照实验用；判定与配方必须逐条不变）
 /// --stride N         bin 模式跨整个文件均匀取样：只把文件行号 % N == 0 的记录送检；
 ///                    --limit 统计的是**实际送检条数**，所以 N=50 时读的是整份文件的 1/50
 /// </code>
@@ -62,6 +65,14 @@ internal static class Solver4Probe
         string command = args.Length > 1 ? args[1] : "help";
 
         var options = RunOptions.Parse(args, 2);
+
+        /*
+         * 半形配方缓存是进程级的只读记忆化：每次探针运行前清空，
+         * 这样报告里的命中率与占用都是「本次运行」的数字。
+         * --no-half-cache 只关读写，不改任何判定逻辑。
+         */
+        HalfRecipeCache.Enabled = !options.NoHalfCache;
+        HalfRecipeCache.Clear();
 
         var log = new StringBuilder();
 
@@ -651,7 +662,7 @@ internal static class Solver4Probe
             {
                 RequireHalfEvidence = options.Strict,
                 BuildHalfRecipes = !options.Fast,
-                SelfVerify = !options.NoSelfVerify,
+                SelfVerify = options.SelfVerify,
                 DebugNotes = true
             });
 
@@ -821,7 +832,7 @@ internal static class Solver4Probe
     /// <summary>
     /// 规则 A 约束的随机生成：逐列拒绝采样，直到该列通过四条列内铁律。
     /// </summary>
-    private static ulong[] Sample(
+    internal static ulong[] Sample(
         long count,
         ShapeConfig config,
         int seed,
@@ -1116,6 +1127,20 @@ internal static class Solver4Probe
             (options.Stride > 1
                 ? $"；步长 {options.Stride}（跨整个文件均匀取样，送检 {stats.Total:N0} 条）"
                 : string.Empty));
+        trace($"  判断方式：内层自检 {(options.SelfVerify ? "开（内部再回放一次）" : "关（每条 Solved 配方由外层 Replay.Verify 真实回放一次）")}");
+
+        HalfRecipeCacheStats cache = HalfRecipeCache.Snapshot();
+
+        trace(string.Empty);
+        trace("== 半形配方缓存 ==");
+        trace($"  开关 {(cache.Enabled ? "开" : "关（--no-half-cache）")}；{cache.Describe()}");
+        trace(
+            "  key = 半边逐格编码（类型 2 位 + 形状码 5 位 + 颜色码 4 位，" +
+            $"{HalfRecipeCache.MaxCells} 格以内）+ 层数 + 象限数");
+        trace(
+            $"  容量：{cache.MaxEntries:N0} 条 / 估算 {cache.MaxBytes / 1048576.0:F0} MB 上限；" +
+            $"清理次数 {cache.Evictions:N0}；工作集 {Environment.WorkingSet / 1048576.0:F0} MB");
+
         trace($"  判定指纹（记录级 累加-异或）{stats.DigestText}");
         trace($"  内容指纹（含记录值 累加-异或）{stats.ContentText}");
 
@@ -1284,7 +1309,9 @@ internal static class Solver4Probe
         {
             RequireHalfEvidence = options.Strict,
             BuildHalfRecipes = !options.Fast,
-            SelfVerify = !options.NoSelfVerify
+
+            // 默认不在内部自检：每条 Solved 配方仍由本探针外层 Replay.Verify 真实回放一次。
+            SelfVerify = options.SelfVerify
         };
     }
 
@@ -1893,7 +1920,14 @@ internal static class Solver4Probe
 
         public bool Fast { get; private set; }
 
+        /// <summary>打开 Solver4 内部自检（默认关闭：外层 Replay.Verify 兜底）。</summary>
+        public bool SelfVerify { get; private set; }
+
+        /// <summary>历史参数 --no-self-verify：默认行为就是关闭，保留只为兼容旧命令行。</summary>
         public bool NoSelfVerify { get; private set; }
+
+        /// <summary>关掉半形配方缓存（对照实验用）。</summary>
+        public bool NoHalfCache { get; private set; }
 
         public string OutPath { get; private set; } = string.Empty;
 
@@ -1990,8 +2024,17 @@ internal static class Solver4Probe
                         options.Fast = true;
                         break;
 
+                    case "--self-verify":
+                        options.SelfVerify = true;
+                        break;
+
                     case "--no-self-verify":
+                        options.SelfVerify = false;
                         options.NoSelfVerify = true;
+                        break;
+
+                    case "--no-half-cache":
+                        options.NoHalfCache = true;
                         break;
 
                     case "--out":
