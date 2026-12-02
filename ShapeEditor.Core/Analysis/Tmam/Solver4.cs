@@ -25,10 +25,12 @@ namespace ShapeEditor.Core.Analysis.Tmam;
 /// <see cref="ShapeOps.IsStable"/>（= 一次 <see cref="ShapePhysics.Collapse"/>），
 /// 不复制任何稳定性判定。</para>
 ///
-/// <para><b>没有实现的</b>：4q5l 的四类半形模板里，「底端垫晶接力」与
-/// 「外柱脚手架」的独立判据没有逐条落地（脚手架已经体现在交换输入里）；
-/// 只用「规则 A + 整半稳定」的半形会记作
-/// <see cref="Solver4HalfKind.TheoryDirect"/>，并在严格模式里被拒。
+/// <para><b>半形判据</b>：两列半形一律按理论 II 定理 2.3 ——「每列规则 A + 整半稳定」
+/// （<see cref="AcceptsHalf"/>）即可制造，<b>任意层高 H ≥ 2</b>。4q4l 由 §2.1、
+/// 4q5l 由 §3 的「四类模板覆盖全体」给出更强的逐档证明；配合
+/// <see cref="Solver4Options.Halves"/>（halves.bin 白名单）时查表优先。
+/// 没有逐格构造步序的半形记 <see cref="Solver4HalfKind.TheoryDirect"/>，
+/// 只在严格模式（<see cref="Solver4Options.RequireHalfEvidence"/>）里被拒。
 /// 详见 docs/solver4-report.md。</para>
 /// </summary>
 public static class Solver4
@@ -1219,7 +1221,24 @@ public static class Solver4
         return 0;
     }
     /// <summary>
-    /// 两列半形的可构造性（理论 II §2.1 / §3）。
+    /// 两列半形的可构造性判据（理论 II 定理 2.3，任意层高 H ≥ 2）：
+    /// 每一列都过规则 A（<see cref="ColumnsLegal"/>），并且整半经一次真实
+    /// <see cref="ShapePhysics.Collapse"/> 后逐格不变（<see cref="ShapeOps.IsStable"/>）。
+    ///
+    /// <para><paramref name="half"/> 是 4 列文档，内容只落在某一对相邻象限里。
+    /// 这是 <see cref="Solver4"/> 与测试共用的唯一判据：判定与构造同源，
+    /// 不复制稳定性逻辑。启用 <see cref="Solver4Options.Halves"/> 白名单时
+    /// <see cref="BuildHalf"/> 不走这里（查表优先）。</para>
+    /// </summary>
+    public static bool AcceptsHalf(ShapeDocument half)
+    {
+        ArgumentNullException.ThrowIfNull(half);
+
+        return ColumnsLegal(half) && ShapeOps.IsStable(half);
+    }
+
+    /// <summary>
+    /// 两列半形的可构造性（理论 II 定理 2.3 / §2.1 / §3）。
     ///
     /// <para>默认稳定性一律走真实 <see cref="ShapeOps.IsStable"/>；启用
     /// <see cref="Solver4Options.Halves"/>（数据集 <c>halves.bin</c> 白名单）时，
@@ -1236,11 +1255,13 @@ public static class Solver4
         /*
          * 两列半形的可制造性判定。
          *
-         * 旧路径（Options.Halves == null）：每列规则 A + 整半稳定（理论 II §2.1）。
+         * 默认路径：每列规则 A + 整半稳定（理论 II 定理 2.3：任意层高 H ≥ 2 的
+         * 充要判据；4q4l 由 §2.1、4q5l 由 §3 的四类模板覆盖全体）。
          *
          * 白名单路径：数据集自带的 halves.bin 就是「每列规则 A + 整半稳定」的穷尽列表
          * （4q4l 8,148 条 / 4q5l 67,674 条，与逐条枚举集合相等），所以只查表：
          * 在表里 ⇒ 可造，不在表里 ⇒ 不可造；不再跑规则 A / 稳定性。
+         * 白名单只对 4/5 层的数据集存在，其它层高不启用。
          */
         HalfWhitelist? whitelist = context.Options.Halves;
 
@@ -1259,24 +1280,15 @@ public static class Solver4
                 return WhitelistPlan(half, start);
             }
         }
-        else
+        else if (!AcceptsHalf(half))
         {
-            if (!ColumnsLegal(half))
-            {
-                return null;
-            }
-
-            // stable_half：循环支撑也算直接阻挡 ⇒ IncludeCycles（与 ShapeOps.IsStable 默认一致）。
-            if (!ShapeOps.IsStable(half))
-            {
-                return null;
-            }
+            return null;
         }
 
         /*
          * 只判定模式（Solver4Options.BuildHalfRecipes = false，探针 --fast）：
          * 半形的可制造性已经由前面的判定给出（无白名单时是「每列规则 A + 整半稳定」，
-         * 理论 II §2.1；有白名单时是 halves.bin 查表），不再构造子配方。
+         * 理论 II 定理 2.3；有白名单时是 halves.bin 查表），不再构造子配方。
          * 判据本身已经在前面跑过，这里只是不再为它找证据。
          */
 
@@ -1307,9 +1319,8 @@ public static class Solver4
         }
 
         // 证据二：模板四「顶部安全封盖追加」——由更低同形前驱经真实 Pin / Stack 得到。
-        // 严格模式或 H ≥ 6（4q4l / 4q5l 之外没有现成充要判据）时启用。
-        bool needTemplate =
-            context.Options.RequireHalfEvidence || context.Height >= 6;
+        // 只有严格模式（RequireHalfEvidence）才需要；默认路径直接用定理 2.3 判定。
+        bool needTemplate = context.Options.RequireHalfEvidence;
 
         if (needTemplate &&
             depth < context.Options.MaxHalfTemplateDepth)
@@ -1328,40 +1339,36 @@ public static class Solver4
             }
 
             context.MissingHalfNotes.Add(
-                $"象限 {start + 1}–{start + 2} 的两列半形：规则 A 与整半稳定都通过，" +
+                $"象限 {start + 1}–{start + 2} 的两列半形：严格模式要求具体构造证据，" +
                 "但 S 四件套与模板四都构造不出（模板二 / 三未实现）。");
 
             return null;
         }
 
-        // 证据三：理论断言级 —— 4q4l 由 §2.1 充要判据、4q5l 由 §3「四类模板覆盖全体」。
-        if (context.Height is 4 or 5)
-        {
-            if (whitelisted)
-            {
-                return WhitelistPlan(half, start);
-            }
-
-            return new Solver4HalfPlan(
-                half,
-                start,
-                Solver4HalfKind.TheoryDirect,
-                "规则 A + 整半稳定（理论 II §2.1 / §3 的充要判据）",
-                Recipe.CreateAtom(
-                    half,
-                    new Solver4AtomDetails(
-                        "两列半形：规则 A + 真实一次下落不动（理论 II §2.1）。")));
-        }
-
+        /*
+         * 证据三：理论断言级 —— 理论 II 定理 2.3 对任意层高 H ≥ 2 成立：
+         * 两列半形「每列规则 A + 整半稳定」即可制造。
+         * 4q4l 另有 §2.1 的充要判据、4q5l 另有 §3 的四类模板覆盖全体，
+         * 因此这两档保持原来的说明，其它层高（含 6 层及以上）统一记定理直判。
+         */
         if (whitelisted)
         {
             return WhitelistPlan(half, start);
         }
 
-        context.MissingHalfNotes.Add(
-            $"象限 {start + 1}–{start + 2} 的两列半形：H = {context.Height} 需要 §3 的模板，未覆盖。");
+        string theoryNote = context.Height is 4 or 5
+            ? "规则 A + 整半稳定（理论 II §2.1 / §3 的充要判据）"
+            : "规则 A + 整半稳定（理论 II 定理 2.3：任意层高 H ≥ 2 的充要判据）";
 
-        return null;
+        return new Solver4HalfPlan(
+            half,
+            start,
+            Solver4HalfKind.TheoryDirect,
+            theoryNote,
+            Recipe.CreateAtom(
+                half,
+                new Solver4AtomDetails(
+                    "两列半形：规则 A + 真实一次下落不动（理论 II 定理 2.3）。")));
     }
 
     /// <summary>
