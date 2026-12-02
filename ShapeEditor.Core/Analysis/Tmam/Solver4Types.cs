@@ -20,8 +20,10 @@ public enum Solver4Outcome
     Unsolvable,
 
     /// <summary>
-    /// 半形的可构造性未证明：需要理论 II §3 的四类模板，
-    /// 但本实现没有覆盖到该半形。既不能报可做，也不能报不可做。
+    /// 半形的可构造性未证明：既不能报可做，也不能报不可做。
+    /// H ≥ 6 走 §4 的真实通用构造（<see cref="Solver4.TryBuildHalf"/>）；
+    /// 构造不覆盖时记这一档（「未知」），而不是 <see cref="Unsolvable"/>。
+    /// H ≤ 5 则对应理论 II §3 的四类模板没有覆盖到该半形。
     /// </summary>
     HalfUnproven,
 
@@ -52,7 +54,8 @@ public enum Solver4Stage
     /// <summary>真实物理回放。</summary>
     Replay,
 
-    /// <summary>半形模板缺失（理论 II §3 的四类模板没覆盖）。</summary>
+    /// <summary>半形构造缺失：H ≤ 5 是理论 II §3 的四类模板没覆盖；
+    /// H ≥ 6 是 §4 的通用半边构造（ExchangeChain）未覆盖。</summary>
     TemplateMissing
 }
 
@@ -62,6 +65,8 @@ public enum Solver4HalfKind
     /// <summary>
     /// 内容列满足 n = 4 的带柱列判据 S（论文定理 3）：
     /// 该半形可以由「内容列 + 满柱」的四件套经真实交换链拼出（子配方可回放）。
+    /// H ≥ 6 时也记这一档：它表示「ExchangeChain 真实构造成功」，
+    /// 正是 §4 通用半边构造的来源。
     /// </summary>
     PillarPieces,
 
@@ -69,9 +74,12 @@ public enum Solver4HalfKind
     TemplateFour,
 
     /// <summary>
-    /// 只有两列规则 A + 整半稳定（理论 II 定理 2.3：任意层高 H ≥ 2 的充要判据；
-    /// 4q4l 另有 §2.1、4q5l 由 §3 的「四类模板覆盖全体」保证）。这是**理论断言级**证据：
+    /// 只有两列规则 A + 整半稳定（理论 II §2.1 的 4q4l 充要判据，
+    /// §3 声称四类模板覆盖全体 4q5l 半形）。这是**理论断言级**证据：
     /// 没有随配方给出逐格构造步序。
+    ///
+    /// <para><b>只用于 H ≤ 5</b>。H ≥ 6 不允许记这一档：半边层必须走 §4 的
+    /// 真实通用构造，构造不覆盖时报 <see cref="Solver4Outcome.HalfUnproven"/>。</para>
     /// </summary>
     TheoryDirect
 }
@@ -161,6 +169,10 @@ public sealed record Solver4Options
     /// 验证顶层确实拼得出目标，所以这是「用定理代替构造」，不是「跳过验证」。
     /// 批量校验用 <c>--fast</c> 可省掉全部交换链搜索。
     /// </para>
+    ///
+    /// <para><b>H ≥ 6 例外</b>：半边层必须走 §4 的真实通用构造，判定本身就依赖
+    /// <see cref="Production.ExchangeChain.TryBuild"/>，所以 6 层及以上即使
+    /// <c>--fast</c> 也会真实构造并附上子配方。</para>
     /// </summary>
     public bool BuildHalfRecipes { get; init; } = true;
 

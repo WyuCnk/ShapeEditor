@@ -25,13 +25,19 @@ namespace ShapeEditor.Core.Analysis.Tmam;
 /// <see cref="ShapeOps.IsStable"/>（= 一次 <see cref="ShapePhysics.Collapse"/>），
 /// 不复制任何稳定性判定。</para>
 ///
-/// <para><b>半形判据</b>：两列半形一律按理论 II 定理 2.3 ——「每列规则 A + 整半稳定」
-/// （<see cref="AcceptsHalf"/>）即可制造，<b>任意层高 H ≥ 2</b>。4q4l 由 §2.1、
-/// 4q5l 由 §3 的「四类模板覆盖全体」给出更强的逐档证明；配合
-/// <see cref="Solver4Options.Halves"/>（halves.bin 白名单）时查表优先。
-/// 没有逐格构造步序的半形记 <see cref="Solver4HalfKind.TheoryDirect"/>，
-/// 只在严格模式（<see cref="Solver4Options.RequireHalfEvidence"/>）里被拒。
-/// 详见 docs/solver4-report.md。</para>
+/// <para><b>半形判据按层高分档</b>（2026-12-02 修正）：</para>
+/// <list type="bullet">
+/// <item><b>H ≤ 5</b>：「每列规则 A + 整半稳定」（<see cref="AcceptsHalf"/>，
+/// 4q4l 由 §2.1、4q5l 由 §3 的「四类模板覆盖全体」给出逐档证明），
+/// 配合 <see cref="Solver4Options.Halves"/>（halves.bin 白名单）时查表优先；
+/// 没有逐格构造步序的半形记 <see cref="Solver4HalfKind.TheoryDirect"/>。</item>
+/// <item><b>H ≥ 6</b>：<b>必须走 §4 的真实通用构造</b>
+/// （<see cref="TryBuildHalf"/>：<see cref="ExchangeChain"/> 四件套交换链
+/// + 逐格相等 + 真实 <see cref="Replay.Verify"/>），
+/// 不能把 4/5 层的判据外推到任意层高。构造不覆盖时返回
+/// <see cref="Solver4Outcome.HalfUnproven"/>（「未知」），而不是 Unsolvable。</item>
+/// </list>
+/// <para>详见 docs/solver4-report.md。</para>
 /// </summary>
 public static class Solver4
 {
@@ -1221,14 +1227,17 @@ public static class Solver4
         return 0;
     }
     /// <summary>
-    /// 两列半形的可构造性判据（理论 II 定理 2.3，任意层高 H ≥ 2）：
+    /// 两列半形的「规则 A + 整半稳定」判据（理论 II §2.1 / §3）。
     /// 每一列都过规则 A（<see cref="ColumnsLegal"/>），并且整半经一次真实
     /// <see cref="ShapePhysics.Collapse"/> 后逐格不变（<see cref="ShapeOps.IsStable"/>）。
     ///
+    /// <para><b>适用范围</b>：H ≤ 5 的半形判据（4q4l / 4q5l 的逐档证明），
+    /// 以及 H ≥ 6 时给失败原因归类（「判据不满足」vs「构造未覆盖」）。
+    /// H ≥ 6 的<b>可造性</b>不再使用本判据，必须走
+    /// <see cref="TryBuildHalf"/> 的真实构造。</para>
+    ///
     /// <para><paramref name="half"/> 是 4 列文档，内容只落在某一对相邻象限里。
-    /// 这是 <see cref="Solver4"/> 与测试共用的唯一判据：判定与构造同源，
-    /// 不复制稳定性逻辑。启用 <see cref="Solver4Options.Halves"/> 白名单时
-    /// <see cref="BuildHalf"/> 不走这里（查表优先）。</para>
+    /// 稳定性一律走真实物理，不复制判定逻辑。</para>
     /// </summary>
     public static bool AcceptsHalf(ShapeDocument half)
     {
@@ -1238,11 +1247,43 @@ public static class Solver4
     }
 
     /// <summary>
-    /// 两列半形的可构造性（理论 II 定理 2.3 / §2.1 / §3）。
+    /// H ≥ 6 的半边<b>真实构造</b>（理论 II §4 的通用半边构造）：
+    /// 四件套交换链 <see cref="ExchangeChain.TryBuild"/> 成功、
+    /// 配方产物与半形逐格相等、并且真实 <see cref="Replay.Verify"/> 通过。
     ///
-    /// <para>默认稳定性一律走真实 <see cref="ShapeOps.IsStable"/>；启用
+    /// <para>这是 H ≥ 6 唯一的可造性判据：只有「判据」不足以证明可造，
+    /// 必须真的造出来。任一步失败都返回 false（调用方按
+    /// <see cref="Solver4Outcome.HalfUnproven"/> 处理，不能报不可做）。</para>
+    /// </summary>
+    public static bool TryBuildHalf(
+        ShapeDocument half,
+        out Recipe? recipe)
+    {
+        ArgumentNullException.ThrowIfNull(half);
+
+        if (ExchangeChain.TryBuild(half, out Recipe? built) &&
+            built is not null &&
+            ShapeOps.Same(built.Shape, half) &&
+            Replay.Verify(built, half, out _))
+        {
+            recipe = built;
+            return true;
+        }
+
+        recipe = null;
+        return false;
+    }
+
+    /// <summary>
+    /// 两列半形的可构造性（理论 II §2.1 / §3 / §4）。
+    ///
+    /// <para><b>H ≤ 5</b>：默认稳定性一律走真实 <see cref="ShapeOps.IsStable"/>；启用
     /// <see cref="Solver4Options.Halves"/>（数据集 <c>halves.bin</c> 白名单）时，
     /// 判定改为「查表命中即可造」，不再跑规则 A / 稳定性。</para>
+    ///
+    /// <para><b>H ≥ 6</b>：必须走 §4 的真实通用构造（<see cref="TryBuildHalf"/>）；
+    /// 构造不覆盖时返回 null 并记入 <see cref="Context.MissingHalfNotes"/>，
+    /// 最终结论是 <see cref="Solver4Outcome.HalfUnproven"/>，绝不报不可做。</para>
     /// </summary>
     private static Solver4HalfPlan? BuildHalf(
         Context context,
@@ -1253,10 +1294,22 @@ public static class Solver4
         ShapeDocument half = ShapeOps.Project(operand, start, 2);
 
         /*
+         * H ≥ 6：半边层不能用 4/5 层的「规则 A + 整半稳定」判据外推。
+         * 论文里这是两件事：定理 2.3 讲目标层，§4 讲半边层的通用构造。
+         * 这里只认真实构造：ExchangeChain 四件套 + 逐格相等 + 真实回放。
+         * 构造失败一律 HalfUnproven（「未知」），因为分不清是真造不出
+         * 还是 ExchangeChain 覆盖不全。
+         */
+        if (context.Height >= GeneralConstructionMinHeight)
+        {
+            return BuildHalfByConstruction(context, half, start);
+        }
+
+        /*
          * 两列半形的可制造性判定。
          *
-         * 默认路径：每列规则 A + 整半稳定（理论 II 定理 2.3：任意层高 H ≥ 2 的
-         * 充要判据；4q4l 由 §2.1、4q5l 由 §3 的四类模板覆盖全体）。
+         * 默认路径：每列规则 A + 整半稳定（理论 II §2.1；4q4l 由 §2.1、
+         * 4q5l 由 §3 的四类模板覆盖全体给出逐档证明）。
          *
          * 白名单路径：数据集自带的 halves.bin 就是「每列规则 A + 整半稳定」的穷尽列表
          * （4q4l 8,148 条 / 4q5l 67,674 条，与逐条枚举集合相等），所以只查表：
@@ -1346,29 +1399,77 @@ public static class Solver4
         }
 
         /*
-         * 证据三：理论断言级 —— 理论 II 定理 2.3 对任意层高 H ≥ 2 成立：
-         * 两列半形「每列规则 A + 整半稳定」即可制造。
-         * 4q4l 另有 §2.1 的充要判据、4q5l 另有 §3 的四类模板覆盖全体，
-         * 因此这两档保持原来的说明，其它层高（含 6 层及以上）统一记定理直判。
+         * 证据三：理论断言级（只适用于 H ≤ 5）——
+         * 4q4l 由 §2.1 的充要判据、4q5l 由 §3 的「四类模板覆盖全体」。
+         * H ≥ 6 已在上面的真实构造分支返回，不会走到这里。
          */
         if (whitelisted)
         {
             return WhitelistPlan(half, start);
         }
 
-        string theoryNote = context.Height is 4 or 5
-            ? "规则 A + 整半稳定（理论 II §2.1 / §3 的充要判据）"
-            : "规则 A + 整半稳定（理论 II 定理 2.3：任意层高 H ≥ 2 的充要判据）";
-
-        return new Solver4HalfPlan(
-            half,
-            start,
-            Solver4HalfKind.TheoryDirect,
-            theoryNote,
-            Recipe.CreateAtom(
+        if (context.Height is 4 or 5)
+        {
+            return new Solver4HalfPlan(
                 half,
-                new Solver4AtomDetails(
-                    "两列半形：规则 A + 真实一次下落不动（理论 II 定理 2.3）。")));
+                start,
+                Solver4HalfKind.TheoryDirect,
+                "规则 A + 整半稳定（理论 II §2.1 / §3 的充要判据）",
+                Recipe.CreateAtom(
+                    half,
+                    new Solver4AtomDetails(
+                        "两列半形：规则 A + 真实一次下落不动（理论 II §2.1 / §3）。")));
+        }
+
+        // H ≤ 3：既没有 §3 的逐档模板，也不在 H ≥ 6 的 §4 通用构造范围内。
+        context.MissingHalfNotes.Add(
+            $"H = {context.Height} 的两列半形：判据通过，但 §3 / §4 的模板与通用构造都未覆盖。");
+
+        return null;
+    }
+
+    /// <summary>H ≥ 6 的半边走 §4 真实通用构造的起始层高。</summary>
+    private const int GeneralConstructionMinHeight = 6;
+
+    /// <summary>
+    /// H ≥ 6 的半边：真实构造判据（<see cref="TryBuildHalf"/>）。
+    ///
+    /// <para>失败时按原因分类写 <see cref="Context.MissingHalfNotes"/>：</para>
+    /// <list type="bullet">
+    /// <item><b>判据不满足</b>：规则 A / 整半稳定失败（<see cref="AcceptsHalf"/>）；
+    /// 真实构造也不可能造出不稳定的半形。</item>
+    /// <item><b>构造未覆盖</b>：判据通过，但 §4 的通用构造（ExchangeChain）造不出 /
+    /// 产物不逐格相等 / 回放失败。</item>
+    /// </list>
+    /// 两种都返回 null，最终由 <see cref="Solve"/> 报
+    /// <see cref="Solver4Outcome.HalfUnproven"/>（「未知」），不报不可做。
+    /// </summary>
+    private static Solver4HalfPlan? BuildHalfByConstruction(
+        Context context,
+        ShapeDocument half,
+        int start)
+    {
+        bool criterion = AcceptsHalf(half);
+
+        if (criterion && TryBuildHalf(half, out Recipe? recipe) && recipe is not null)
+        {
+            return new Solver4HalfPlan(
+                half,
+                start,
+                Solver4HalfKind.PillarPieces,
+                "H ≥ 6：ExchangeChain 四件套真实构造 + 真实回放通过",
+                recipe);
+        }
+
+        string reason = criterion
+            ? "判据通过，但 §4 通用构造未覆盖（ExchangeChain 造不出 / 产物不一致 / 回放失败）"
+            : "判据不满足（规则 A / 整半稳定失败），且 §4 通用构造未覆盖";
+
+        context.MissingHalfNotes.Add(
+            $"H = {context.Height} 半边构造未覆盖（§4 通用构造未实现）：" +
+            $"象限 {start + 1}–{start + 2}；{reason}。");
+
+        return null;
     }
 
     /// <summary>
