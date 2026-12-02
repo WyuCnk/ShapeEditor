@@ -178,7 +178,7 @@ public sealed partial class ShapeEngine
             ulong last = connected;
 
             ulong connectedUp = connected << (2 * Config.Part);
-            ulong connectedLeftRight = BitShapeOps.GetLeftRight(connected, Config);
+            ulong connectedLeftRight = BitShapeOps.GetLeftRight(connected, Config, Masks);
             ulong connectedDown = connected >> (2 * Config.Part);
 
             connected |= maskC & (connectedUp | connectedDown | connectedLeftRight);

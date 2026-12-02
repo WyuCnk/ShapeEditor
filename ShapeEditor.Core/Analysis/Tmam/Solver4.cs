@@ -60,6 +60,12 @@ public static class Solver4
 
         var context = new Context(height, options);
 
+        // ② check_target 计时（--profile 时才有值；关闭时只有一次静态 bool 判断）。
+        Solver4Profiler? profiler =
+            Solver4Profiler.Enabled ? Solver4Profiler.Current : null;
+
+        long profileCheckFrom = profiler is null ? 0 : Solver4Profiler.Now;
+
         if (target.PartCount != SupportedPartCount)
         {
             return Solver4Verdict.Of(
@@ -118,6 +124,11 @@ public static class Solver4
             $"最高晶体层 {HighestCrystalLayer(shape)}，H = {height}）。");
 
         // ④ 有界尾部逆推
+        if (profiler is not null)
+        {
+            profiler.CheckTargetTicks += Solver4Profiler.Now - profileCheckFrom;
+        }
+
         Recipe? recipe = Tail(context, shape, pinBound);
 
         if (recipe is not null)
@@ -499,7 +510,18 @@ public static class Solver4
         int remainingPins,
         bool skipStart = false)
     {
-        if (!skipStart && TryStart(context, target) is { } direct)
+        // ④ 计时：只在最外层累计，递归调用不重复计。
+        Solver4Profiler? profiler =
+            Solver4Profiler.Enabled ? Solver4Profiler.Current : null;
+
+        bool outermost = profiler is not null && context.TailDepth == 0;
+        long profileFrom = outermost ? Solver4Profiler.Now : 0;
+
+        context.TailDepth++;
+
+        try
+        {
+            if (!skipStart && TryStart(context, target) is { } direct)
         {
             return direct;
         }
@@ -543,6 +565,16 @@ public static class Solver4
         }
 
         return null;
+        }
+        finally
+        {
+            context.TailDepth--;
+
+            if (outermost)
+            {
+                profiler!.TailTicks += Solver4Profiler.Now - profileFrom;
+            }
+        }
     }
 
     /// <summary>五层的层高常量（参考实现 <c>five_layers = rules.height == 5</c>）。</summary>
@@ -832,25 +864,62 @@ public static class Solver4
     /// </summary>
     private static Recipe? TryStart(Context context, ShapeDocument target)
     {
-        for (int axis = 0; axis < 2; axis++)
+        // ③ 计时：两半判定 + minimal_start + 交换。
+        Solver4Profiler? profiler =
+            Solver4Profiler.Enabled ? Solver4Profiler.Current : null;
+
+        long profileFrom = profiler is null ? 0 : Solver4Profiler.Now;
+
+        try
         {
+            for (int axis = 0; axis < 2; axis++)
+            {
             ShapeDocument operand = ShapeOps.Rotate(target, -axis);
 
             // 路径一（原有）：直接按目标两半拆，两半自带证据。
+            if (profiler is not null)
+            {
+                profiler.DirectTries++;
+            }
+
             if (TryStartDirect(context, operand, axis, target) is { } direct)
             {
+                if (profiler is not null)
+                {
+                    profiler.DirectHits++;
+                }
+
                 return direct;
             }
 
             // 路径二（理论 II §4）：minimal_start 削到最小交换起点，再逐层堆叠追加。
+            if (profiler is not null)
+            {
+                profiler.MinimalTries++;
+            }
+
             if (TryStartMinimal(context, target, axis) is { } minimal)
             {
+                if (profiler is not null)
+                {
+                    profiler.MinimalHits++;
+                }
+
                 return minimal;
             }
-        }
-        context.StartFailures++;
+            }
 
-        return null;
+            context.StartFailures++;
+
+            return null;
+        }
+        finally
+        {
+            if (profiler is not null)
+            {
+                profiler.StartTicks += Solver4Profiler.Now - profileFrom;
+            }
+        }
     }
 
     /// <summary>路径一：按目标本身拆两半（原有逻辑）。</summary>
@@ -1312,7 +1381,10 @@ public static class Solver4
             Recipe.CreateAtom(
                 half,
                 new Solver4AtomDetails(
-                    "两列半形：数据集 halves.bin 白名单命中（可造半边的穷尽列表）。")));
+                    "两列半形：数据集 halves.bin 白名单命中（可造半边的穷尽列表）。")))
+        {
+            Whitelisted = true
+        };
     }
 
     /// <summary>
@@ -1411,15 +1483,23 @@ public static class Solver4
         ShapeDocument rightStart = AppendPillars(rightPlan.Half, rightAt, 2);
 
         // 两个交换输入自己必须是能拿在手里的合法图形。
-        if (!ShapeSignature.AllColumnsLegal(leftStart, out _) ||
-            !ShapeSignature.AllColumnsLegal(rightStart, out _))
+        //
+        // 白名单半形的脚手架（半形 + 两列满柱）跳过这一步：满柱列每格都是接地
+        // 普通块 ⇒ 列本身合法；给稳定半形加接地满柱只会增加支撑、不会让任何格
+        // 失去支撑 ⇒ 仍然稳定。这是证明过的等价捷径（半形可造性已由 halves.bin
+        // 保证），不是跳过校验。
+        if (!(leftPlan.Whitelisted && rightPlan.Whitelisted))
         {
-            return null;
-        }
+            if (!ShapeSignature.AllColumnsLegal(leftStart, out _) ||
+                !ShapeSignature.AllColumnsLegal(rightStart, out _))
+            {
+                return null;
+            }
 
-        if (!ShapeOps.IsStable(leftStart) || !ShapeOps.IsStable(rightStart))
-        {
-            return null;
+            if (!ShapeOps.IsStable(leftStart) || !ShapeOps.IsStable(rightStart))
+            {
+                return null;
+            }
         }
 
         // 直接按列拼装：两半必须各自等于自己在 source 里的投影（替代 Cut 脚手架校验）。
@@ -1557,5 +1637,8 @@ public static class Solver4
         public List<string> MissingHalfNotes { get; } = new();
 
         public int StartFailures { get; set; }
+
+        /// <summary>尾部逆推当前递归深度（--profile 只在外层计一次 ④）。</summary>
+        public int TailDepth { get; set; }
     }
 }

@@ -77,6 +77,9 @@ internal static class Solver4Probe
 
         var options = RunOptions.Parse(args, 2);
 
+        // --profile：打开 Solver4 内部的分阶段计时（线程静态，每线程各记各的）。
+        Solver4Profiler.Enabled = options.Profile;
+
         /*
          * 半形配方缓存是进程级的只读记忆化：每次探针运行前清空，
          * 这样报告里的命中率与占用都是「本次运行」的数字。
@@ -1260,6 +1263,8 @@ internal static class Solver4Probe
             trace($"  {stats.Halves.DescribeLookups()}");
         }
 
+        WriteProfile(stats, options, trace);
+
         HalfRecipeCacheStats cache = HalfRecipeCache.Snapshot();
 
         trace(string.Empty);
@@ -1297,6 +1302,66 @@ internal static class Solver4Probe
         return failFastHit || failureCount > 0
             ? 1
             : 0;
+    }
+
+    /// <summary>
+    /// <c>--profile</c> 分阶段表：① 读取 + ToDocument、② check_target、③ start、
+    /// ④ tail（不含 ③）、⑤ 外层 Replay.Verify、⑥ 其它（Verdict/Notes 构造、统计、
+    /// 指纹、GC 等残差）。所有数字都是 tick 累加，与线程数无关。
+    /// </summary>
+    private static void WriteProfile(
+        RunStats stats,
+        RunOptions options,
+        Action<string> trace)
+    {
+        if (!options.Profile)
+        {
+            return;
+        }
+
+        long total = stats.ProfileLoopTicks;
+
+        if (total <= 0)
+        {
+            return;
+        }
+
+        long read = stats.ProfileReadTicks;
+        long check = stats.ProfileCheckTicks;
+        long start = stats.ProfileStartTicks;
+        long tail = Math.Max(0, stats.ProfileTailTicks - start);
+        long replay = stats.ProfileReplayTicks;
+        long other = Math.Max(0, total - read - check - start - tail - replay);
+
+        long records = Math.Max(1, stats.Processed);
+
+        trace(string.Empty);
+        trace("== 分阶段耗时（--profile，tick 累加）==");
+        trace("  阶段                             耗时(s)     占比    单条(µs)");
+
+        void Row(string name, long ticks)
+        {
+            double seconds = Solver4Profiler.ToMilliseconds(ticks) / 1000.0;
+            double percent = (double)ticks / total;
+            double average = Solver4Profiler.ToMilliseconds(ticks) * 1000.0 / records;
+
+            trace($"  {name,-26} {seconds,10:F2}  {percent,7:P2}  {average,9:F2}");
+        }
+
+        Row("① 读取 + ToDocument", read);
+        Row("② check_target", check);
+        Row("③ start（交换起点）", start);
+        Row("④ tail（不含 ③）", tail);
+        Row("⑤ 外层 Replay.Verify", replay);
+        Row("⑥ 其它（统计/指纹/GC）", other);
+        Row("合计", total);
+
+        trace(
+            $"  单条平均 {Solver4Profiler.ToMilliseconds(total) * 1000.0 / records:F2} µs；" +
+            $"记录 {stats.Processed:N0} 条");
+        trace(
+            $"  交换起点：direct 尝试 {stats.ProfileDirectTries:N0} 次 / 命中 {stats.ProfileDirectHits:N0}；" +
+            $"minimal 尝试 {stats.ProfileMinimalTries:N0} 次 / 命中 {stats.ProfileMinimalHits:N0}");
     }
     /// <summary>一次校验任务的累计统计（各线程只写自己的局部量，最后汇总到这里）。</summary>
     internal sealed class RunStats
@@ -1382,6 +1447,20 @@ internal static class Solver4Probe
         /// <summary>本次运行使用的半边白名单（null = 走规则 A + 整半稳定）。</summary>
         public HalfWhitelist? Halves;
 
+        // --profile 分阶段计时（tick；只有 --profile 时非零）。
+        public long ProfileLoopTicks;   // 整个 worker 循环（含读批、指纹、统计）
+        public long ProfileReadTicks;   // ① 读取 + ShapeBridge.ToDocument
+        public long ProfileCheckTicks;  // ② check_target
+        public long ProfileStartTicks;  // ③ start
+        public long ProfileTailTicks;   // ④ tail（含 ③）
+        public long ProfileReplayTicks; // ⑤ 外层 Replay.Verify
+        public long ProfileSolveTicks;  // Solve 总耗时（用于把残差归到 ⑥）
+
+        public long ProfileDirectTries;
+        public long ProfileDirectHits;
+        public long ProfileMinimalTries;
+        public long ProfileMinimalHits;
+
         public readonly object ProgressLock = new();
     }
 
@@ -1408,6 +1487,29 @@ internal static class Solver4Probe
 
         public long ReplayBad;
 
+        // --profile：本线程这一段区间的累计 tick。
+        public long LoopTicks;
+
+        public long ReadTicks;
+
+        public long SolveTicks;
+
+        public long ReplayTicks;
+
+        public long CheckTargetTicks;
+
+        public long StartTicks;
+
+        public long TailTicks;
+
+        public long DirectTries;
+
+        public long DirectHits;
+
+        public long MinimalTries;
+
+        public long MinimalHits;
+
         public readonly EvidenceCounts Evidence = new();
 
         /// <summary>按 <see cref="Solver4Stage"/> 的失败阶段直方图（只看非 Solved）。</summary>
@@ -1429,6 +1531,18 @@ internal static class Solver4Probe
             Interlocked.Add(ref stats.AtomPillar, Evidence.Pillar);
             Interlocked.Add(ref stats.AtomTheory, Evidence.Theory);
             Interlocked.Add(ref stats.AtomTemplate, Evidence.Template);
+
+            Interlocked.Add(ref stats.ProfileLoopTicks, LoopTicks);
+            Interlocked.Add(ref stats.ProfileReadTicks, ReadTicks);
+            Interlocked.Add(ref stats.ProfileSolveTicks, SolveTicks);
+            Interlocked.Add(ref stats.ProfileReplayTicks, ReplayTicks);
+            Interlocked.Add(ref stats.ProfileCheckTicks, CheckTargetTicks);
+            Interlocked.Add(ref stats.ProfileStartTicks, StartTicks);
+            Interlocked.Add(ref stats.ProfileTailTicks, TailTicks);
+            Interlocked.Add(ref stats.ProfileDirectTries, DirectTries);
+            Interlocked.Add(ref stats.ProfileDirectHits, DirectHits);
+            Interlocked.Add(ref stats.ProfileMinimalTries, MinimalTries);
+            Interlocked.Add(ref stats.ProfileMinimalHits, MinimalHits);
 
             for (int index = 0; index < Stages.Length; index++)
             {
@@ -1602,6 +1716,23 @@ internal static class Solver4Probe
 
                     var local = new LocalCounters();
 
+                    /*
+                     * --profile：Solver4 内部计时是线程静态的，同一个线程可能先后跑多个
+                     * chunk，所以这里记「本 chunk 开始时的值」，结束时取差值。
+                     */
+                    Solver4Profiler? profiler =
+                        options.Profile ? Solver4Profiler.Current : null;
+
+                    long checkBase = profiler?.CheckTargetTicks ?? 0;
+                    long startBase = profiler?.StartTicks ?? 0;
+                    long tailBase = profiler?.TailTicks ?? 0;
+                    long directTryBase = profiler?.DirectTries ?? 0;
+                    long directHitBase = profiler?.DirectHits ?? 0;
+                    long minimalTryBase = profiler?.MinimalTries ?? 0;
+                    long minimalHitBase = profiler?.MinimalHits ?? 0;
+
+                    bool profile = options.Profile;
+
                     ulong chunkSum = 0;
                     ulong chunkXor = 0;
                     ulong chunkContentSum = 0;
@@ -1615,6 +1746,9 @@ internal static class Solver4Probe
                         {
                             break;
                         }
+
+                        // ⑥ 的基数：整轮（读批取记录 + 判定 + 回放 + 指纹 + 统计）。
+                        long loopFrom = profile ? Stopwatch.GetTimestamp() : 0;
 
                         long index = baseIndex + localIndex;
 
@@ -1668,6 +1802,22 @@ internal static class Solver4Probe
                                 }
                             }
                         }
+
+                        if (profile)
+                        {
+                            local.LoopTicks += Stopwatch.GetTimestamp() - loopFrom;
+                        }
+                    }
+
+                    if (profiler is not null)
+                    {
+                        local.CheckTargetTicks = profiler.CheckTargetTicks - checkBase;
+                        local.StartTicks = profiler.StartTicks - startBase;
+                        local.TailTicks = profiler.TailTicks - tailBase;
+                        local.DirectTries = profiler.DirectTries - directTryBase;
+                        local.DirectHits = profiler.DirectHits - directHitBase;
+                        local.MinimalTries = profiler.MinimalTries - minimalTryBase;
+                        local.MinimalHits = profiler.MinimalHits - minimalHitBase;
                     }
 
                     local.MergeInto(stats);
@@ -1736,21 +1886,38 @@ internal static class Solver4Probe
         RunStats stats,
         LocalCounters local)
     {
+        /*
+         * --profile 分阶段计时：只加 Stopwatch 读点，不改任何判定。
+         * ① 读取 + ToDocument、②③④ 由 Solver4Profiler 在 Solve 内部记、
+         * ⑤ 外层 Replay.Verify；⑥ 由 RunCore 用「整轮耗时 − 以上各项」得出。
+         */
+        bool profile = options.Profile;
+
+        long profileFrom = profile ? Stopwatch.GetTimestamp() : 0;
+
         ShapeDocument document = ShapeBridge.ToDocument(value, config);
+
+        long readTo = profile ? Stopwatch.GetTimestamp() : 0;
 
         long startedAt = Stopwatch.GetTimestamp();
 
         Solver4Verdict verdict = Solver4.Solve(document, solverOptions);
 
+        long solveTo = profile ? Stopwatch.GetTimestamp() : 0;
+
         double elapsedMs =
             (Stopwatch.GetTimestamp() - startedAt) * 1000.0 /
             Stopwatch.Frequency;
 
-        string cells = Solver4Text.DescribeTopDown(document);
+        /*
+         * 诊断文本只在真正要写失败记录时才构造：0 失败的全量校验里
+         * 每条的 5×4 逐格字符串 + 短代码 + hex 纯属浪费（--profile 里约占 2%）。
+         */
+        string CellsText() => Solver4Text.DescribeTopDown(document);
 
-        string hex = value.ToString("X16", CultureInfo.InvariantCulture);
+        string HexText() => value.ToString("X16", CultureInfo.InvariantCulture);
 
-        string shortCode = ShapeBridge.ToShortCode(value, config);
+        string ShortCodeText() => ShapeBridge.ToShortCode(value, config);
 
         /*
          * 「数据集即正例」口径：Unsolved 之外的任何结论都算漏判。
@@ -1763,16 +1930,16 @@ internal static class Solver4Probe
                 options,
                 new FailureRecord(
                     index,
-                    hex,
-                    shortCode,
-                    cells,
+                    HexText(),
+                    ShortCodeText(),
+                    CellsText(),
                     StageText(verdict),
                     $"rank {verdict.Rank}；{verdict.Reason}" +
                     $"（求解 {elapsedMs:F2} ms；H = {document.LayerCount}）" +
                     (verdict.Notes.Count > 0
                         ? "；notes: " + string.Join(" / ", verdict.Notes.Take(3))
                         : string.Empty),
-                    cells,
+                    CellsText(),
                     string.Empty));
         }
 
@@ -1798,10 +1965,19 @@ internal static class Solver4Probe
 
                 local.ReplayChecked++;
 
-                if (!Replay.Verify(
-                        verdict.Recipe!,
-                        document,
-                        out IReadOnlyList<string> errors))
+                long replayFrom = profile ? Stopwatch.GetTimestamp() : 0;
+
+                bool replayOk = Replay.Verify(
+                    verdict.Recipe!,
+                    document,
+                    out IReadOnlyList<string> errors);
+
+                if (profile)
+                {
+                    local.ReplayTicks += Stopwatch.GetTimestamp() - replayFrom;
+                }
+
+                if (!replayOk)
                 {
                     local.ReplayBad++;
 
@@ -1810,12 +1986,12 @@ internal static class Solver4Probe
                         options,
                         new FailureRecord(
                             index,
-                            hex,
-                            shortCode,
-                            cells,
+                            HexText(),
+                            ShortCodeText(),
+                            CellsText(),
                             "replay",
                             $"{string.Join("；", errors)}（求解 {elapsedMs:F2} ms）",
-                            cells,
+                            CellsText(),
                             string.Empty));
                 }
 
@@ -1831,12 +2007,12 @@ internal static class Solver4Probe
                         options,
                         new FailureRecord(
                             index,
-                            hex,
-                            shortCode,
-                            cells,
+                            HexText(),
+                            ShortCodeText(),
+                            CellsText(),
                             "template-missing",
                             verdict.Reason,
-                            cells,
+                            CellsText(),
                             string.Empty));
                 }
 
@@ -1852,12 +2028,12 @@ internal static class Solver4Probe
                         options,
                         new FailureRecord(
                             index,
-                            hex,
-                            shortCode,
-                            cells,
+                            HexText(),
+                            ShortCodeText(),
+                            CellsText(),
                             "replay",
                             verdict.Reason,
-                            cells,
+                            CellsText(),
                             string.Empty));
                 }
 
@@ -1875,6 +2051,12 @@ internal static class Solver4Probe
         if (verdict.Outcome != Solver4Outcome.Solved)
         {
             local.Stages[(int)verdict.FailStage]++;
+        }
+
+        if (profile)
+        {
+            local.ReadTicks += readTo - profileFrom;
+            local.SolveTicks += solveTo - startedAt;
         }
 
         return Pack(verdict.Outcome, verdict.FailStage);
@@ -2208,6 +2390,13 @@ internal static class Solver4Probe
         /// <summary>显式关掉半边白名单（走原来的「规则 A + 整半稳定」判据）。</summary>
         public bool NoHalves { get; private set; }
 
+        /// <summary>
+        /// 分阶段计时（<c>--profile</c>）：① 读取 + ToDocument、② check_target、
+        /// ③ start、④ tail、⑤ 外层 Replay.Verify、⑥ 其它。
+        /// 只多打印一张表，不改变判定与指纹。
+        /// </summary>
+        public bool Profile { get; private set; }
+
         public static RunOptions Parse(string[] args, int start)
         {
             var options = new RunOptions();
@@ -2349,6 +2538,10 @@ internal static class Solver4Probe
 
                     case "--no-halves":
                         options.NoHalves = true;
+                        break;
+
+                    case "--profile":
+                        options.Profile = true;
                         break;
 
                     default:

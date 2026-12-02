@@ -42,6 +42,22 @@ public static class Solver4Replay
         int rotation,
         List<string> errors)
     {
+        VerifySwap(details, expected, rotation, errors, verifyHalves: true);
+    }
+
+    /// <summary>
+    /// 回放一个交换节点。<paramref name="verifyHalves"/> = false 时跳过两个半形本身的
+    /// 原子校验 —— 调用方（<see cref="Replay.VerifyNode"/>）已经把这两个半形当作子节点
+    /// 用真实的规则 A + 下落验过，并且比较过它们与 <c>details</c> 里的半形逐格相同。
+    /// 只省掉重复工作，不改变任何判据。
+    /// </summary>
+    public static void VerifySwap(
+        Solver4SwapDetails details,
+        ShapeDocument expected,
+        int rotation,
+        List<string> errors,
+        bool verifyHalves)
+    {
         ArgumentNullException.ThrowIfNull(details);
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(errors);
@@ -49,8 +65,11 @@ public static class Solver4Replay
         int start = errors.Count;
 
         // 1. 两个半形本身：规则 A + 真实一次下落不动。
-        VerifyAtom(details.LeftHalf, "左半形", errors);
-        VerifyAtom(details.RightHalf, "右半形", errors);
+        if (verifyHalves)
+        {
+            VerifyAtom(details.LeftHalf, "左半形", errors);
+            VerifyAtom(details.RightHalf, "右半形", errors);
+        }
 
         // 2. 脚手架输入：必须合法、稳定，且切一刀之后保留半逐格不变。
         VerifyAtom(details.LeftStart, "左交换输入", errors);
@@ -78,14 +97,46 @@ public static class Solver4Replay
             errors.Add("右交换输入 Cut 之后与右半形不一致（脚手架没有完全切掉）。");
         }
 
-        // 3. 一次真实交换：所需输出必须逐格等于切点框架下的目标。
-        (ShapeDocument? waste, ShapeDocument? product, string? error) =
-            ShapeExchange.Exchange(details.LeftStart, details.RightStart);
+        /*
+         * 3. 一次真实交换：所需输出必须逐格等于切点框架下的目标。
+         *
+         * ShapeExchange.Exchange 的定义就是「两个输入各 Cut 一次，再交叉 Merge」：
+         *   waste   = Merge(Cut(first).East, Cut(second).West)
+         *   product = Merge(Cut(first).West, Cut(second).East)
+         * 上面已经拿到了两次 Cut 的结果，这里直接做同样的两次 Merge，
+         * 与调用 Exchange 逐格等价（省掉 Exchange 内部重复的两次 Cut）。
+         * 只有「层数不一致」时 Exchange 会先补层，那条分支退回原调用。
+         */
+        ShapeDocument? waste;
+        ShapeDocument? product;
 
-        if (product is null)
+        if (cutLeft.Success && cutRight.Success &&
+            cutLeft.West is not null && cutLeft.East is not null &&
+            cutRight.West is not null && cutRight.East is not null &&
+            details.LeftStart.LayerCount == details.RightStart.LayerCount)
         {
-            errors.Add("交换失败：" + (error ?? "未知原因"));
-            return;
+            waste = ShapeExchange.Merge(cutLeft.East, cutRight.West);
+            product = ShapeExchange.Merge(cutLeft.West, cutRight.East);
+
+            if (waste is null || product is null)
+            {
+                errors.Add("交换拼接失败。");
+                return;
+            }
+        }
+        else
+        {
+            (ShapeDocument? exchangedWaste, ShapeDocument? exchangedProduct, string? error) =
+                ShapeExchange.Exchange(details.LeftStart, details.RightStart);
+
+            waste = exchangedWaste;
+            product = exchangedProduct;
+
+            if (product is null)
+            {
+                errors.Add("交换失败：" + (error ?? "未知原因"));
+                return;
+            }
         }
 
         if (!ShapeOps.Same(product, details.Operand))

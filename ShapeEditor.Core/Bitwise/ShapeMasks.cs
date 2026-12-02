@@ -43,6 +43,17 @@ public sealed class ShapeMasks
     public ulong MaskAllCrystal { get; }
 
     /// <summary>
+    /// 所有格子都是普通 Shape 的值。
+    /// 预计算后，BitShapeOps.Find 不再每次构造 Repeat。
+    /// </summary>
+    public ulong MaskAllShape { get; }
+
+    /// <summary>
+    /// 所有格子都是 Pin 的值。
+    /// </summary>
+    public ulong MaskAllPin { get; }
+
+    /// <summary>
     /// 半边切割 mask。
     /// 默认表示每层前 Part/2 个 part。
     /// </summary>
@@ -74,6 +85,18 @@ public sealed class ShapeMasks
     /// </summary>
     public ulong MaskFlip4B { get; }
 
+    /// <summary>
+    /// 按 part 方向旋转 n 格时使用的 mask（下标 n = 1..Part-1）。
+    ///
+    /// 预计算后，热路径的 Rotate 不再每次调用 Repeat 构造 mask。
+    /// </summary>
+    private readonly ulong[] _rotateMasks;
+
+    /// <summary>
+    /// 取旋转 mask；n 必须已归一化到 1..Part-1。
+    /// </summary>
+    public ulong RotateMask(int n) => _rotateMasks[n];
+
     public ShapeMasks(ShapeConfig config)
     {
         Config = config;
@@ -83,6 +106,8 @@ public sealed class ShapeMasks
         MaskX1 = BitShapeOps.Repeat(1, 2, config.CellCount);
         MaskX2 = BitShapeOps.Repeat(2, 2, config.CellCount);
         MaskAllCrystal = BitShapeOps.Repeat((ulong)ShapeType.Crystal, 2, config.CellCount);
+        MaskAllShape = BitShapeOps.Repeat((ulong)ShapeType.Shape, 2, config.CellCount);
+        MaskAllPin = BitShapeOps.Repeat((ulong)ShapeType.Pin, 2, config.CellCount);
 
         MaskCut = BitShapeOps.Repeat(
             BitShapeOps.Repeat(3, 2, config.Part / 2),
@@ -108,6 +133,21 @@ public sealed class ShapeMasks
         {
             MaskFlip4A = 0;
             MaskFlip4B = 0;
+        }
+
+        /*
+         * 旋转 mask：n = 1..Part-1。
+         * 与 BitShapeOps.Rotate 原来的构造完全一致：
+         * 每层前 n 个 part 的 2n 个 bit 置 1，再按 2*Part bit 的层宽重复 Layer 次。
+         */
+        _rotateMasks = new ulong[config.Part];
+
+        for (int n = 1; n < config.Part; n++)
+        {
+            _rotateMasks[n] = BitShapeOps.Repeat(
+                BitShapeOps.Repeat(3, 2, n),
+                config.Part * 2,
+                config.Layer);
         }
     }
 }

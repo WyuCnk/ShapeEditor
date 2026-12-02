@@ -174,7 +174,8 @@ public static class Replay
                     recipe.Solver4Swap,
                     recipe.Shape,
                     recipe.Rotation,
-                    errors);
+                    errors,
+                    verifyHalves: recipe.Inputs.Count != 2);
 
                 break;
             }

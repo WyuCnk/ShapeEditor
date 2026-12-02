@@ -25,6 +25,16 @@ internal static class Program
         }
 
         /*
+         * 搜索性能/内存探针（不是测试项）：
+         *   SHAPE_SEARCH_PERF=1
+         * 只跑 4q4l（或更小的安全尺寸），落 6 个文件并对照 SHA256。
+         */
+        if (SearchPerfProbe.TryRun(args, out int searchPerfExitCode))
+        {
+            return searchPerfExitCode;
+        }
+
+        /*
          * P1 迁移探针（不是测试项）：
          *   SHAPE_MIGRATION_P1=search / all
          * 只在这些环境变量存在时进入。

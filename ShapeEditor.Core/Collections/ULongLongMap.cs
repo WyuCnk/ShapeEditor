@@ -34,6 +34,12 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
     private int _used;
     private int _resizeThreshold;
 
+    /*
+     * 快速取模参数，含义与 ULongHashSet 相同（Lemire fastmod）。
+     */
+    private ulong _modMultiplier;
+    private int _modAdjust;
+
     public int Count => _count;
 
     public int Capacity => _keys.Length;
@@ -50,6 +56,8 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
         _states = new byte[size];
 
         _resizeThreshold = (int)(size * MaxLoadFactor);
+
+        UpdateModuloState(size);
     }
 
     public void Add(ulong key, long value)
@@ -196,6 +204,8 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
         _used = 0;
         _resizeThreshold = (int)(newSize * MaxLoadFactor);
 
+        UpdateModuloState(newSize);
+
         for (int i = 0; i < oldKeys.Length; i++)
         {
             if (oldStates[i] == Occupied)
@@ -208,7 +218,7 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
     private int FindSlot(ulong key)
     {
         int len = _keys.Length;
-        int index = PositiveModulo(Hash(key), len);
+        int index = IndexOf(Hash(key));
 
         while (true)
         {
@@ -229,7 +239,7 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
     private int FindSlotForAdd(ulong key, out bool exists)
     {
         int len = _keys.Length;
-        int index = PositiveModulo(Hash(key), len);
+        int index = IndexOf(Hash(key));
 
         int firstDeleted = -1;
 
@@ -260,6 +270,30 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
         }
     }
 
+    private void UpdateModuloState(int size)
+    {
+        uint divisor = (uint)size;
+
+        _modMultiplier = ulong.MaxValue / divisor + 1;
+        _modAdjust = (int)((1UL << 32) % divisor);
+    }
+
+    private int IndexOf(int hash)
+    {
+        uint unsigned = unchecked((uint)hash);
+
+        ulong low = _modMultiplier * unsigned;
+        int index = (int)((uint)(((UInt128)low * (uint)_keys.Length) >> 64));
+
+        if (hash < 0)
+            index -= _modAdjust;
+
+        if (index < 0)
+            index += _keys.Length;
+
+        return index;
+    }
+
     private static int Hash(ulong value)
     {
         value ^= value >> 33;
@@ -269,12 +303,6 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
         value ^= value >> 33;
 
         return unchecked((int)value);
-    }
-
-    private static int PositiveModulo(int value, int mod)
-    {
-        int result = value % mod;
-        return result < 0 ? result + mod : result;
     }
 
     public Enumerator GetEnumerator() => new(this);

@@ -47,8 +47,19 @@ public static class BitShapeOps
     /// </summary>
     public static ulong Find(ulong value, ShapeType type, ShapeConfig config, ShapeMasks masks)
     {
-        // 构造一个每格都是指定 type 的参考值。
-        ulong repeated = Repeat((ulong)type, 2, config.CellCount);
+        /*
+         * 参考值改为读取 ShapeMasks 里的预计算常量。
+         * 对 4 种类型结果与原来的 Repeat(type, 2, CellCount) 完全一致；
+         * 这里保留 Repeat 分支只为兼容未来新增的枚举值。
+         */
+        ulong repeated = type switch
+        {
+            ShapeType.Empty => 0UL,
+            ShapeType.Pin => masks.MaskAllPin,
+            ShapeType.Shape => masks.MaskAllShape,
+            ShapeType.Crystal => masks.MaskAllCrystal,
+            _ => Repeat((ulong)type, 2, config.CellCount)
+        };
 
         // 不相等的位置会出现 1。
         ulong inequal = value ^ repeated;
@@ -128,5 +139,29 @@ public static class BitShapeOps
     public static ulong GetLeftRight(ulong value, ShapeConfig config)
     {
         return Rotate(value, 1, config) | Rotate(value, config.Part - 1, config);
+    }
+
+    /// <summary>
+    /// 旋转的预计算 mask 版本：语义与 Rotate(value, n, config) 完全一致，
+    /// 只是不再每次调用都构造 mask。搜索热路径应优先用这个重载。
+    /// </summary>
+    public static ulong Rotate(ulong value, int n, ShapeConfig config, ShapeMasks masks)
+    {
+        n %= config.Part;
+        if (n < 0) n += config.Part;
+        if (n == 0) return value;
+
+        ulong mask = masks.RotateMask(n);
+
+        return ((value & mask) << (2 * (config.Part - n)))
+             | ((value & ~mask) >> (2 * n));
+    }
+
+    /// <summary>
+    /// GetLeftRight 的预计算 mask 版本。
+    /// </summary>
+    public static ulong GetLeftRight(ulong value, ShapeConfig config, ShapeMasks masks)
+    {
+        return Rotate(value, 1, config, masks) | Rotate(value, config.Part - 1, config, masks);
     }
 }

@@ -37,6 +37,14 @@ public static class ShapeValueOps
     }
 
     /// <summary>
+    /// 旋转的预计算 mask 版本（搜索热路径使用）。
+    /// </summary>
+    public static ulong RotateValue(ulong value, int n, ShapeConfig config, ShapeMasks masks)
+    {
+        return BitShapeOps.Rotate(value, n, config, masks);
+    }
+
+    /// <summary>
     /// 水平翻转。
     /// 
     /// Part == 4 时走快速 mask；
@@ -90,7 +98,7 @@ public static class ShapeValueOps
 
         for (int angle = 0; angle < config.Part; angle++)
         {
-            ulong rotated = RotateValue(value, angle, config);
+            ulong rotated = RotateValue(value, angle, config, masks);
             if (rotated < ret)
                 ret = rotated;
 
@@ -114,7 +122,7 @@ public static class ShapeValueOps
 
         for (int angle = 0; angle < config.Part; angle++)
         {
-            ulong rotated = RotateValue(value, angle, config);
+            ulong rotated = RotateValue(value, angle, config, masks);
             AddUnique(rotated, values, ref count);
 
             ulong flipped = FlipValue(rotated, config, masks);
@@ -122,6 +130,41 @@ public static class ShapeValueOps
         }
 
         return count;
+    }
+
+    /// <summary>
+    /// 统计等价变体数量，但复用已经算好的旋转结果。
+    ///
+    /// 数学依据：
+    /// - 旋转构成 Part 阶循环群；value 的旋转轨道大小 k 是使 rot^k(value) == value 的最小正整数；
+    /// - 翻转把旋转轨道映射到同样大小 k 的另一条轨道；
+    /// - 两条轨道要么重合（k 个变体），要么不相交（2k 个变体）。
+    ///
+    /// 因此结果与 <see cref="CountEquivalentShapes"/> 完全一致，
+    /// 但只需要 k 次旋转（已由调用方算好）和最多 k 次比较。
+    /// </summary>
+    public static int CountEquivalentShapesFromRotations(
+        ReadOnlySpan<ulong> rotations,
+        ulong value,
+        ShapeConfig config,
+        ShapeMasks masks)
+    {
+        int part = config.Part;
+        int orbitSize = 1;
+
+        // rotations[0] == value，所以从下标 1 开始找最小周期。
+        while (orbitSize < part && rotations[orbitSize] != value)
+            orbitSize++;
+
+        ulong flipped = FlipValue(value, config, masks);
+
+        for (int i = 0; i < orbitSize; i++)
+        {
+            if (rotations[i] == flipped)
+                return orbitSize;
+        }
+
+        return orbitSize * 2;
     }
 
     /// <summary>
@@ -140,17 +183,37 @@ public static class ShapeValueOps
     {
         ulong flipped = FlipValue(halfValue, config, masks);
 
-        buffer[0] = RotateValue(halfValue, config.Part / 2, config);
+        buffer[0] = RotateValue(halfValue, config.Part / 2, config, masks);
 
         if (flipped == halfValue)
             return 1;
 
-        buffer[1] = RotateValue(flipped, config.Part / 2, config);
+        buffer[1] = RotateValue(flipped, config.Part / 2, config, masks);
 
         if (buffer[1] == buffer[0])
             return 1;
 
         return 2;
+    }
+
+    /// <summary>
+    /// 统计完整图形的唯一等价变体数量（内部自行生成旋转）。
+    ///
+    /// 与 <see cref="CountEquivalentShapes"/> 完全等价，但用「旋转轨道 + 翻转」判定，
+    /// 少算一半的旋转/翻转量。
+    /// </summary>
+    public static int CountEquivalentShapesFast(ulong value, ShapeConfig config, ShapeMasks masks)
+    {
+        Span<ulong> rotations = stackalloc ulong[config.Part];
+
+        rotations[0] = value;
+
+        for (int angle = 1; angle < config.Part; angle++)
+        {
+            rotations[angle] = RotateValue(value, angle, config, masks);
+        }
+
+        return CountEquivalentShapesFromRotations(rotations, value, config, masks);
     }
 
     /// <summary>
@@ -166,7 +229,7 @@ public static class ShapeValueOps
 
         for (int angle = 0; angle < config.Part; angle++)
         {
-            ulong rotated = RotateValue(value, angle, config);
+            ulong rotated = RotateValue(value, angle, config, masks);
             AddUnique(rotated, buffer, ref count);
 
             ulong flipped = FlipValue(rotated, config, masks);

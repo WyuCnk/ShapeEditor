@@ -28,18 +28,111 @@ public static class ShapeSignature
 
     public const char CrystalCode = 'c';
 
+    /*
+     * 规则 A 快查表。
+     *
+     * 一列只有「4 种类型 ^ 层数」种可能：每格 2 bit（Empty=00 / Pin=01 /
+     * Crystal=10 / Shape=11，正好等于 CellType 的取值），层数 H 时 key 有
+     * 4^H 种。热路径（4q4l / 4q5l 的 AllColumnsLegal、回放原子）只做
+     * 「拼 key + 一次数组查表」，不再为每列建字符串、也不再分配 ColumnCheck。
+     *
+     * 表按层数懒建：H ≤ 8 最多 65,536 项（64 KB）。H > 8 没有实际用途，
+     * 直接退回原来的逐条判定。
+     */
+    private const int MaxTableLayers = 8;
+
+    private static readonly bool[]?[] ColumnTables = new bool[]?[MaxTableLayers + 1];
+
+    /// <summary>
+    /// 一列是否合法（规则 A 五项条件）。
+    /// 4q4l / 4q5l 等 H ≤ 8 的规格走 2 bit/格 的查表；更高层数走逐条判定。
+    /// </summary>
     public static bool IsLegalColumn(
         ShapeDocument document,
         int column)
     {
-        return CheckColumn(document, column).IsLegal;
+        int layers = document.LayerCount;
+
+        if (layers is > 0 and <= MaxTableLayers)
+        {
+            int key = 0;
+
+            // 编码与 BuildColumnTable 一致：layer 0 落在最低 2 bit。
+            for (int layer = layers - 1; layer >= 0; layer--)
+            {
+                key = (key << 2) | (int)document[layer, column].Type;
+            }
+
+            return GetColumnTable(layers)[key];
+        }
+
+        return CheckColumn(ColumnText(document, column)).IsLegal;
     }
 
+    /// <summary>
+    /// 检查文档某一列并返回失败原因。
+    /// 合法时直接查表（不建字符串）；只有不合法时才走慢路径收集具体原因。
+    /// </summary>
     public static ColumnCheck CheckColumn(
         ShapeDocument document,
         int column)
     {
+        if (IsLegalColumn(document, column))
+        {
+            return new ColumnCheck(true, Array.Empty<string>());
+        }
+
         return CheckColumn(ColumnText(document, column));
+    }
+
+    /// <summary>取（或懒建）指定层数的规则 A 查表。</summary>
+    private static bool[] GetColumnTable(int layers)
+    {
+        ref bool[]? slot = ref ColumnTables[layers];
+
+        bool[]? table = Volatile.Read(ref slot);
+
+        if (table is not null)
+        {
+            return table;
+        }
+
+        bool[] built = BuildColumnTable(layers);
+
+        return Interlocked.CompareExchange(ref slot, built, null) ?? built;
+    }
+
+    /// <summary>
+    /// 枚举该层数下全部 4^H 种列，逐条跑 <see cref="CheckColumn(string)"/>。
+    /// 只建一次（每种层数 64 KB 以内）。
+    /// </summary>
+    private static bool[] BuildColumnTable(int layers)
+    {
+        int size = 1 << (2 * layers);
+        var table = new bool[size];
+        var buffer = new char[layers];
+
+        for (int key = 0; key < size; key++)
+        {
+            int bits = key;
+
+            for (int layer = 0; layer < layers; layer++)
+            {
+                buffer[layer] = ((CellType)(bits & 3)) switch
+                {
+                    CellType.Empty => EmptyCode,
+                    CellType.Pin => PinCode,
+                    CellType.Crystal => CrystalCode,
+                    _ => SolidCode
+                };
+
+                bits >>= 2;
+            }
+
+            table[key] = CheckColumn(new string(buffer)).IsLegal;
+        }
+
+        return table;
     }
 
     /// <summary>

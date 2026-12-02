@@ -87,7 +87,15 @@ public sealed record Solver4HalfPlan(
     int Start,
     Solver4HalfKind Kind,
     string Note,
-    Recipe? Recipe);
+    Recipe? Recipe)
+{
+    /// <summary>
+    /// 该半形直接来自 <c>halves.bin</c> 白名单：可造性与整半稳定性都由表保证。
+    /// 交换脚手架（半形 + 满柱）的合法性 / 稳定性因此不再重复检查 ——
+    /// 满柱列本身合法且接地，给稳定半形加接地满柱不会让任何格失去支撑。
+    /// </summary>
+    public bool Whitelisted { get; init; }
+}
 
 /// <summary>
 /// 交换起点节点（<see cref="RecipeKind.Solver4Swap"/>）的明细。

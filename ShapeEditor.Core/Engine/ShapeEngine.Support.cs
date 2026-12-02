@@ -34,7 +34,7 @@ public sealed partial class ShapeEngine
             ulong last = supported;
 
             ulong supportedUp = supported << (2 * Config.Part);
-            ulong supportedLeftRight = BitShapeOps.GetLeftRight(supported & maskSC, Config);
+            ulong supportedLeftRight = BitShapeOps.GetLeftRight(supported & maskSC, Config, Masks);
             ulong supportedDown = (supported & maskC) >> (2 * Config.Part);
 
             supported |= (maskPSC & supportedUp)
@@ -68,19 +68,19 @@ public sealed partial class ShapeEngine
 
         ulong premise = maskEmptyUnderSC;
 
-        ulong left = premise & BitShapeOps.Rotate(maskNotEmptyUnderSC, Config.Part - 1, Config);
-        ulong right = premise & BitShapeOps.Rotate(maskNotEmptyUnderSC, 1, Config);
+        ulong left = premise & BitShapeOps.Rotate(maskNotEmptyUnderSC, Config.Part - 1, Config, Masks);
+        ulong right = premise & BitShapeOps.Rotate(maskNotEmptyUnderSC, 1, Config, Masks);
 
-        premise &= maskS & BitShapeOps.Rotate(maskNotEmptyUnderSC, Config.Part / 2, Config);
+        premise &= maskS & BitShapeOps.Rotate(maskNotEmptyUnderSC, Config.Part / 2, Config, Masks);
 
         ulong oppositeLeft =
             premise
-            & BitShapeOps.Rotate(maskEmptyUnderSC, Config.Part - 1, Config)
+            & BitShapeOps.Rotate(maskEmptyUnderSC, Config.Part - 1, Config, Masks)
             & ~left;
 
         ulong oppositeRight =
             premise
-            & BitShapeOps.Rotate(maskEmptyUnderSC, 1, Config)
+            & BitShapeOps.Rotate(maskEmptyUnderSC, 1, Config, Masks)
             & ~right;
 
         return new SupportResult
@@ -123,8 +123,8 @@ public sealed partial class ShapeEngine
     {
         for (int i = 0; i < Config.Part / 2; i++)
         {
-            ulong half1Rotated = ShapeValueOps.RotateValue(value, i, Config);
-            ulong half2Rotated = ShapeValueOps.RotateValue(value, i + Config.Part / 2, Config);
+            ulong half1Rotated = ShapeValueOps.RotateValue(value, i, Config, Masks);
+            ulong half2Rotated = ShapeValueOps.RotateValue(value, i + Config.Part / 2, Config, Masks);
 
             bool half1 = IsHalfStable(half1Rotated);
             bool half2 = IsHalfStable(half2Rotated);

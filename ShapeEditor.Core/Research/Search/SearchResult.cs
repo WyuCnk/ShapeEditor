@@ -22,4 +22,10 @@ public sealed class SearchResult
     public required ShapeSet UnswappableShapes { get; init; }
 
     public required SearchStatistics Statistics { get; init; }
+
+    /// <summary>
+    /// 可选的诊断信息；只有 <see cref="SearchOptions.CollectDiagnostics"/> 打开时才有值。
+    /// 不参与任何结果语义。
+    /// </summary>
+    public SearchDiagnostics? Diagnostics { get; init; }
 }

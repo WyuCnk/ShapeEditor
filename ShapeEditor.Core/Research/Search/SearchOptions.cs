@@ -47,9 +47,39 @@ public sealed class SearchOptions
 
     public int QueueInitialCapacity { get; init; } = 1_000_000;
 
+    /// <summary>
+    /// 已不再使用：入队标记并入 _shapes 的槽位状态后，
+    /// 搜索器不再维护独立的 queueSet。保留该属性只为兼容旧调用方。
+    /// </summary>
     public int QueueSetInitialCapacity { get; init; } = 1_000_000;
-
     public int TempInitialCapacity { get; init; } = 1024;
+
+    /// <summary>
+    /// 两半组合去重缓存的容量上限（元素数）；0 表示关闭。
+    ///
+    /// 默认关闭：4q3l 实测「同一 canonical 组合值跨批次重复」命中为 0，
+    /// 说明 _temp 的批内去重已经足够，全局缓存只会白占内存。
+    /// 该开关保留用于其它配置的实验；打开后遍历计数会按缓存值补回，
+    /// 结果集合与顺序不变，内存占用有确定上界。
+    /// </summary>
+    public int CombinedDedupCapacity { get; init; }
+
+    /// <summary>
+    /// Enqueue 路径「已确认可交换」正缓存的位数；0 表示关闭。
+    ///
+    /// Combinable 只会从 false 变成 true（half 集合只增不减），
+    /// 因此只缓存 true 是永远安全的；命中时省掉一次完整的半边判定。
+    /// 默认 20 位（约 8MB）。
+    /// </summary>
+    public int CombinableCacheBits { get; init; } = 20;
+
+    /// <summary>
+    /// 是否采集阶段性耗时 / 调用计数 / 集合占用 / GC 统计。
+    ///
+    /// 默认关闭：关闭时热路径只多一个分支，搜索结果不受影响。
+    /// 打开后结果会写入 <see cref="SearchResult.Diagnostics"/>。
+    /// </summary>
+    public bool CollectDiagnostics { get; init; }
 
     /// <summary>
     /// 日志回调。
