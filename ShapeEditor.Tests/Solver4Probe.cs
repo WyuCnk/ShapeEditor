@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -90,10 +91,50 @@ internal static class Solver4Probe
 
         var log = new StringBuilder();
 
+        /*
+         * 日志逐行落盘（AutoFlush）：进程被外部杀掉 / 睡眠 / 会话中断时，
+         * 已经出现的进度与失败信息仍在 --log 文件里，不会「静默丢输出」。
+         * 以前是跑完才 File.WriteAllText，进程非正常结束时日志整个是空的。
+         */
+        StreamWriter? logWriter = null;
+
+        if (!string.IsNullOrEmpty(options.LogPath))
+        {
+            string? logDirectory = Path.GetDirectoryName(
+                Path.GetFullPath(options.LogPath));
+
+            if (!string.IsNullOrEmpty(logDirectory))
+            {
+                Directory.CreateDirectory(logDirectory);
+            }
+
+            logWriter = new StreamWriter(
+                options.LogPath,
+                append: false,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+            {
+                AutoFlush = true
+            };
+        }
+
+        /*
+         * 控制台输出走独立线程 + 有界队列。
+         *
+         * 根因（2026-12-02 全量静默退出）：以前进度行是在 stats.ProgressLock 里
+         * 直接 Console.WriteLine 的。stdout 一旦是「读得慢 / 不再读」的管道
+         * （后台任务没人收、终端被挂起、会话断开），这一行就会一直阻塞，
+         * 而它握着锁 ⇒ 四个 worker 全部堵在锁上，CPU 归零、没有新输出、也没有失败清单，
+         * 看上去就是「跑着跑着静默退出」。现在：日志先写盘（磁盘不会因为控制台卡住而丢），
+         * 控制台只做非阻塞入队，队列满就丢进度行 —— 进度行不是结果，不能拖死校验。
+         */
+        using var consoleSink = new ConsoleSink();
+
         void Verbose(string message)
         {
-            Console.WriteLine(message);
             log.AppendLine(message);
+            logWriter?.WriteLine(message);
+
+            consoleSink.Write(message);
         }
 
         try
@@ -141,25 +182,124 @@ internal static class Solver4Probe
         }
         catch (Exception exception)
         {
-            Console.WriteLine("Solver4 探针失败：");
-            Console.WriteLine(exception);
             log.AppendLine(exception.ToString());
+            logWriter?.WriteLine(exception.ToString());
+
+            consoleSink.Write("Solver4 探针失败：");
+            consoleSink.Write(exception.ToString());
+
             exitCode = 3;
         }
-
-        if (!string.IsNullOrEmpty(options.LogPath))
+        finally
         {
-            File.WriteAllText(
-                options.LogPath,
-                log.ToString(),
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            /*
+             * 结束标记：进程正常跑完 / 被 FailFast 提前取消都会打印，
+             * 一眼能看出「报告确实写完了」还是「中途没了」。
+             */
+            Verbose($"[solver4] {command} 结束，退出码 {exitCode}");
+
+            logWriter?.Dispose();
+            logWriter = null;
         }
 
         return true;
     }
 
-    #region witnesses
+    /// <summary>
+    /// 控制台输出通道：独立后台线程 + 有界队列。
+    ///
+    /// <para>
+    /// 为什么需要：全量校验跑在「stdout 没人收」的环境里（后台任务、被挂起的终端、
+    /// 会话断开的重定向管道）时，<c>Console.WriteLine</c> 会一直阻塞。
+    /// 以前进度行是在 <c>stats.ProgressLock</c> 里直接写的，于是四个 worker
+    /// 全部堵在锁上：CPU 归零、没有新输出、失败清单也不会落盘 —— 看起来像静默退出。
+    /// </para>
+    ///
+    /// <para>
+    /// 现在控制台只做非阻塞入队；队列满了就丢（进度行不是结果，不能拖死校验）。
+    /// 真正的结果（失败记录 / 指纹 / 报告）仍然逐行写进 <c>--log</c> 文件，
+    /// 磁盘写不会因为控制台卡住而丢失。
+    /// </para>
+    /// </summary>
+    private sealed class ConsoleSink : IDisposable
+    {
+        private const int QueueCapacity = 4096;
 
+        private readonly BlockingCollection<string> _queue =
+            new(new ConcurrentQueue<string>(), QueueCapacity);
+
+        private readonly Thread _thread;
+
+        public ConsoleSink()
+        {
+            _thread = new Thread(Pump)
+            {
+                IsBackground = true,
+                Name = "solver4-console"
+            };
+
+            _thread.Start();
+        }
+
+        /// <summary>非阻塞写入：队列满（控制台卡住）就丢弃这一行。</summary>
+        public void Write(string message)
+        {
+            try
+            {
+                _queue.TryAdd(message);
+            }
+            catch (ObjectDisposedException)
+            {
+                // 收尾阶段还来写：直接忽略。
+            }
+        }
+
+        private void Pump()
+        {
+            try
+            {
+                foreach (string message in _queue.GetConsumingEnumerable())
+                {
+                    try
+                    {
+                        Console.WriteLine(message);
+                        Console.Out.Flush();
+                    }
+                    catch (IOException)
+                    {
+                        // 管道没了：后续消息照样消费，别再抛。
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        return;
+                    }
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // 正常收尾。
+            }
+        }
+
+        /// <summary>收尾：等后台线程把已入队的行写完（最多 3 秒，控制台卡死也不拖住进程）。</summary>
+        public void Dispose()
+        {
+            try
+            {
+                _queue.CompleteAdding();
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
+            _thread.Join(TimeSpan.FromSeconds(3));
+
+            _queue.Dispose();
+        }
+    }
+
+    #region witnesses
     /// <summary>理论 II 的两个见证（按 PDF 抽取文本逐格复刻）。</summary>
     private static int Witnesses(Action<string> trace)
     {
@@ -1104,7 +1244,7 @@ internal static class Solver4Probe
             Halves = halves
         };
 
-        RunCore(total, 0, get, config, options, BuildSolverOptions(options, halves), stats);
+        RunCore(total, 0, get, config, options, BuildSolverOptions(options, halves), stats, trace);
 
         stats.Watch.Stop();
 
@@ -1164,7 +1304,8 @@ internal static class Solver4Probe
                 config,
                 options,
                 solverOptions,
-                stats);
+                stats,
+                trace);
 
             offset += count;
         }
@@ -1197,6 +1338,9 @@ internal static class Solver4Probe
                            (options.IncludeGaps ? stats.HalfUnproven : 0);
         }
 
+        // 内部异常一律算失败（它已经写成 stage=internal-error 的失败记录）。
+        failureCount = Math.Max(failureCount, stats.InternalErrors);
+
         double seconds = Math.Max(stats.Watch.Elapsed.TotalSeconds, 0.001);
 
         trace(string.Empty);
@@ -1206,9 +1350,10 @@ internal static class Solver4Probe
         trace($"  半形未证明            {stats.HalfUnproven:N0}");
         trace($"  可制作但回放失败      {stats.ReplayFailed:N0}");
         trace($"  超出范围              {stats.Unsupported:N0}");
+        trace($"  内部异常              {stats.InternalErrors:N0}");
         trace(
             "  合计                  " +
-            $"{stats.Solved + stats.Unsolvable + stats.HalfUnproven + stats.ReplayFailed + stats.Unsupported:N0}" +
+            $"{stats.Solved + stats.Unsolvable + stats.HalfUnproven + stats.ReplayFailed + stats.Unsupported + stats.InternalErrors:N0}" +
             $" / {stats.Total:N0}");
         trace(string.Empty);
         trace("== 尾部顶针次数（rank）==");
@@ -1397,6 +1542,9 @@ internal static class Solver4Probe
         public long ReplayChecked;
 
         public long ReplayBad;
+
+        /// <summary>分块里抛出的内部异常次数（正常应为 0；非 0 会记成 stage=internal-error 的失败）。</summary>
+        public long InternalErrors;
 
         /// <summary>失败阶段直方图（下标 = <see cref="Solver4Stage"/>；只有非 Solved 计入）。</summary>
         public readonly long[] Stages = new long[8];
@@ -1688,7 +1836,8 @@ internal static class Solver4Probe
         ShapeConfig config,
         RunOptions options,
         Solver4Options solverOptions,
-        RunStats stats)
+        RunStats stats,
+        Action<string>? progress = null)
     {
         int threads = Math.Clamp(options.Threads, 1, 32);
 
@@ -1714,118 +1863,50 @@ internal static class Solver4Probe
                 {
                     (long chunkStart, long chunkEnd) = chunks[worker];
 
-                    var local = new LocalCounters();
-
-                    /*
-                     * --profile：Solver4 内部计时是线程静态的，同一个线程可能先后跑多个
-                     * chunk，所以这里记「本 chunk 开始时的值」，结束时取差值。
-                     */
-                    Solver4Profiler? profiler =
-                        options.Profile ? Solver4Profiler.Current : null;
-
-                    long checkBase = profiler?.CheckTargetTicks ?? 0;
-                    long startBase = profiler?.StartTicks ?? 0;
-                    long tailBase = profiler?.TailTicks ?? 0;
-                    long directTryBase = profiler?.DirectTries ?? 0;
-                    long directHitBase = profiler?.DirectHits ?? 0;
-                    long minimalTryBase = profiler?.MinimalTries ?? 0;
-                    long minimalHitBase = profiler?.MinimalHits ?? 0;
-
-                    bool profile = options.Profile;
-
-                    ulong chunkSum = 0;
-                    ulong chunkXor = 0;
-                    ulong chunkContentSum = 0;
-                    ulong chunkContentXor = 0;
-
-                    for (long localIndex = chunkStart;
-                         localIndex < chunkEnd;
-                         localIndex++)
+                    try
                     {
-                        if (stats.Cancellation.IsCancellationRequested)
-                        {
-                            break;
-                        }
-
-                        // ⑥ 的基数：整轮（读批取记录 + 判定 + 回放 + 指纹 + 统计）。
-                        long loopFrom = profile ? Stopwatch.GetTimestamp() : 0;
-
-                        long index = baseIndex + localIndex;
-
-                        ulong value = get(localIndex);
-
-                        byte code = Handle(
-                            index,
-                            value,
+                        ProcessChunk(
+                            chunkStart,
+                            chunkEnd,
+                            baseIndex,
+                            get,
                             config,
-                            solverOptions,
                             options,
+                            solverOptions,
                             stats,
-                            local);
-
-                        byte[]? verdicts = stats.Verdicts;
-
-                        if (verdicts is not null)
-                        {
-                            verdicts[index] = code;
-                        }
-
-                        ulong fingerprint = Mix(index, code);
-
-                        chunkSum += fingerprint;
-                        chunkXor ^= fingerprint;
-
-                        ulong content = MixContent(index, code, value);
-
-                        chunkContentSum += content;
-                        chunkContentXor ^= content;
-
-                        long processed = Interlocked.Increment(ref stats.Processed);
-
-                        if (processed >= stats.NextReport)
-                        {
-                            lock (stats.ProgressLock)
-                            {
-                                if (processed >= stats.NextReport)
-                                {
-                                    stats.NextReport += stats.ReportStep;
-
-                                    double elapsed = Math.Max(
-                                        stats.Watch.Elapsed.TotalSeconds,
-                                        0.001);
-
-                                    Console.WriteLine(
-                                        $"  … 已处理 {processed:N0} / {stats.Total:N0}" +
-                                        $"（{elapsed:F1}s，" +
-                                        $"{processed / elapsed:N0} 条/秒，" +
-                                        $"工作集 {Environment.WorkingSet / 1048576.0:F0} MB）");
-                                }
-                            }
-                        }
-
-                        if (profile)
-                        {
-                            local.LoopTicks += Stopwatch.GetTimestamp() - loopFrom;
-                        }
+                            progress,
+                            chunkSums,
+                            chunkXors,
+                            chunkContentSums,
+                            chunkContentXors,
+                            worker);
                     }
-
-                    if (profiler is not null)
+                    catch (Exception exception)
                     {
-                        local.CheckTargetTicks = profiler.CheckTargetTicks - checkBase;
-                        local.StartTicks = profiler.StartTicks - startBase;
-                        local.TailTicks = profiler.TailTicks - tailBase;
-                        local.DirectTries = profiler.DirectTries - directTryBase;
-                        local.DirectHits = profiler.DirectHits - directHitBase;
-                        local.MinimalTries = profiler.MinimalTries - minimalTryBase;
-                        local.MinimalHits = profiler.MinimalHits - minimalHitBase;
+                        /*
+                         * 兜底：分块里抛出的异常（理论上不该发生）绝不能静默结束进程。
+                         * 记一条 stage=internal-error 的失败并取消所有线程，
+                         * Report 一定会打印失败记录、进程以 1 退出，
+                         * --out 的失败清单里也能看到异常本身。
+                         */
+                        Interlocked.Increment(ref stats.InternalErrors);
+
+                        RecordFailure(
+                            stats,
+                            options,
+                            new FailureRecord(
+                                baseIndex + chunkStart,
+                                string.Empty,
+                                string.Empty,
+                                string.Empty,
+                                "internal-error",
+                                "校验内部异常：" + exception.GetType().Name +
+                                "：" + exception.Message,
+                                string.Empty,
+                                string.Empty));
+
+                        stats.Cancellation.Cancel();
                     }
-
-                    local.MergeInto(stats);
-
-                    chunkSums[worker] = chunkSum;
-                    chunkXors[worker] = chunkXor;
-                    chunkContentSums[worker] = chunkContentSum;
-                    chunkContentXors[worker] = chunkContentXor;
                 });
         }
         catch (OperationCanceledException)
@@ -1840,6 +1921,154 @@ internal static class Solver4Probe
             stats.ContentSum += chunkContentSums[chunk];
             stats.ContentXor ^= chunkContentXors[chunk];
         }
+    }
+
+    /// <summary>
+    /// 跑一个连续分块 <c>[chunkStart, chunkEnd)</c>（文件行号 = <c>baseIndex + localIndex</c>）。
+    ///
+    /// <para>每线程只写自己的局部计数与本 chunk 的指纹分量；进度行走
+    /// <paramref name="progress"/>（控制台 + 逐行落盘的 --log）。</para>
+    /// </summary>
+    private static void ProcessChunk(
+        long chunkStart,
+        long chunkEnd,
+        long baseIndex,
+        Func<long, ulong> get,
+        ShapeConfig config,
+        RunOptions options,
+        Solver4Options solverOptions,
+        RunStats stats,
+        Action<string>? progress,
+        ulong[] chunkSums,
+        ulong[] chunkXors,
+        ulong[] chunkContentSums,
+        ulong[] chunkContentXors,
+        int worker)
+    {
+        var local = new LocalCounters();
+
+        /*
+         * --profile：Solver4 内部计时是线程静态的，同一个线程可能先后跑多个
+         * chunk，所以这里记「本 chunk 开始时的值」，结束时取差值。
+         */
+        Solver4Profiler? profiler =
+            options.Profile ? Solver4Profiler.Current : null;
+
+        long checkBase = profiler?.CheckTargetTicks ?? 0;
+        long startBase = profiler?.StartTicks ?? 0;
+        long tailBase = profiler?.TailTicks ?? 0;
+        long directTryBase = profiler?.DirectTries ?? 0;
+        long directHitBase = profiler?.DirectHits ?? 0;
+        long minimalTryBase = profiler?.MinimalTries ?? 0;
+        long minimalHitBase = profiler?.MinimalHits ?? 0;
+
+        bool profile = options.Profile;
+
+        ulong chunkSum = 0;
+        ulong chunkXor = 0;
+        ulong chunkContentSum = 0;
+        ulong chunkContentXor = 0;
+
+        for (long localIndex = chunkStart;
+             localIndex < chunkEnd;
+             localIndex++)
+        {
+            if (stats.Cancellation.IsCancellationRequested)
+            {
+                break;
+            }
+
+            // ⑥ 的基数：整轮（读批取记录 + 判定 + 回放 + 指纹 + 统计）。
+            long loopFrom = profile ? Stopwatch.GetTimestamp() : 0;
+
+            long index = baseIndex + localIndex;
+
+            ulong value = get(localIndex);
+
+            byte code = Handle(
+                index,
+                value,
+                config,
+                solverOptions,
+                options,
+                stats,
+                local);
+
+            byte[]? verdicts = stats.Verdicts;
+
+            if (verdicts is not null)
+            {
+                verdicts[index] = code;
+            }
+
+            ulong fingerprint = Mix(index, code);
+
+            chunkSum += fingerprint;
+            chunkXor ^= fingerprint;
+
+            ulong content = MixContent(index, code, value);
+
+            chunkContentSum += content;
+            chunkContentXor ^= content;
+
+            long processed = Interlocked.Increment(ref stats.Processed);
+
+            /*
+             * 进度行：只让「刚好跨过阈值」的那一次打印，且不拿任何锁做 I/O。
+             * 以前是在 stats.ProgressLock 里 Console.WriteLine：stdout 一卡，
+             * 四个 worker 全堵在锁上（详见 TryRun 里 ConsoleSink 的注释）。
+             */
+            long nextReport = Interlocked.Read(ref stats.NextReport);
+
+            if (processed >= nextReport &&
+                Interlocked.CompareExchange(
+                    ref stats.NextReport,
+                    nextReport + stats.ReportStep,
+                    nextReport) == nextReport)
+            {
+                double elapsed = Math.Max(
+                    stats.Watch.Elapsed.TotalSeconds,
+                    0.001);
+
+                string message =
+                    $"  … 已处理 {processed:N0} / {stats.Total:N0}" +
+                    $"（{elapsed:F1}s，" +
+                    $"{processed / elapsed:N0} 条/秒，" +
+                    $"工作集 {Environment.WorkingSet / 1048576.0:F0} MB）";
+
+                if (progress is not null)
+                {
+                    progress(message);
+                }
+                else
+                {
+                    Console.WriteLine(message);
+                }
+            }
+
+            if (profile)
+            {
+                local.LoopTicks += Stopwatch.GetTimestamp() - loopFrom;
+            }
+        }
+
+        if (profiler is not null)
+        {
+            local.CheckTargetTicks = profiler.CheckTargetTicks - checkBase;
+            local.StartTicks = profiler.StartTicks - startBase;
+            local.TailTicks = profiler.TailTicks - tailBase;
+            local.DirectTries = profiler.DirectTries - directTryBase;
+            local.DirectHits = profiler.DirectHits - directHitBase;
+            local.MinimalTries = profiler.MinimalTries - minimalTryBase;
+            local.MinimalHits = profiler.MinimalHits - minimalHitBase;
+        }
+
+        local.MergeInto(stats);
+
+        chunkSums[worker] = chunkSum;
+        chunkXors[worker] = chunkXor;
+        chunkContentSums[worker] = chunkContentSum;
+        chunkContentXors[worker] = chunkContentXor;
     }
 
     /// <summary>

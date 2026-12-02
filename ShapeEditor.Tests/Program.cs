@@ -15,6 +15,25 @@ internal static class Program
     private static int Main(string[] args)
     {
         /*
+         * 兜底：任何未处理异常都必须留下输出（stdout 先 flush，stderr 打一行），
+         * 不允许出现「进程没了但什么也没说」的静默退出。
+         */
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            try
+            {
+                Console.Out.Flush();
+                Console.Error.WriteLine(
+                    "[ShapeEditor.Tests] 未处理异常：" + e.ExceptionObject);
+                Console.Error.Flush();
+            }
+            catch
+            {
+                // 兜底里不再抛。
+            }
+        };
+
+        /*
          * Solver4 校验探针（不是测试项）：
          *   --solver4 witnesses / bin / sample / enumerate
          * 详见 Solver4Probe 的注释。
@@ -461,6 +480,8 @@ internal static class Program
             ("Solver4:optional_top 只豁免最高层普通格", Solver4Tests.OptionalTopOnlyRelaxesOrdinaryTopCells),
             ("Solver4:--stride 按全局文件行号均匀取样", Solver4Tests.StridedBatchesSelectEveryNthFileRow),
             ("Solver4:--skip 从指定文件行断点续跑", Solver4Tests.SkipStartsAtRequestedFileRow),
+            ("Solver4:failfast 命中必须打印失败并退出 1", Solver4Tests.FailFastPrintsFailureInsteadOfExitingSilently),
+            ("Solver4:控制台卡住不拖死校验", Solver4Tests.BlockedConsoleDoesNotStallVerification),
 
             // 半形配方缓存（只读记忆化）：判定 / 配方逐条不变，容量与线程安全。
             ("Solver4:半形缓存开/关判定逐条一致", HalfRecipeCacheTests.CacheOffAndOnAgreeOnVerdicts),

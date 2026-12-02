@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Analysis.Tmam;
@@ -1000,6 +1001,255 @@ internal static class Solver4Tests
             {
                 // 同上。
             }
+        }
+    }
+
+    /// <summary>
+    /// failfast + expect-producible 不能「静默退出」：遇到第一条不可做记录时，
+    /// 必须打印完整的首个失败记录（含 index / stage / reason）并以 1 退出。
+    ///
+    /// <para>回归背景：全量 4q5l 跑到一千多万条时进程无声结束、stdout 只有进度行、
+    /// 失败清单没落盘。这里把「failfast 失败 → 打印 → 退出 1」的契约钉死，
+    /// 并顺带断言结束标记一定出现（报告确实写完了）。</para>
+    /// </summary>
+    public static void FailFastPrintsFailureInsteadOfExitingSilently()
+    {
+        string directory = Path.Combine(
+            Path.GetTempPath(),
+            "shapeeditor-solver4-tests",
+            $"{nameof(FailFastPrintsFailureInsteadOfExitingSilently)}-{Guid.NewGuid():N}");
+
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            string binPath = Path.Combine(directory, "set.bin");
+
+            var config = new ShapeConfig(2, 4);
+
+            // 999 条两层实心块（可做）+ 第 500 条「z0 全空但非空」（已知不可做）。
+            var values = new ulong[1000];
+
+            for (int index = 0; index < values.Length; index++)
+            {
+                values[index] = 0xAAAA;
+            }
+
+            values[500] = 0x200;
+
+            using (var writer = new ShapeSetBinWriter(
+                       binPath,
+                       config,
+                       ShapeSetFlags.None))
+            {
+                writer.WriteRange(values);
+            }
+
+            var output = new StringWriter();
+
+            TextWriter previous = Console.Out;
+
+            int exitCode;
+
+            try
+            {
+                // 探针会往控制台刷完整报告；重定向到 StringWriter 以便断言。
+                Console.SetOut(output);
+
+                Assert.True(
+                    Solver4Probe.TryRun(
+                        new[]
+                        {
+                            "--solver4", "bin",
+                            "--file", binPath,
+                            "--threads", "1",
+                            "--mode", "failfast",
+                            "--expect-producible",
+                            "--no-halves",
+                            "--progress", "1000000"
+                        },
+                        out exitCode),
+                    "探针没有接管 --solver4 命令行");
+            }
+            finally
+            {
+                Console.SetOut(previous);
+            }
+
+            string text = output.ToString();
+
+            Assert.Equal(1, exitCode, "failfast 命中后必须以 1 退出：" + text);
+
+            Assert.True(
+                text.Contains("== FailFast：首个失败 ==", StringComparison.Ordinal),
+                "没有打印首个失败记录：\n" + text);
+
+            Assert.True(
+                text.Contains("index      500", StringComparison.Ordinal),
+                "首个失败记录的 index 不是第 500 条：\n" + text);
+
+            Assert.True(
+                text.Contains("失败记录 1", StringComparison.Ordinal),
+                "失败计数不是 1：\n" + text);
+
+            Assert.True(
+                text.Contains("[solver4] bin 结束，退出码 1", StringComparison.Ordinal),
+                "缺少结束标记（报告可能被截断）：\n" + text);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+                // 临时目录清理失败不影响测试结论。
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // 同上。
+            }
+        }
+    }
+
+    /// <summary>
+    /// **控制台卡住不能拖死校验**（2026-12-02 全量「静默退出」的根因回归）：
+    /// 进度行以前是在 <c>ProgressLock</c> 里直接写 Console 的，stdout 一旦是
+    /// 「没人收 / 被挂起」的管道，写操作永久阻塞、四个 worker 全堵在锁上，
+    /// CPU 归零且再无输出。现在进度行走后台输出通道（有界队列 + 丢弃），
+    /// 这里用一个「永远阻塞」的 TextWriter 模拟卡死的管道：
+    /// 校验必须照常跑完并返回，不能被拖住。
+    /// </summary>
+    public static void BlockedConsoleDoesNotStallVerification()
+    {
+        string directory = Path.Combine(
+            Path.GetTempPath(),
+            "shapeeditor-solver4-tests",
+            $"{nameof(BlockedConsoleDoesNotStallVerification)}-{Guid.NewGuid():N}");
+
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            string binPath = Path.Combine(directory, "set.bin");
+
+            var config = new ShapeConfig(2, 4);
+
+            var values = new ulong[200];
+
+            for (int index = 0; index < values.Length; index++)
+            {
+                values[index] = 0xAAAA;
+            }
+
+            using (var writer = new ShapeSetBinWriter(
+                       binPath,
+                       config,
+                       ShapeSetFlags.None))
+            {
+                writer.WriteRange(values);
+            }
+
+            TextWriter previous = Console.Out;
+
+            var blocking = new BlockingWriter();
+
+            int exitCode = -1;
+            bool handled = false;
+
+            try
+            {
+                Console.SetOut(blocking);
+
+                // 进度间隔 1：200 条会触发 200 次进度输出，全部打向「卡死」的控制台。
+                var probe = new Thread(() =>
+                {
+                    handled = Solver4Probe.TryRun(
+                        new[]
+                        {
+                            "--solver4", "bin",
+                            "--file", binPath,
+                            "--threads", "2",
+                            "--mode", "full",
+                            "--no-halves",
+                            "--progress", "1"
+                        },
+                        out exitCode);
+                })
+                {
+                    IsBackground = true
+                };
+
+                probe.Start();
+
+                bool finished = probe.Join(TimeSpan.FromSeconds(20));
+
+                Assert.True(
+                    finished,
+                    "控制台卡住时校验被拖死（进度输出仍然在同步写 Console）");
+            }
+            finally
+            {
+                blocking.Release();
+                Console.SetOut(previous);
+            }
+
+            Assert.True(handled, "探针没有接管命令行");
+            Assert.Equal(0, exitCode, "控制台卡住时校验结论变了");
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+                // 临时目录清理失败不影响测试结论。
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // 同上。
+            }
+        }
+    }
+
+    /// <summary>永远阻塞的 TextWriter：模拟「stdout 管道没人收」。</summary>
+    private sealed class BlockingWriter : TextWriter
+    {
+        private readonly ManualResetEventSlim _gate = new(false);
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override void Write(char value)
+        {
+            // 不阻塞单字符写（Console 内部可能用它拼行）。
+        }
+
+        public override void Write(string? value)
+        {
+            _gate.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        public override void WriteLine(string? value)
+        {
+            _gate.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public void Release()
+        {
+            _gate.Set();
         }
     }
 
