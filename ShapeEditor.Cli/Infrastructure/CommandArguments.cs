@@ -41,6 +41,29 @@ internal static class CommandArguments
     }
 
     /// <summary>
+    /// 校验输入目录存在，返回原路径。
+    /// </summary>
+    public static string RequireExistingDirectory(string path, string optionName)
+    {
+        if (!Directory.Exists(path))
+        {
+            throw new CommandLineException(
+                $"目录不存在（--{optionName}）：{path}");
+        }
+
+        return path;
+    }
+
+    /// <summary>
+    /// 图形配置的显示名。
+    ///
+    /// 约定：象限数在前、层数在后，例如 Part=4 / Layer=5 写作 4q5l；
+    /// 不能直接用 "{layer}q{part}l"（会写成 5q4l）。
+    /// </summary>
+    public static string FormatConfig(int layer, int part)
+        => $"{part}q{layer}l（{layer} 层 × {part} 象限）";
+
+    /// <summary>
     /// 构造 ShapeConfig，并把 Core 的尺寸异常翻译成参数错误。
     /// </summary>
     public static ShapeConfig CreateConfig(int layer, int part)

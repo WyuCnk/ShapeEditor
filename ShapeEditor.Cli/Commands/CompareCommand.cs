@@ -23,8 +23,9 @@ public sealed class CompareCommand : ICommand
 {
     private static readonly OptionDefinition[] OptionArray =
     [
-        new("a", true, "A 路正式 bin（必须升序）", "PATH"),
+        new("a", true, "A 路正式 bin（必须升序）；--verify-against 模式下为源目录", "PATH"),
         new("b", true, "B 路正式 bin（必须升序）", "PATH"),
+        new("verify-against", true, "目录模式：--a 给源目录；对 6 个搜索输出逐一比较 SHA256", "DIR"),
         new("out", true, "可选：差集文本文件", "PATH"),
         new("progress", true, "可选：读取差集时每多少条打印一次进度（默认 1000000）", "N"),
     ];
@@ -33,21 +34,57 @@ public sealed class CompareCommand : ICommand
 
     public string Summary => "比较两个已排序 bin，输出 OnlyA / OnlyB / Both 计数";
 
-    public string Usage => "compare --a A.bin --b B.bin [--out diff.txt]";
+    public string Usage =>
+        "compare --a A.bin --b B.bin [--out diff.txt]\n" +
+        "       compare --a <源目录> --verify-against <目标目录>";
 
     public IReadOnlyList<OptionDefinition> Options => OptionArray;
 
     public string? Notes =>
         """
+        两个 bin 的常规模式：
         主比较使用 MergeJoin，要求两个文件都带 Sorted 标记且确实升序；
         未排序会报错并提示先执行 sort，而不是静默算错。
         --out 会额外物化两个集合并写差集文本（内存 O(|A| + |B|)）；
         只关心计数时不要传 --out。
+
+        目录模式（--verify-against）：
+        对 6 个搜索输出（3 个 raw + 3 个正式 bin）逐一算 SHA256，与目标目录同名文件比较；
+        正式 bin 哈希不同时用 MergeJoin 给出 OnlyA / OnlyB / Both（O(1) 内存），
+        可用于判断「集合相同、只是顺序/文件头不同」。
         """;
 
     public int Execute(CommandContext context)
     {
         OptionSet options = context.Options;
+
+        string? verifyAgainst = options.Get("verify-against");
+
+        if (verifyAgainst is not null)
+        {
+            if (options.Has("b"))
+            {
+                throw new CommandLineException(
+                    "--verify-against 是目录比较模式，不使用 --b；" +
+                    "用法：compare --a <源目录> --verify-against <目标目录>。");
+            }
+
+            string sourceDirectory = CommandArguments.RequireExistingDirectory(
+                options.GetRequired("a"),
+                "a");
+
+            string targetDirectory = CommandArguments.RequireExistingDirectory(
+                verifyAgainst,
+                "verify-against");
+
+            return SearchOutputVerifier.Run(
+                sourceDirectory,
+                targetDirectory,
+                context.Output,
+                context.CancellationToken)
+                ? ExitCodes.Success
+                : ExitCodes.Failure;
+        }
 
         string pathA = CommandArguments.RequireExistingFile(
             options.GetRequired("a"),

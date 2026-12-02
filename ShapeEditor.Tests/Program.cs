@@ -193,7 +193,9 @@ internal static class Program
             ("迁移P1:搜索服务取消令牌", MigrationP1Tests.SearchServicePreCanceledThrows),
 
             // P2 迁移：CLI 命令级测试（外壳，不重复服务层用例）。
-            ("CLI:4q5l 被拒绝", CliCommandTests.SearchRejects4q5l),
+            ("CLI:4q5l 未加 --allow-huge 被拒绝", CliCommandTests.SearchRejects4q5lWithoutAllowHuge),
+            ("CLI:4q5l dry-run 放行且不写文件", CliCommandTests.Search4q5lDryRunIsAllowedWithoutWriting),
+            ("CLI:compare --verify-against 目录校验", CliCommandTests.CompareVerifyAgainstDirectoryReportsAllSame),
             ("CLI:未知参数打印用法", CliCommandTests.UnknownOptionPrintsUsage),
             ("CLI:sort 排序去重", CliCommandTests.SortDeduplicatesAndSorts),
             ("CLI:compare 自身比较", CliCommandTests.CompareIdenticalBinsReportsZeroDifferences),

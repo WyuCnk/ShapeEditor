@@ -82,6 +82,11 @@ public sealed class ProgressReporter : IDisposable
     public long PeakManagedBytes => Interlocked.Read(ref _peakManagedBytes);
 
     /// <summary>
+    /// 立即采样一次内存（命令在关键阶段边界调用，避免短跑时后台采样漏掉峰值）。
+    /// </summary>
+    public void SampleNow() => Sample();
+
+    /// <summary>
     /// 打印起始行。
     /// </summary>
     public void Start(string? detail = null)

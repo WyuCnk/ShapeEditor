@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using ShapeEditor.Cli;
 using ShapeEditor.Core.Bitwise;
 using ShapeEditor.Core.Config;
@@ -8,7 +9,9 @@ namespace ShapeEditor.Tests;
 
 /// <summary>
 /// P2 命令级测试（只覆盖 CLI 外壳，不重复 P0/P1 的服务层测试）：
-/// - 4q5l 拒绝；
+/// - 4q5l 未加 --allow-huge 时拒绝；
+/// - 4q5l 加 --allow-huge 的 --dry-run 放行且不写文件；
+/// - compare --verify-against 目录校验；
 /// - 未知参数报错并打印用法；
 /// - sort 的排序/去重/header flags；
 /// - compare 自身比较计数；
@@ -20,16 +23,16 @@ internal static class CliCommandTests
 {
     private static readonly ShapeConfig Config = new(4, 4);
 
-    public static void SearchRejects4q5l()
+    public static void SearchRejects4q5lWithoutAllowHuge()
     {
-        string directory = CreateTempDirectory(nameof(SearchRejects4q5l));
+        string directory = CreateTempDirectory(nameof(SearchRejects4q5lWithoutAllowHuge));
 
         try
         {
             (int exitCode, string output, string error) = Run(
                 "search",
-                "--layer", "4",
-                "--part", "5",
+                "--layer", "5",
+                "--part", "4",
                 "--dataset", "grouped",
                 "--out", directory);
 
@@ -42,8 +45,12 @@ internal static class CliCommandTests
                 "拒绝信息应提到 4q5l");
 
             Assert.True(
-                combined.Contains("11 GB", StringComparison.Ordinal),
-                "拒绝信息应说明 11 GB 内存");
+                combined.Contains("6 GB", StringComparison.Ordinal),
+                "拒绝信息应说明 6 GB 内存");
+
+            Assert.True(
+                combined.Contains("--allow-huge", StringComparison.Ordinal),
+                "拒绝信息应提示 --allow-huge");
 
             Assert.False(
                 Directory.Exists(Path.Combine(directory, "grouped")),
@@ -52,6 +59,87 @@ internal static class CliCommandTests
         finally
         {
             DeleteTempDirectory(directory);
+        }
+    }
+
+    public static void Search4q5lDryRunIsAllowedWithoutWriting()
+    {
+        string directory = CreateTempDirectory(nameof(Search4q5lDryRunIsAllowedWithoutWriting));
+
+        try
+        {
+            (int exitCode, string output, string error) = Run(
+                "search",
+                "--layer", "5",
+                "--part", "4",
+                "--allow-huge",
+                "--dry-run");
+
+            Assert.Equal(0, exitCode, output + error);
+
+            Assert.True(
+                output.Contains("dry-run", StringComparison.Ordinal),
+                output);
+
+            Assert.True(
+                output.Contains("4q5l", StringComparison.Ordinal),
+                output);
+
+            // 再显式给 --out 跑一次，确认 dry-run 也不会创建输出子目录。
+            (int exitCodeWithOut, string outputWithOut, string errorWithOut) = Run(
+                "search",
+                "--layer", "5",
+                "--part", "4",
+                "--allow-huge",
+                "--dry-run",
+                "--out", directory);
+
+            Assert.Equal(0, exitCodeWithOut, outputWithOut + errorWithOut);
+
+            Assert.False(
+                Directory.Exists(Path.Combine(directory, "grouped")),
+                "dry-run 不应创建输出目录");
+        }
+        finally
+        {
+            DeleteTempDirectory(directory);
+        }
+    }
+
+    public static void CompareVerifyAgainstDirectoryReportsAllSame()
+    {
+        string source = CreateTempDirectory(nameof(CompareVerifyAgainstDirectoryReportsAllSame) + "-src");
+        string target = CreateTempDirectory(nameof(CompareVerifyAgainstDirectoryReportsAllSame) + "-dst");
+
+        try
+        {
+            foreach (string fileName in DataLayout.SearchFileNames)
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes($"verify-probe:{fileName}");
+
+                File.WriteAllBytes(Path.Combine(source, fileName), bytes);
+                File.WriteAllBytes(Path.Combine(target, fileName), bytes);
+            }
+
+            (int exitCode, string output, string error) = Run(
+                "compare",
+                "--a", source,
+                "--verify-against", target);
+
+            Assert.Equal(0, exitCode, output + error);
+
+            Assert.True(
+                output.Contains("相同 6/6", StringComparison.Ordinal),
+                output);
+
+            Assert.True(
+                output.Contains("全部一致", StringComparison.Ordinal),
+                output);
+        }
+        finally
+        {
+            DeleteTempDirectory(source);
+            DeleteTempDirectory(target);
         }
     }
 
