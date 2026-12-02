@@ -443,6 +443,98 @@ internal static class HalfRecipeCacheTests
         return corpus;
     }
 
+    /// <summary>
+    /// <c>--fast</c>（<see cref="Solver4Options.BuildHalfRecipes"/> = false）就是「只判定」：
+    /// 半形按定理判据（每列规则 A + 整半稳定）判定，<b>一次都不调用
+    /// <see cref="ExchangeChain.TryBuild"/></b>，配方里两个半形是 Atom，
+    /// 交换节点保留、外层真实回放通过。
+    /// </summary>
+    public static void FastModeNeverCallsExchangeChain()
+    {
+        // 只用 4q4l / 4q5l（定理覆盖的层高）；4q2l 等层高 --fast 仍走原路径，不在本用例范围。
+        var corpus = new List<(ShapeConfig Config, ulong Value)>();
+
+        foreach (int layers in new[] { 4, 5 })
+        {
+            var config = new ShapeConfig(layers, 4);
+
+            foreach (ulong value in Solver4Probe.Sample(48, config, layers * 104729, out _))
+            {
+                corpus.Add((config, value));
+            }
+        }
+
+        HalfRecipeCache.Enabled = true;
+        HalfRecipeCache.Clear();
+
+        try
+        {
+            int solved = 0;
+
+            foreach ((ShapeConfig config, ulong value) in corpus)
+            {
+                ShapeDocument document = ShapeBridge.ToDocument(value, config);
+
+                Solver4Verdict verdict = Solver4.Solve(
+                    document,
+                    new Solver4Options { BuildHalfRecipes = false });
+
+                if (!verdict.IsSolved)
+                {
+                    continue;
+                }
+
+                solved++;
+
+                Assert.True(
+                    Replay.Verify(
+                        verdict.Recipe!,
+                        document,
+                        out IReadOnlyList<string> errors),
+                    "--fast 的配方回放失败：" + string.Join("；", errors));
+
+                // 半形叶子必须是 Atom（没有子配方），且整棵树里不允许有交换链叶子。
+                Assert.False(
+                    HasKind(verdict.Recipe!, RecipeKind.Exchange),
+                    "--fast 的配方里出现了 ExchangeChain 构造的半形叶子");
+
+                if (verdict.Recipe!.Solver4Swap is { } swap)
+                {
+                    Assert.Equal(2, verdict.Recipe.Inputs.Count, "交换起点应当有两个半形输入");
+
+                    foreach (Recipe input in verdict.Recipe.Inputs)
+                    {
+                        Assert.Equal(RecipeKind.Atom, input.Kind, "半形输入应当是 Atom");
+                        Assert.True(input.Atom is not null, "半形输入缺少原子说明");
+                        Assert.True(
+                            ShapeOps.Same(
+                                input.Shape,
+                                swap.LeftHalf) ||
+                            ShapeOps.Same(
+                                input.Shape,
+                                swap.RightHalf),
+                            "半形输入与交换起点的两半对不上");
+                    }
+                }
+            }
+
+            Assert.True(solved > 0, "语料里没有解出来的图形，测试没有意义");
+
+            HalfRecipeCacheStats stats = HalfRecipeCache.Snapshot();
+
+            Assert.Equal(
+                0L,
+                stats.Lookups,
+                "--fast 仍然调用 ExchangeChain（缓存查询数不为 0）");
+        }
+        finally
+        {
+            HalfRecipeCache.Enabled = true;
+            HalfRecipeCache.Clear();
+            HalfRecipeCache.ResetLimits();
+        }
+    }
+
     /// <summary>半边语料：从 4q4l / 4q5l 抽样里取两列半边（含可构造与不可构造）。</summary>
     private static List<ShapeDocument> BuildHalfCorpus()
     {
@@ -616,6 +708,25 @@ internal static class HalfRecipeCacheTests
             (left is null || right is null
                 ? string.Empty
                 : $"\n  左 {Solver4Text.Describe(left)}\n  右 {Solver4Text.Describe(right)}"));
+    }
+
+    private static bool HasKind(Recipe recipe, RecipeKind kind)
+    {
+        if (recipe.Kind == kind)
+        {
+            return true;
+        }
+
+        foreach (Recipe input in recipe.Inputs)
+        {
+            if (HasKind(input, kind))
+            {
+                return true;
+            }
+        }
+
+        return recipe.BlockRecipe is not null &&
+               HasKind(recipe.BlockRecipe, kind);
     }
 
     private static void SameAtom(

@@ -9,6 +9,11 @@ namespace ShapeEditor.Core.Storage;
 /// 读取 header 后，可以：
 /// - ReadAll 顺序读完整集合
 /// - ReadBatches 按批读取
+///
+/// <para>
+/// 还可以「跳过前 N 条记录」：数据区是固定 8 字节记录，跳过直接用
+/// <c>Seek(HeaderSize + N * 8)</c>，不会逐条读。断点续跑（探针 <c>--skip</c>）用它。
+/// </para>
 /// </summary>
 public sealed class ShapeSetBinReader : IDisposable
 {
@@ -20,8 +25,24 @@ public sealed class ShapeSetBinReader : IDisposable
 
     public ShapeConfig Config { get; }
 
+    /// <summary>打开并从头读。</summary>
     public ShapeSetBinReader(string path)
+        : this(path, 0)
     {
+    }
+
+    /// <summary>打开并跳过文件前 <paramref name="skipRecords"/> 条记录。</summary>
+    public ShapeSetBinReader(
+        string path,
+        long skipRecords)
+    {
+        if (skipRecords < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(skipRecords),
+                "跳过的记录数不能为负。");
+        }
+
         _stream = new FileStream(
             path,
             FileMode.Open,
@@ -34,7 +55,22 @@ public sealed class ShapeSetBinReader : IDisposable
 
         Header = ReadHeader(_reader);
         Config = new ShapeConfig(Header.Layer, Header.Part);
+
+        SkippedRecords = Math.Min(skipRecords, Header.Count);
+
+        if (SkippedRecords > 0)
+        {
+            _stream.Seek(
+                ShapeSetHeader.HeaderSize + SkippedRecords * 8L,
+                SeekOrigin.Begin);
+        }
     }
+
+    /// <summary>实际跳过的记录数（<c>min(skipRecords, Header.Count)</c>）。</summary>
+    public long SkippedRecords { get; }
+
+    /// <summary>跳过后还剩多少条。</summary>
+    public long RemainingCount => Header.Count - SkippedRecords;
 
     private static ShapeSetHeader ReadHeader(BinaryReader reader)
     {
@@ -62,7 +98,7 @@ public sealed class ShapeSetBinReader : IDisposable
 
     public IEnumerable<ulong> ReadAll()
     {
-        for (long i = 0; i < Header.Count; i++)
+        for (long i = 0; i < RemainingCount; i++)
         {
             yield return _reader.ReadUInt64();
         }
@@ -83,7 +119,7 @@ public sealed class ShapeSetBinReader : IDisposable
         ulong[] buffer = new ulong[batchSize];
         int current = 0;
 
-        for (long i = 0; i < Header.Count; i++)
+        for (long i = 0; i < RemainingCount; i++)
         {
             buffer[current++] = _reader.ReadUInt64();
 

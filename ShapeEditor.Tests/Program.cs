@@ -448,6 +448,7 @@ internal static class Program
             ("Solver4:切割逆像族真实 Cut 切回目标", Solver4Tests.CutFamiliesRecoverTargetHalf),
             ("Solver4:optional_top 只豁免最高层普通格", Solver4Tests.OptionalTopOnlyRelaxesOrdinaryTopCells),
             ("Solver4:--stride 按全局文件行号均匀取样", Solver4Tests.StridedBatchesSelectEveryNthFileRow),
+            ("Solver4:--skip 从指定文件行断点续跑", Solver4Tests.SkipStartsAtRequestedFileRow),
 
             // 半形配方缓存（只读记忆化）：判定 / 配方逐条不变，容量与线程安全。
             ("Solver4:半形缓存开/关判定逐条一致", HalfRecipeCacheTests.CacheOffAndOnAgreeOnVerdicts),
@@ -457,6 +458,15 @@ internal static class Program
             ("Solver4:半形缓存容量上限生效", HalfRecipeCacheTests.CapacityLimitsAreEnforced),
             ("Solver4:半形缓存 key 含颜色", HalfRecipeCacheTests.ColorsArePartOfTheKey),
             ("Solver4:默认关闭内部自检且外层回放兜底", HalfRecipeCacheTests.DefaultSkipsInternalVerifyButOuterReplayCovers),
+
+            // --fast = 只判定：半形按定理判据（规则 A + 整半稳定）判定，不构造子配方。
+            ("Solver4:--fast 只判定不调交换链", HalfRecipeCacheTests.FastModeNeverCallsExchangeChain),
+
+            // 半边白名单：数据集 halves.bin 当「可造半边」的穷尽列表。
+            ("Solver4:半边白名单读取与规格校验", HalfWhitelistTests.LoadReadsBinAndValidates),
+            ("Solver4:半边白名单 key 与翻转/朝向无关", HalfWhitelistTests.KeyIgnoresMirrorAndOrientation),
+            ("Solver4:半边白名单命中即可造、未命中即不可造", HalfWhitelistTests.HitAndMissDriveSolver),
+            ("Solver4:半边白名单构造模式仍可回放", HalfWhitelistTests.WhitelistWorksWithoutRecipeMode),
 
             // 共享展示模型 ShapeEditor.Presentation（迁移自 Web，行为不变）。
             ("展示:交换半边文案", PresentationTests.ExchangeHalfTextRules),

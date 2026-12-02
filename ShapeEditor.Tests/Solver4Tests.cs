@@ -1,10 +1,13 @@
+using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Bitwise;
 using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Physics;
+using ShapeEditor.Core.Storage;
 
 namespace ShapeEditor.Tests;
 
@@ -837,10 +840,16 @@ internal static class Solver4Tests
         }
 
         List<ulong> Selected(int stride)
+            => SelectedFrom(batches, stride);
+
+        List<ulong> SelectedFrom(
+            IEnumerable<ulong[]> source,
+            int stride,
+            long startRow = 0)
         {
             var values = new List<ulong>();
 
-            foreach (ulong[] batch in Solver4Probe.StridedBatches(batches, stride))
+            foreach (ulong[] batch in Solver4Probe.StridedBatches(source, stride, startRow))
             {
                 values.AddRange(batch);
             }
@@ -864,8 +873,216 @@ internal static class Solver4Tests
             Selected(251).SequenceEqual(new ulong[] { 0 }),
             "stride = 251 时只应留下行号 0");
 
+        // 有 --skip 时行号从跳过位置继续（先 skip 再 stride）：
+        // 跳过前 10 条后批次从值 10 开始，行号也从 10 计 ⇒ 10, 15, 20, 25。
+        ulong[] afterSkip = batches.SelectMany(batch => batch).Skip(10).ToArray();
+
+        List<ulong> selectedAfterSkip = SelectedFrom(new[] { afterSkip }, 5, startRow: 10);
+
+        Assert.True(
+            selectedAfterSkip.SequenceEqual(new ulong[] { 10, 15, 20, 25 }),
+            "skip 之后的行号没有从跳过位置继续，实际：" +
+            string.Join(",", selectedAfterSkip));
+
         // 空输入不产出任何批次。
         Assert.Equal(0, Solver4Probe.StridedBatches(Array.Empty<ulong[]>(), 7).Count());
+    }
+
+    /// <summary>
+    /// <c>--skip N</c>（断点续跑）：跳过文件前 N 条后处理的一段，起点必须正好是文件第 N 条，
+    /// 且 <c>--limit</c> 只做截断、不改变起点。
+    ///
+    /// <para>
+    /// 用探针自己的指纹验证（判定指纹混了号与判定码，内容指纹还混了记录值）：
+    /// 逐条贡献是「累加 + 异或」，所以分段可分解 ——
+    /// <c>--skip 100 --limit 100</c> 必须等于「第 100 条」+「--skip 101 --limit 99」，
+    /// <c>--skip 100 --limit 200</c> 必须等于「第 100 条」+「--skip 101 --limit 199」，
+    /// 两个 <c>--limit</c> 共用第 100 条这个开头。
+    /// </para>
+    /// </summary>
+    public static void SkipStartsAtRequestedFileRow()
+    {
+        string directory = Path.Combine(
+            Path.GetTempPath(),
+            "shapeeditor-solver4-tests",
+            $"{nameof(SkipStartsAtRequestedFileRow)}-{Guid.NewGuid():N}");
+
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            string binPath = Path.Combine(directory, "set.bin");
+
+            var config = new ShapeConfig(2, 4);
+
+            ulong[] values = Solver4Probe.Sample(400, config, 20261202, out _);
+
+            using (var writer = new ShapeSetBinWriter(
+                       binPath,
+                       config,
+                       ShapeSetFlags.None))
+            {
+                writer.WriteRange(values);
+            }
+
+            // 1) 存储层：skip 直接定位到第 N 条（剩余条数与首条都对）。
+            using (var reader = new ShapeSetBinReader(binPath, 100))
+            {
+                Assert.Equal(300L, reader.RemainingCount, "跳过 100 条后剩余条数不对");
+
+                Assert.True(
+                    reader.ReadAll().First() == values[100],
+                    "skip 之后的第一条不是文件第 100 条");
+            }
+
+            // 2) 探针：--skip 100 --limit 100 与 --skip 100 --limit 200 的第 100 条判定相同。
+            Fingerprint one = RunBinFingerprint(binPath, directory, "one", skip: 100, limit: 1);
+            Fingerprint hundred = RunBinFingerprint(binPath, directory, "hundred", skip: 100, limit: 100);
+            Fingerprint twoHundred = RunBinFingerprint(binPath, directory, "twohundred", skip: 100, limit: 200);
+            Fingerprint next = RunBinFingerprint(binPath, directory, "next", skip: 101, limit: 99);
+            Fingerprint next199 = RunBinFingerprint(binPath, directory, "next199", skip: 101, limit: 199);
+            Fingerprint tail = RunBinFingerprint(binPath, directory, "tail", skip: 200, limit: 100);
+
+            string hundredLog = File.ReadAllText(
+                Path.Combine(directory, "digest-hundred.log"));
+
+            Assert.True(
+                hundredLog.Contains("跳过前 100 条，从第 101 条开始", StringComparison.Ordinal),
+                "头部没有打印「跳过前 N 条」");
+
+            // 第 100 条 + 101..199 = 100..199。
+            Assert.True(
+                hundred.Sum == unchecked(one.Sum + next.Sum) &&
+                hundred.Xor == (one.Xor ^ next.Xor),
+                "判定指纹：--skip 100 --limit 100 与「第 100 条 + 101..199」对不上");
+
+            Assert.True(
+                hundred.ContentSum == unchecked(one.ContentSum + next.ContentSum) &&
+                hundred.ContentXor == (one.ContentXor ^ next.ContentXor),
+                "内容指纹：--skip 100 --limit 100 与「第 100 条 + 101..199」对不上");
+
+            // --limit 200 的第一条同样是第 100 条。
+            Assert.True(
+                twoHundred.Sum == unchecked(one.Sum + next199.Sum) &&
+                twoHundred.Xor == (one.Xor ^ next199.Xor),
+                "判定指纹：--skip 100 --limit 200 的起点不是第 100 条");
+
+            Assert.True(
+                twoHundred.ContentSum == unchecked(one.ContentSum + next199.ContentSum) &&
+                twoHundred.ContentXor == (one.ContentXor ^ next199.ContentXor),
+                "内容指纹：--skip 100 --limit 200 的起点不是第 100 条");
+
+            // 两段拼起来正好是 100..299。
+            Assert.True(
+                twoHundred.Sum == unchecked(hundred.Sum + tail.Sum) &&
+                twoHundred.Xor == (hundred.Xor ^ tail.Xor),
+                "判定指纹：100..199 + 200..299 拼不出 100..299");
+
+            Assert.True(
+                twoHundred.ContentSum == unchecked(hundred.ContentSum + tail.ContentSum) &&
+                twoHundred.ContentXor == (hundred.ContentXor ^ tail.ContentXor),
+                "内容指纹：100..199 + 200..299 拼不出 100..299");
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+                // 临时目录清理失败不影响测试结论。
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // 同上。
+            }
+        }
+    }
+
+    /// <summary>一次探针 bin 运行的四个指纹分量。</summary>
+    private readonly record struct Fingerprint(
+        ulong Sum,
+        ulong Xor,
+        ulong ContentSum,
+        ulong ContentXor);
+
+    /// <summary>跑一次 <c>--solver4 bin --skip ... --limit ...</c>，从日志里取指纹。</summary>
+    private static Fingerprint RunBinFingerprint(
+        string binPath,
+        string directory,
+        string tag,
+        long skip,
+        int limit)
+    {
+        string logPath = Path.Combine(directory, $"digest-{tag}.log");
+
+        string[] args =
+        {
+            "--solver4", "bin",
+            "--file", binPath,
+            "--skip", skip.ToString(CultureInfo.InvariantCulture),
+            "--limit", limit.ToString(CultureInfo.InvariantCulture),
+            "--threads", "1",
+            "--mode", "full",
+            "--progress", "1000000",
+            "--log", logPath
+        };
+
+        TextWriter previous = Console.Out;
+
+        int exitCode;
+
+        try
+        {
+            // 探针会往控制台刷报告；测试期间静音，结论从 --log 文件读。
+            Console.SetOut(TextWriter.Null);
+
+            Assert.True(
+                Solver4Probe.TryRun(args, out exitCode),
+                "探针没有接管 --solver4 命令行");
+        }
+        finally
+        {
+            Console.SetOut(previous);
+        }
+
+        Assert.Equal(0, exitCode, "探针返回失败：" + string.Join(' ', args));
+
+        string log = File.ReadAllText(logPath);
+
+        (ulong digestSum, ulong digestXor) =
+            ParseFingerprint(log, "判定指纹（记录级 累加-异或）");
+
+        (ulong contentSum, ulong contentXor) =
+            ParseFingerprint(log, "内容指纹（含记录值 累加-异或）");
+
+        return new Fingerprint(digestSum, digestXor, contentSum, contentXor);
+    }
+
+    /// <summary>从探针日志里解析一条 <c>XXXXXXXX-YYYYYYYY</c> 指纹。</summary>
+    private static (ulong Sum, ulong Xor) ParseFingerprint(
+        string log,
+        string label)
+    {
+        Match match = Regex.Match(
+            log,
+            Regex.Escape(label) + @"([0-9A-F]{16})-([0-9A-F]{16})");
+
+        Assert.True(match.Success, "日志里找不到「" + label + "」");
+
+        return (
+            ulong.Parse(
+                match.Groups[1].Value,
+                NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture),
+            ulong.Parse(
+                match.Groups[2].Value,
+                NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture));
     }
 
     /// <summary>配方树里指定工序的节点数。</summary>

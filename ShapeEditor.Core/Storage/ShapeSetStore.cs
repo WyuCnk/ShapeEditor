@@ -17,15 +17,22 @@ public static class ShapeSetStore
     /// <summary>
     /// 打开一个 bin，返回 header 和可枚举批次。
     /// 调用方负责 Dispose；Dispose 前可以只消费部分批次。
+    ///
+    /// <para><paramref name="skipRecords"/> &gt; 0 时跳过文件前这么多条记录
+    /// （直接定位到 <c>HeaderSize + N * 8</c>，不逐条读），用于断点续跑。</para>
     /// </summary>
     public static ShapeSetBatchStream OpenBatches(
         string path,
-        int batchSize = 65_536)
+        int batchSize = 65_536,
+        long skipRecords = 0)
     {
         if (batchSize <= 0)
             throw new ArgumentOutOfRangeException(nameof(batchSize));
 
-        return new ShapeSetBatchStream(path, batchSize);
+        if (skipRecords < 0)
+            throw new ArgumentOutOfRangeException(nameof(skipRecords));
+
+        return new ShapeSetBatchStream(path, batchSize, skipRecords);
     }
 
     /// <summary>
@@ -76,8 +83,16 @@ public sealed class ShapeSetBatchStream : IDisposable
     private bool _disposed;
 
     internal ShapeSetBatchStream(string path, int batchSize)
+        : this(path, batchSize, 0)
     {
-        _reader = new ShapeSetBinReader(path);
+    }
+
+    internal ShapeSetBatchStream(
+        string path,
+        int batchSize,
+        long skipRecords)
+    {
+        _reader = new ShapeSetBinReader(path, skipRecords);
         _batchSize = batchSize;
     }
 
@@ -86,6 +101,12 @@ public sealed class ShapeSetBatchStream : IDisposable
     public ShapeConfig Config => _reader.Config;
 
     public int BatchSize => _batchSize;
+
+    /// <summary>已跳过的记录数（0 表示从头读）。</summary>
+    public long SkippedRecords => _reader.SkippedRecords;
+
+    /// <summary>跳过之后还剩多少条记录。</summary>
+    public long RemainingCount => _reader.RemainingCount;
 
     public IEnumerable<ulong[]> Batches
     {

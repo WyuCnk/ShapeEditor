@@ -1151,7 +1151,10 @@ public static class Solver4
     }
     /// <summary>
     /// 两列半形的可构造性（理论 II §2.1 / §3）。
-    /// 稳定性一律走真实 <see cref="ShapeOps.IsStable"/>。
+    ///
+    /// <para>默认稳定性一律走真实 <see cref="ShapeOps.IsStable"/>；启用
+    /// <see cref="Solver4Options.Halves"/>（数据集 <c>halves.bin</c> 白名单）时，
+    /// 判定改为「查表命中即可造」，不再跑规则 A / 稳定性。</para>
     /// </summary>
     private static Solver4HalfPlan? BuildHalf(
         Context context,
@@ -1161,16 +1164,52 @@ public static class Solver4
     {
         ShapeDocument half = ShapeOps.Project(operand, start, 2);
 
-        if (!ColumnsLegal(half))
+        /*
+         * 两列半形的可制造性判定。
+         *
+         * 旧路径（Options.Halves == null）：每列规则 A + 整半稳定（理论 II §2.1）。
+         *
+         * 白名单路径：数据集自带的 halves.bin 就是「每列规则 A + 整半稳定」的穷尽列表
+         * （4q4l 8,148 条 / 4q5l 67,674 条，与逐条枚举集合相等），所以只查表：
+         * 在表里 ⇒ 可造，不在表里 ⇒ 不可造；不再跑规则 A / 稳定性。
+         */
+        HalfWhitelist? whitelist = context.Options.Halves;
+
+        bool whitelisted = whitelist is not null && whitelist.Contains(half, start);
+
+        if (whitelist is not null)
         {
-            return null;
+            if (!whitelisted)
+            {
+                return null;
+            }
+
+            if (!context.Options.BuildHalfRecipes)
+            {
+                // 只判定模式（探针 --fast）：命中就是判定结束，不再构造子配方。
+                return WhitelistPlan(half, start);
+            }
+        }
+        else
+        {
+            if (!ColumnsLegal(half))
+            {
+                return null;
+            }
+
+            // stable_half：循环支撑也算直接阻挡 ⇒ IncludeCycles（与 ShapeOps.IsStable 默认一致）。
+            if (!ShapeOps.IsStable(half))
+            {
+                return null;
+            }
         }
 
-        // stable_half：循环支撑也算直接阻挡 ⇒ IncludeCycles（与 ShapeOps.IsStable 默认一致）。
-        if (!ShapeOps.IsStable(half))
-        {
-            return null;
-        }
+        /*
+         * 只判定模式（Solver4Options.BuildHalfRecipes = false，探针 --fast）：
+         * 半形的可制造性已经由前面的判定给出（无白名单时是「每列规则 A + 整半稳定」，
+         * 理论 II §2.1；有白名单时是 halves.bin 查表），不再构造子配方。
+         * 判据本身已经在前面跑过，这里只是不再为它找证据。
+         */
 
         // 证据一：两列都在带柱列判据 S 里 ⇒ 「内容列 + 满柱」四件套可真实拼出。
         if (PillarSCriterion.IsPillarColumn(half, ShapeOps.Wrap(start, half.PartCount)) &&
@@ -1190,9 +1229,11 @@ public static class Solver4
                 half,
                 start,
                 Solver4HalfKind.PillarPieces,
-                sub is null
-                    ? "两列都在 S：内容列 + 满柱可造（子配方未生成）"
-                    : "两列都在 S：真实交换链子配方",
+                sub is not null
+                    ? "两列都在 S：真实交换链子配方"
+                    : context.Options.BuildHalfRecipes
+                        ? "两列都在 S：内容列 + 满柱可造（子配方未生成）"
+                        : "两列都在 S：按定理判据（每列规则 A + 整半稳定）判定可造，只判定、未构造子配方",
                 sub);
         }
 
@@ -1211,6 +1252,12 @@ public static class Solver4
                 return template;
             }
 
+            if (whitelisted)
+            {
+                // 白名单说可造：子配方证据没找到也不改判定（只判定 / 证据不足都仍可造）。
+                return WhitelistPlan(half, start);
+            }
+
             context.MissingHalfNotes.Add(
                 $"象限 {start + 1}–{start + 2} 的两列半形：规则 A 与整半稳定都通过，" +
                 "但 S 四件套与模板四都构造不出（模板二 / 三未实现）。");
@@ -1221,6 +1268,11 @@ public static class Solver4
         // 证据三：理论断言级 —— 4q4l 由 §2.1 充要判据、4q5l 由 §3「四类模板覆盖全体」。
         if (context.Height is 4 or 5)
         {
+            if (whitelisted)
+            {
+                return WhitelistPlan(half, start);
+            }
+
             return new Solver4HalfPlan(
                 half,
                 start,
@@ -1232,10 +1284,35 @@ public static class Solver4
                         "两列半形：规则 A + 真实一次下落不动（理论 II §2.1）。")));
         }
 
+        if (whitelisted)
+        {
+            return WhitelistPlan(half, start);
+        }
+
         context.MissingHalfNotes.Add(
             $"象限 {start + 1}–{start + 2} 的两列半形：H = {context.Height} 需要 §3 的模板，未覆盖。");
 
         return null;
+    }
+
+    /// <summary>
+    /// 白名单命中时的半形计划：可造由数据集 <c>halves.bin</c> 直接给出，
+    /// 不再跑规则 A / 整半稳定性，因此没有子配方，记
+    /// <see cref="Solver4HalfKind.TheoryDirect"/>（原子叶子）。
+    /// </summary>
+    private static Solver4HalfPlan WhitelistPlan(
+        ShapeDocument half,
+        int start)
+    {
+        return new Solver4HalfPlan(
+            half,
+            start,
+            Solver4HalfKind.TheoryDirect,
+            "两列半形：半边白名单命中（halves.bin）⇒ 可造，跳过规则 A / 整半稳定性。",
+            Recipe.CreateAtom(
+                half,
+                new Solver4AtomDetails(
+                    "两列半形：数据集 halves.bin 白名单命中（可造半边的穷尽列表）。")));
     }
 
     /// <summary>

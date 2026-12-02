@@ -138,9 +138,36 @@ public sealed record Solver4Options
 
     /// <summary>
     /// 是否为可构造的半形附带真实交换链子配方（<see cref="Solver4HalfKind.PillarPieces"/>）。
-    /// 关掉可以省一次交换链搜索，判定结论不变。
+    ///
+    /// <para>
+    /// <b>关掉即「只判定」模式</b>（探针 <c>--fast</c>）：半形的可制造性直接由论文定理
+    /// 「每列规则 A + 整半稳定」判定（理论 II §2.1；4q5l 由 §3 的「四类模板覆盖全体」
+    /// 保证判据仍是这两条），<b>不构造子配方、不调用
+    /// <see cref="Production.ExchangeChain.TryBuild"/></b>，配方里两个半形记
+    /// <see cref="RecipeKind.Atom"/>（<see cref="Solver4HalfKind.TheoryDirect"/>）。
+    /// </para>
+    ///
+    /// <para>
+    /// 判定结论与打开时逐条相同（子配方只是证据，不参与接受 / 拒绝）；交换节点保留，
+    /// 外层 <see cref="Production.Replay.Verify"/> 仍用真实 Cut / 一次真实交换
+    /// 验证顶层确实拼得出目标，所以这是「用定理代替构造」，不是「跳过验证」。
+    /// 批量校验用 <c>--fast</c> 可省掉全部交换链搜索。
+    /// </para>
     /// </summary>
     public bool BuildHalfRecipes { get; init; } = true;
+
+    /// <summary>
+    /// 半边白名单（数据集自带的 <c>halves.bin</c>）。
+    ///
+    /// <para>非 null 时，两列半形的可制造性<b>只查这张表</b>：在表里 ⇒ 可造，
+    /// 不在表里 ⇒ 不可造（<see cref="Solver4Outcome.Unsolvable"/>）；
+    /// 不再跑规则 A 与整半稳定性。表本身就是「每列规则 A + 整半稳定」的穷尽结果
+    /// （4q4l 8,148 条 / 4q5l 67,674 条）。</para>
+    ///
+    /// <para>为 null 时走原来的判据（理论 II §2.1）。白名单路径下交换节点与
+    /// 顶层真实 <c>Cut</c> + <c>Exchange</c> 回放完全保留。</para>
+    /// </summary>
+    public HalfWhitelist? Halves { get; init; }
 
     /// <summary>模板四（降格 + 顶针 / 堆叠）的递归深度上限。</summary>
     public int MaxHalfTemplateDepth { get; init; } = 1;
@@ -167,7 +194,6 @@ public sealed record Solver4Options
 
     /// <summary>把每个候选的否决原因也写进 Notes（人工诊断用，批量跑时关掉）。</summary>
     public bool DebugNotes { get; init; }
-
     /// <summary>
     /// 参考实现 <c>Solver4(certificate_first=True)</c>：五层的
     /// <c>pin_families</c> 用「最大静止集合 + 块支撑」精确判据

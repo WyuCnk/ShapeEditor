@@ -36,8 +36,19 @@ namespace ShapeEditor.Tests;
 ///                    Replay.Verify 真实回放一次，内部不再重复回放）
 /// --no-self-verify   历史参数，等价于默认行为（保留只为兼容旧命令行）
 /// --no-half-cache    关掉半形配方缓存（对照实验用；判定与配方必须逐条不变）
+/// --fast             只判定模式：半形的可制造性按论文定理判据「每列规则 A + 整半稳定」
+///                    判定（理论 II §2.1；4q5l 由 §3 的「四类模板覆盖全体」保证），
+///                    **不构造半边子配方、不调用 ExchangeChain**，配方里两个半形记 Atom；
+///                    交换节点保留，外层真实 Cut / Exchange 回放照跑
 /// --stride N         bin 模式跨整个文件均匀取样：只把文件行号 % N == 0 的记录送检；
 ///                    --limit 统计的是**实际送检条数**，所以 N=50 时读的是整份文件的 1/50
+/// --skip N           bin 模式跳过文件前 N 条记录（固定 8 字节记录，直接定位，不逐条读）；
+///                    与 --limit 组合处理 [N, N+limit)，与 --stride 组合按文件行号过滤
+///                    （先 skip 再 stride）。用于断点续跑。
+/// --halves &lt;path&gt;     半边白名单（数据集 halves.bin）：半边在表里 ⇒ 可造，不在 ⇒ 不可造；
+///                    命中时不再跑规则 A / 整半稳定。显式指定时文件必须存在。
+///                    不传时 bin 模式自动取 --file 同目录的 halves.bin（4q4l / 4q5l 找不到就报错）。
+/// --no-halves        显式关掉半边白名单，走原来的「规则 A + 整半稳定」判据。
 /// </code>
 ///
 /// 输出目录：artifacts/solver4/。
@@ -500,7 +511,20 @@ internal static class Solver4Probe
 
         trace($"读取 {options.File}；清单 {codes.Count} 条短代码。");
 
-        Solver4Options solverOptions = BuildSolverOptions(options);
+        if (!TryResolveHalves(
+                options,
+                config: null,
+                autoFromFile: false,
+                trace,
+                out HalfWhitelist? halves))
+        {
+            return 3;
+        }
+
+        bool mismatchNoted = false;
+
+        Solver4Options solverOptions = BuildSolverOptions(options, halves);
+
 
         var failures = new List<FailureRecord>();
         var stageCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
@@ -520,7 +544,26 @@ internal static class Solver4Probe
 
             ShapeDocument document = ShapeBridge.ToDocument(value, config);
 
-            Solver4Verdict verdict = Solver4.Solve(document, solverOptions);
+            /*
+             * 短代码清单可以混着不同层高（例如 120 条里有 4 层也有 3 层）。
+             * 白名单只对规格完全一致的条生效，其余条走原来的规则 A + 整半稳定判据。
+             */
+            Solver4Options codeOptions = solverOptions;
+
+            if (halves is not null && halves.Config.Layer != layers)
+            {
+                if (!mismatchNoted)
+                {
+                    mismatchNoted = true;
+                    trace(
+                        $"  注意：白名单规格 {halves.Config.Layer}x{halves.Config.Part} " +
+                        $"与部分短代码层高不一致，这些条改走规则 A + 整半稳定。");
+                }
+
+                codeOptions = BuildSolverOptions(options, halves: null);
+            }
+
+            Solver4Verdict verdict = Solver4.Solve(document, codeOptions);
 
             bool ok = verdict.IsSolved && verdict.Recipe is not null;
 
@@ -653,6 +696,16 @@ internal static class Solver4Probe
 
         ShapeDocument document = ShapeBridge.ToDocument(value, config);
 
+        if (!TryResolveHalves(
+                options,
+                config,
+                autoFromFile: false,
+                trace,
+                out HalfWhitelist? halves))
+        {
+            return 3;
+        }
+
         trace($"hex {value:X}；短代码 {ShapeBridge.ToShortCode(value, config)}");
         trace($"逐格（顶层在前）{Solver4Text.DescribeTopDown(document)}");
 
@@ -662,6 +715,7 @@ internal static class Solver4Probe
             {
                 RequireHalfEvidence = options.Strict,
                 BuildHalfRecipes = !options.Fast,
+                Halves = halves,
                 SelfVerify = options.SelfVerify,
                 DebugNotes = true
             });
@@ -702,17 +756,38 @@ internal static class Solver4Probe
             return 1;
         }
 
-        using ShapeSetBatchStream stream = ShapeSetStore.OpenBatches(options.File);
+        int stride = Math.Max(1, options.Stride);
+
+        // --skip：断点续跑。reader 直接定位到 HeaderSize + skip*8，不逐条读。
+        long skip = options.Skip;
+
+        using ShapeSetBatchStream stream = ShapeSetStore.OpenBatches(
+            options.File,
+            skipRecords: skip);
 
         ShapeConfig config = stream.Config;
 
+        if (!TryResolveHalves(
+                options,
+                config,
+                autoFromFile: true,
+                trace,
+                out HalfWhitelist? halves))
+        {
+            return 3;
+        }
+
         long declared = stream.Header.Count;
 
-        int stride = Math.Max(1, options.Stride);
+        // 实际跳过多少条（skip 超过文件长度时截到文件长度）。
+        skip = stream.SkippedRecords;
+
+        long remaining = stream.RemainingCount;
 
         // 跨整个文件均匀取样：送检的是行号 0、stride、2·stride、…，
         // 所以 --limit 统计的是**实际送检条数**（文件只需读到第 (limit−1)·stride 行）。
-        long available = (declared + stride - 1) / stride;
+        // 有 --skip 时先跳到第 skip 行，再按全局行号 % stride == 0 过滤。
+        long available = (remaining + stride - 1) / stride;
 
         long total = options.Limit > 0
             ? Math.Min(options.Limit, available)
@@ -720,6 +795,14 @@ internal static class Solver4Probe
 
         trace($"读取 {options.File}");
         trace($"配置 {config.Layer}x{config.Part}；文件头条数 {declared:N0}");
+
+        if (skip > 0)
+        {
+            trace(remaining > 0
+                ? $"跳过前 {skip:N0} 条，从第 {skip + 1:N0} 条开始" +
+                  $"（0 起第 {skip:N0} 条；文件共 {declared:N0} 条，剩余 {remaining:N0} 条）"
+                : $"跳过前 {skip:N0} 条（文件共 {declared:N0} 条，已经到文件末尾，本次没有可处理的记录）");
+        }
 
         if (stride > 1)
         {
@@ -734,21 +817,27 @@ internal static class Solver4Probe
 
         // 流式：逐批读、逐批按连续块并行，不把整个文件读进内存。
         return ProcessStream(
-            StridedBatches(stream.Batches, stride),
+            StridedBatches(stream.Batches, stride, skip),
             total,
             config,
             options,
-            trace);
+            trace,
+            skip,
+            halves);
     }
 
     /// <summary>
     /// 跨整个文件均匀取样：按<b>文件行号</b>过滤（<c>行号 % stride == 0</c>），
     /// 每批只把选中的记录交出去。行号是全局的，所以分段读也不会漂移；
     /// <c>--limit</c> 统计的是<b>实际送检条数</b>（不是文件行数）。
+    ///
+    /// <para><paramref name="startRow"/> 是这一批第一个记录的文件行号
+    /// （<c>--skip</c> 断点续跑时等于跳过的条数），保证过滤仍按全局行号做。</para>
     /// </summary>
     internal static IEnumerable<ulong[]> StridedBatches(
         IEnumerable<ulong[]> batches,
-        int stride)
+        int stride,
+        long startRow = 0)
     {
         if (stride <= 1)
         {
@@ -760,7 +849,7 @@ internal static class Solver4Probe
             yield break;
         }
 
-        long row = 0;
+        long row = startRow;
 
         foreach (ulong[] batch in batches)
         {
@@ -821,12 +910,23 @@ internal static class Solver4Probe
             $"4q{layers}l 抽样 {count:N0} 条（种子 {options.Seed}）；" +
             $"规则 A 约束生成，列接受率 {acceptRate:P1}");
 
+        if (!TryResolveHalves(
+                options,
+                config,
+                autoFromFile: false,
+                trace,
+                out HalfWhitelist? halves))
+        {
+            return 3;
+        }
+
         return Process(
             count,
             index => values[index],
             config,
             options,
-            trace);
+            trace,
+            halves);
     }
 
     /// <summary>
@@ -924,9 +1024,10 @@ internal static class Solver4Probe
         Func<long, ulong> get,
         ShapeConfig config,
         RunOptions options,
-        Action<string> trace)
+        Action<string> trace,
+        HalfWhitelist? halves = null)
     {
-        int code = ProcessShapes(total, get, config, options, trace, out _);
+        int code = ProcessShapes(total, get, config, options, trace, out _, halves);
 
         return code;
     }
@@ -980,7 +1081,8 @@ internal static class Solver4Probe
         ShapeConfig config,
         RunOptions options,
         Action<string> trace,
-        out byte[] verdicts)
+        out byte[] verdicts,
+        HalfWhitelist? halves = null)
     {
         /*
          * 判定字节按全局下标落盘（枚举要拿它跟暴力 BFS 逐条对照）。
@@ -995,10 +1097,11 @@ internal static class Solver4Probe
             Total = total,
             ReportStep = options.ProgressStep,
             NextReport = options.ProgressStep,
-            Verdicts = collected.Length > 0 ? collected : null
+            Verdicts = collected.Length > 0 ? collected : null,
+            Halves = halves
         };
 
-        RunCore(total, 0, get, config, options, BuildSolverOptions(options), stats);
+        RunCore(total, 0, get, config, options, BuildSolverOptions(options, halves), stats);
 
         stats.Watch.Stop();
 
@@ -1016,31 +1119,37 @@ internal static class Solver4Probe
         long total,
         ShapeConfig config,
         RunOptions options,
-        Action<string> trace)
+        Action<string> trace,
+        long startIndex = 0,
+        HalfWhitelist? halves = null)
     {
-        var solverOptions = BuildSolverOptions(options);
+        var solverOptions = BuildSolverOptions(options, halves);
 
         var stats = new RunStats
         {
             Total = total,
             ReportStep = options.ProgressStep,
-            NextReport = options.ProgressStep
+            NextReport = options.ProgressStep,
+            Halves = halves
         };
 
-        long offset = 0;
+        // 断点续跑：指纹里的序号用**文件行号**，所以跳过 N 条就从 N 开始计。
+        // 注意 offset 是文件行号，total 是「本次要处理多少条」，两者不能直接比。
+        long offset = startIndex;
+        long endIndex = startIndex + total;
 
         foreach (ulong[] batch in batches)
         {
-            if (stats.Cancellation.IsCancellationRequested || offset >= total)
+            if (stats.Cancellation.IsCancellationRequested || offset >= endIndex)
             {
                 break;
             }
 
             long count = batch.Length;
 
-            if (offset + count > total)
+            if (offset + count > endIndex)
             {
-                count = total - offset;
+                count = endIndex - offset;
             }
 
             ulong[] slice = batch;
@@ -1128,6 +1237,28 @@ internal static class Solver4Probe
                 ? $"；步长 {options.Stride}（跨整个文件均匀取样，送检 {stats.Total:N0} 条）"
                 : string.Empty));
         trace($"  判断方式：内层自检 {(options.SelfVerify ? "开（内部再回放一次）" : "关（每条 Solved 配方由外层 Replay.Verify 真实回放一次）")}");
+        trace(
+            "  半形判据：" +
+            (stats.Halves is not null
+                ? "半边白名单（halves.bin；在表 ⇒ 可造，不在表 ⇒ 不可造，不跑规则 A / 稳定性）"
+                : options.Fast
+                    ? "定理（每列规则 A + 整半稳定；--fast 只判定，不构造子配方）"
+                    : "构造（S 四件套 / 模板四，附真实交换链子配方）"));
+
+        trace(string.Empty);
+        trace("== 半边白名单 ==");
+
+        if (stats.Halves is null)
+        {
+            trace("  未启用（判据：每列规则 A + 整半稳定）");
+        }
+        else
+        {
+            trace(
+                $"  文件 {stats.Halves.Path}；规格 {stats.Halves.Config.Layer}x{stats.Halves.Config.Part}；" +
+                $"{stats.Halves.Count:N0} 条");
+            trace($"  {stats.Halves.DescribeLookups()}");
+        }
 
         HalfRecipeCacheStats cache = HalfRecipeCache.Snapshot();
 
@@ -1248,6 +1379,9 @@ internal static class Solver4Probe
         /// <summary>可选的判定字节落盘数组（下标 = 全局条号；只有整段读入的入口会分配）。</summary>
         public byte[]? Verdicts;
 
+        /// <summary>本次运行使用的半边白名单（null = 走规则 A + 整半稳定）。</summary>
+        public HalfWhitelist? Halves;
+
         public readonly object ProgressLock = new();
     }
 
@@ -1303,16 +1437,124 @@ internal static class Solver4Probe
         }
     }
 
-    private static Solver4Options BuildSolverOptions(RunOptions options)
+    private static Solver4Options BuildSolverOptions(
+        RunOptions options,
+        HalfWhitelist? halves = null)
     {
         return new Solver4Options
         {
             RequireHalfEvidence = options.Strict,
+
+            // --fast = 只判定：半形按定理判据（规则 A + 整半稳定）判定，不构造子配方。
             BuildHalfRecipes = !options.Fast,
+
+            // 半边白名单：非 null 时半形判定改为查表（在表 ⇒ 可造，不在 ⇒ 不可造）。
+            Halves = halves,
 
             // 默认不在内部自检：每条 Solved 配方仍由本探针外层 Replay.Verify 真实回放一次。
             SelfVerify = options.SelfVerify
         };
+    }
+
+    /// <summary>
+    /// 解析半边白名单。
+    ///
+    /// <para>优先级：<c>--no-halves</c>（显式走旧判据）＞ <c>--halves &lt;path&gt;</c>
+    /// （显式指定，文件必须存在）＞ bin 模式自动取 <c>--file</c> 同目录的
+    /// <c>halves.bin</c>。</para>
+    ///
+    /// <para><b>不会静默退回规则 A</b>：显式给了 <c>--halves</c> 却找不到文件一律报错；
+    /// bin 模式下自动路径缺失时，四象限（4q4l / 4q5l）同样报错，只有 Solver4
+    /// 不覆盖的规格（例如 4q2l，本来就没有半边表）才继续走旧判据。
+    /// 报告里始终打印本次到底用没用白名单。</para>
+    /// </summary>
+    /// <returns>false 表示配置错误，调用方应以非零码退出。</returns>
+    private static bool TryResolveHalves(
+        RunOptions options,
+        ShapeConfig? config,
+        bool autoFromFile,
+        Action<string> trace,
+        out HalfWhitelist? halves)
+    {
+        halves = null;
+
+        if (options.NoHalves)
+        {
+            trace("半边白名单：已用 --no-halves 关闭（判据：每列规则 A + 整半稳定）。");
+            return true;
+        }
+
+        string path = options.HalvesPath;
+
+        if (!string.IsNullOrEmpty(path))
+        {
+            if (!File.Exists(path))
+            {
+                trace($"半边白名单不存在：{path}（--halves 显式指定，不会退回规则 A）。");
+                return false;
+            }
+        }
+        else if (autoFromFile)
+        {
+            if (string.IsNullOrEmpty(options.File))
+            {
+                trace("半边白名单：bin 模式需要 --file 才能自动定位 halves.bin。");
+                return false;
+            }
+
+            string directory = Path.GetDirectoryName(Path.GetFullPath(options.File)) ?? ".";
+
+            path = Path.Combine(directory, "halves.bin");
+
+            if (!File.Exists(path))
+            {
+                bool covered = config is { Part: 4 } &&
+                               config.Layer is 4 or 5;
+
+                if (covered)
+                {
+                    trace($"半边白名单不存在：{path}");
+                    trace("（4q4l / 4q5l 需要 halves.bin。要显式走旧判据请加 --no-halves。）");
+                    return false;
+                }
+
+                trace($"半边白名单：{path} 不存在；当前规格 {config} 没有半边表，继续走规则 A + 整半稳定。");
+                return true;
+            }
+        }
+        else
+        {
+            trace("半边白名单：未指定 --halves，本次走规则 A + 整半稳定判据。");
+            return true;
+        }
+
+        try
+        {
+            halves = HalfWhitelist.Load(path);
+        }
+        catch (Exception exception)
+        {
+            trace($"半边白名单加载失败：{path}；{exception.Message}");
+            return false;
+        }
+
+        trace(
+            $"半边白名单：{path}；规格 {halves.Config.Layer}x{halves.Config.Part}，" +
+            $"{halves.Count:N0} 条（在表 ⇒ 可造，不在表 ⇒ 不可造）。");
+
+        if (config is not null &&
+            (halves.Config.Layer != config.Layer ||
+             halves.Config.Part != config.Part))
+        {
+            trace(
+                $"半边白名单规格 {halves.Config.Layer}x{halves.Config.Part} " +
+                $"与数据 {config.Layer}x{config.Part} 不一致，拒绝使用。");
+
+            halves = null;
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -1953,6 +2195,19 @@ internal static class Solver4Probe
 
         public int Stride { get; private set; } = 1;
 
+        /// <summary>跳过文件前 N 条记录（断点续跑；只对 bin 生效）。</summary>
+        public long Skip { get; private set; }
+
+        /// <summary>
+        /// 半边白名单文件（数据集 <c>halves.bin</c>）。
+        /// 空字符串 = 未显式指定；bin 模式会自动取 <c>--file</c> 同目录的
+        /// <c>halves.bin</c>（见 <see cref="ResolveHalves"/>）。
+        /// </summary>
+        public string HalvesPath { get; private set; } = string.Empty;
+
+        /// <summary>显式关掉半边白名单（走原来的「规则 A + 整半稳定」判据）。</summary>
+        public bool NoHalves { get; private set; }
+
         public static RunOptions Parse(string[] args, int start)
         {
             var options = new RunOptions();
@@ -2076,6 +2331,24 @@ internal static class Solver4Probe
 
                     case "--stride":
                         options.Stride = int.Parse(Next(), CultureInfo.InvariantCulture);
+                        break;
+
+                    case "--skip":
+                        options.Skip = long.Parse(Next(), CultureInfo.InvariantCulture);
+
+                        if (options.Skip < 0)
+                        {
+                            throw new ArgumentException("--skip 不能为负。");
+                        }
+
+                        break;
+
+                    case "--halves":
+                        options.HalvesPath = Next();
+                        break;
+
+                    case "--no-halves":
+                        options.NoHalves = true;
                         break;
 
                     default:
