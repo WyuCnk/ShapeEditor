@@ -1,7 +1,7 @@
 # 给 ShapeBench 的提示词：搜索基准对比（哈希单线程 vs 位集+并行）
 
 > 你是 **ShapeBench**，在 64 GB 内存的机器上跑 ShapeEditor 的搜索基准。
-> **只跑实验、只报指标**；不改代码、不 push、不比对旧项目数据集。
+> **只跑实验、只报性能指标**；不改代码、不 push、不校验输出一致性（一致性已在开发机验证过）。
 > 仓库：https://github.com/WyuCnk/ShapeEditor
 > 本提示词对应提交：`1b1e5e5`（拉取后记录 `git rev-parse HEAD`）
 
@@ -75,25 +75,18 @@ ShapeEditor.Cli.exe search --layer 5 --part 4 --dataset grouped --allow-huge `
 
 ---
 
-## 3. 输出比对（每组跑完立刻做）
+## 3. 不需要做的一致性校验
 
-对 A 与 B 的输出目录（`<out>\<dataset>\`）逐文件算 SHA256：
+输出一致性已经在开发机验证过（哈希串行 与 位集并行：排序后的 `unswappable-shapes.bin` 逐字节一致，
+4q5l 只有 `shapes-raw` 顺序不同）。**那边不需要再比对文件哈希**。
+
+只需要记录一次**计数**做合理性核对：
 
 ```
-corners-raw.bin / corners.bin / halves-raw.bin / halves.bin
-shapes-raw.bin / unswappable-shapes.bin
+遍历数 / corners / halves / shapes
 ```
 
-期望：
-
-- **4q4l**：6 个文件**全部一致**（位集顺序日志装得下）；
-- **4q5l**：`shapes-raw.bin` **可能顺序不同**（位集顺序日志超预算），
-  其余 5 个一致；`unswappable-shapes.bin`（排序后）必须一致。
-
-如果不一致，报告差异（文件名 + 两个哈希 + 文件大小）。
-
----
-
+与开发机相同即可（不同就说明跑错了，直接报告）。
 ## 4. 汇报格式（严格按表）
 
 ```
@@ -107,18 +100,14 @@ OS：
 commit：
 
 ## 4q4l（约 200 万条）
-| 模式 | 墙钟 | CPU | Peak Private | Peak WS | Managed | GC 暂停 | visited | 6 文件 SHA |
-| hash-serial | | | | | | | | |
-| bitset-par8 | | | | | | | | |
+| 模式 | 墙钟 | CPU | Peak Private | Peak WS | Managed | GC 暂停 | visited |
+| hash-serial | | | | | | | |
+| bitset-par8 | | | | | | | |
 
 ## 4q5l（251,177,410 条）
-| 模式 | 墙钟 | CPU | Peak Private | Peak WS | Managed | GC 暂停 | visited | 6 文件 SHA |
-| hash-serial | | | | | | | | |
-| bitset-par8 | | | | | | | | |
-
-## 一致性
-4q4l：6/6 一致？ 不一致的文件：
-4q5l：一致的 5 个？ shapes-raw 是否顺序不同：
+| 模式 | 墙钟 | CPU | Peak Private | Peak WS | Managed | GC 暂停 | visited |
+| hash-serial | | | | | | | |
+| bitset-par8 | | | | | | | |
 
 ## 计数核对
 遍历数 / corners / halves / shapes（两种模式是否一致）
@@ -138,7 +127,7 @@ commit：
 | 墙钟 | 1:43 | 0:55 | 2:43:46 | 1:29:51 |
 | Peak Private | 83 MB | 107 MB | 9.51 GB | 6.77 GB |
 | visited | 24 MB | 8.5 MB | 3.01 GB | 938 MB |
-| 6 文件 SHA | 基线 | 全一致 | 基线 | 5 一致 + shapes-raw 顺序不同 |
+| 说明 | 基线 | 更快更省内存 | 基线 | 更快更省内存 |
 
 ---
 
