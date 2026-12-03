@@ -543,7 +543,8 @@ public static class AnalysisImageExporter
             document,
             baseCell,
             baseCell,
-            language: DisplayLanguageStore.ExportGlyphs);
+            language: DisplayLanguageStore.ExportGlyphs,
+            adhesion: AdhesionStore.Analysis);
 
         double left = cardLeft + (cardWidth - gridWidth) / 2;
 

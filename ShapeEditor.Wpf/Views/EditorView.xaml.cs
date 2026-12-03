@@ -42,6 +42,8 @@ public partial class EditorView : UserControl
         EventArgs e)
     {
         Grid.RefreshGrid();
+
+        _viewModel?.NotifyAdhesionLegendChanged();
     }
 
     /// <summary>
@@ -62,6 +64,14 @@ public partial class EditorView : UserControl
         RoutedEventArgs e)
     {
         _viewModel?.ToggleExportLanguage();
+    }
+
+    /// <summary>切换粘连组描边；画布与图例一起重建。</summary>
+    private void OnToggleAdhesion(
+        object sender,
+        RoutedEventArgs e)
+    {
+        _viewModel?.ToggleAdhesion();
     }
 
     private void OnAnalysisClick(

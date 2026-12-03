@@ -53,7 +53,8 @@ public sealed class WorkspaceNodeViewModel : ObservableObject
                     document,
                     WorkspaceLayout.CellSize,
                     WorkspaceLayout.CellSize,
-                    language: DisplayLanguageStore.DiagramGlyphs));
+                    language: DisplayLanguageStore.DiagramGlyphs,
+                    adhesion: AdhesionStore.Workspace));
 
         _isSelected = isSelected;
     }

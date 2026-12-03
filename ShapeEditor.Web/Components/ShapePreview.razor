@@ -18,11 +18,19 @@
     public string? CssClass { get; set; }
 
     /// <summary>
-    /// 竖式图字形语言：中文「图 / 顶 / 晶」或 English「S / P / c」。
+    /// 竖式图字形语言：中文「图 / 晶」或 English「S / c」。
+    /// 顶针不参与切换，统一白底黑条。
     /// 由页面按「竖式图」语言设置传入，默认中文。
     /// </summary>
     [Parameter]
     public GlyphLanguage Language { get; set; } = GlyphLanguage.Chinese;
+
+    /// <summary>
+    /// 是否画粘连组描边（只描边、不填充）。顶针格不描边。
+    /// 默认不画；分析页 / 编辑区默认开，工作区默认关。
+    /// </summary>
+    [Parameter]
+    public bool Adhesion { get; set; }
 
     private ElementReference _canvas;
 
@@ -30,12 +38,15 @@
 
     private GlyphLanguage _renderedLanguage;
 
+    private bool _renderedAdhesion;
+
     protected override async Task OnAfterRenderAsync(
         bool firstRender)
     {
         if (Document is null ||
             (ReferenceEquals(Document, _rendered) &&
-             _renderedLanguage == Language))
+             _renderedLanguage == Language &&
+             _renderedAdhesion == Adhesion))
         {
             return;
         }
@@ -44,6 +55,8 @@
 
         _renderedLanguage = Language;
 
+        _renderedAdhesion = Adhesion;
+
         /*
          * 画布刚插入 DOM 时可能还没有尺寸，
          * 交给 JS 端等布局完成后再绘制。
@@ -51,7 +64,7 @@
         await JS.InvokeVoidAsync(
             "shapeGrid.renderWhenSized",
             _canvas,
-            ShapeCanvasState.Create(Document, Language));
+            ShapeCanvasState.Create(Document, Language, Adhesion));
     }
 
     private string GetCanvasClass()

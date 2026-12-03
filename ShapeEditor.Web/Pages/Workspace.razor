@@ -28,10 +28,25 @@
                 <div class="graph-legend">
             <span>@LegendTitle</span>
             <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Shape, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Shape, DiagramGlyphs)</span>
-            <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Pin, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Pin, DiagramGlyphs)</span>
+            <span class="legend-item"><span class="pin-bar-swatch" aria-hidden="true"></span> @DisplayLanguageText.GlyphName(CellType.Pin, DiagramGlyphs)</span>
             <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Crystal, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Crystal, DiagramGlyphs)</span>
             <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Empty, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Empty, DiagramGlyphs)</span>
         </div>
+
+        @if (_adhesion)
+        {
+            <div class="graph-legend adhesion-legend">
+                <span>@AdhesionGroups.LegendText(AdhesionGroupCount)</span>
+                @foreach (AdhesionLegendItem item in AdhesionItems)
+                {
+                    <span class="legend-item adhesion-item">
+                        <span class="adhesion-swatch"
+                              style="background:@AdhesionGroups.HexOf(item.Group)"></span>
+                        @item.Label
+                    </span>
+                }
+            </div>
+        }
         <div class="ws-tools">
             <button class="mini-button" disabled="@(Store.SelectedNode is null)"
                     @onclick='() => ApplyFromToolbar("collapse")'>下落</button>
@@ -151,6 +166,12 @@
                     title="切换竖式图、图例与说明文字的语言"
                     @onclick="ToggleDiagramLanguage">
                 @DiagramButtonText
+            </button>
+
+            <button class="secondary-button @(_adhesion ? "active" : "")"
+                    title="显示 / 隐藏粘连组描边（只描边、不填充；顶针不描边）"
+                    @onclick="ToggleAdhesion">
+                @AdhesionSettings.ButtonText(_adhesion)
             </button>
 
             <button class="secondary-button"
@@ -341,6 +362,35 @@
     /// <summary>导出图语言：工作区分享图 / 路径图。</summary>
     private DisplayLanguage _exportLanguage = DisplayLanguage.Chinese;
 
+    /// <summary>
+    /// 粘连组描边开关：工作区默认关，持久化到 <c>shape.adhesion-workspace</c>。
+    /// </summary>
+    private bool _adhesion;
+
+    /// <summary>
+    /// 图例里的组数：取当前选中节点的图形；没有选中节点时为 0。
+    /// 工作区里每个节点各自独立，图例只描述正在看的那个。
+    /// </summary>
+    private int AdhesionGroupCount
+    {
+        get
+        {
+            if (Store.SelectedNode is WorkspaceNode node &&
+                NodeDocument(node) is ShapeDocument document)
+            {
+                AdhesionGroups.Label(document, out int groupCount);
+
+                return groupCount;
+            }
+
+            return 0;
+        }
+    }
+
+    /// <summary>图例里的颜色小方块：组号 + 颜色。</summary>
+    private IReadOnlyList<AdhesionLegendItem> AdhesionItems =>
+        AdhesionLegendItem.Create(AdhesionGroupCount);
+
     /// <summary>竖式图 / 图例使用的字形语言。</summary>
     private GlyphLanguage DiagramGlyphs =>
         DisplayLanguageSettings.ToGlyphs(_diagramLanguage);
@@ -395,8 +445,23 @@
         _diagramLanguage = settings.Diagram;
         _exportLanguage = settings.Export;
 
+        AdhesionSettings adhesionSettings =
+            await AdhesionStorage.LoadAsync(JS);
+
+        _adhesion = adhesionSettings.Workspace;
+
         await Store.EnsureLoadedAsync();
         await Store.EnsureGraphLoadedAsync();
+    }
+
+    /// <summary>切换粘连组描边（只描边、不填充）；立即重绘并写入 localStorage。</summary>
+    private void ToggleAdhesion()
+    {
+        _adhesion = !_adhesion;
+
+        _ = AdhesionStorage.SaveWorkspaceAsync(JS, _adhesion);
+
+        StateHasChanged();
     }
 
     /// <summary>切换竖式图语言；画布与图例立即重绘，并写入 localStorage。</summary>
@@ -1411,7 +1476,7 @@
                     ? $"引用 #{reference.Seq}"
                     : "",
                 State = NodeDocument(node) is ShapeDocument document
-                    ? ShapeCanvasState.Create(document, ExportGlyphs)
+                    ? ShapeCanvasState.Create(document, ExportGlyphs, _adhesion)
                     : null
             });
         }
@@ -1607,3 +1672,5 @@
     private string ModeClass(CollapseMode mode) =>
         Store.Mode == mode ? "format-button active" : "format-button";
 }
+
+

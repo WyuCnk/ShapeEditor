@@ -152,6 +152,12 @@
             @DiagramButtonText
         </button>
 
+        <button class="secondary-button @(_adhesion ? "active" : "")"
+                title="显示 / 隐藏粘连组描边（只描边、不填充；顶针不描边）"
+                @onclick="ToggleAdhesion">
+            @AdhesionSettings.ButtonText(_adhesion)
+        </button>
+
         <button class="secondary-button"
                 title="切换导出图片的语言"
                 @onclick="ToggleExportLanguage">
@@ -267,6 +273,21 @@
                     class="shape-canvas">
             </canvas>
         </div>
+
+        @if (_adhesion)
+        {
+            <div class="graph-legend adhesion-legend">
+                <span>@AdhesionGroups.LegendText(AdhesionGroupCount)</span>
+                @foreach (AdhesionLegendItem item in AdhesionItems)
+                {
+                    <span class="legend-item adhesion-item">
+                        <span class="adhesion-swatch"
+                              style="background:@AdhesionGroups.HexOf(item.Group)"></span>
+                        @item.Label
+                    </span>
+                }
+            </div>
+        }
 
     </section>
 
@@ -384,6 +405,26 @@
     /// <summary>导出图语言：单张竖式图下载 / 分享。</summary>
     private DisplayLanguage _exportLanguage = DisplayLanguage.Chinese;
 
+    /// <summary>
+    /// 粘连组描边开关：编辑区默认开，与分析页共用 <c>shape.adhesion-analysis</c>。
+    /// </summary>
+    private bool _adhesion = true;
+
+    /// <summary>当前文档的粘连组数量（0 表示没有可描边的组）。</summary>
+    private int AdhesionGroupCount
+    {
+        get
+        {
+            AdhesionGroups.Label(Document, out int groupCount);
+
+            return groupCount;
+        }
+    }
+
+    /// <summary>图例里的颜色小方块：组号 + 颜色。</summary>
+    private IReadOnlyList<AdhesionLegendItem> AdhesionItems =>
+        AdhesionLegendItem.Create(AdhesionGroupCount);
+
     /// <summary>竖式图 / 编辑器画布使用的字形语言。</summary>
     private GlyphLanguage DiagramGlyphs =>
         DisplayLanguageSettings.ToGlyphs(_diagramLanguage);
@@ -490,8 +531,14 @@
 
         public float Zoom { get; init; }
 
-        /// <summary>字形语言：<c>zh</c>（图 / 顶 / 晶）或 <c>en</c>（S / P / c）。</summary>
+        /// <summary>字形语言：<c>zh</c>（图 / 晶）或 <c>en</c>（S / c）；顶针恒为白底黑条。</summary>
         public string Language { get; init; } = DisplayLanguageCodes.Chinese;
+
+        /// <summary>是否绘制粘连组描边（只描边、不填充）。</summary>
+        public bool Adhesion { get; init; }
+
+        /// <summary>粘连组数量（图例显示「粘连组：N」）。</summary>
+        public int GroupCount { get; init; }
 
         /// <summary>
         /// 调色板与尺寸常量，来自 ShapeEditor.Core。
@@ -508,6 +555,9 @@
         public char? ColorCode { get; init; }
 
         public string Text { get; init; } = "";
+
+        /// <summary>粘连组号：0 = 空 / 顶针（不描边）。</summary>
+        public int Group { get; init; }
     }
 
     private sealed class SavedDocument
@@ -1367,6 +1417,16 @@
         _ = DisplayLanguageStorage.SaveExportAsync(JS, _exportLanguage);
     }
 
+    /// <summary>切换粘连组描边（只描边、不填充）；立即重绘并写入 localStorage。</summary>
+    private void ToggleAdhesion()
+    {
+        _adhesion = !_adhesion;
+
+        _ = AdhesionStorage.SaveAnalysisAsync(JS, _adhesion);
+
+        _ = RequestCanvasRender();
+    }
+
     #endregion
 
     private bool _documentRestored;
@@ -1383,6 +1443,11 @@
 
             _diagramLanguage = languageSettings.Diagram;
             _exportLanguage = languageSettings.Export;
+
+            AdhesionSettings adhesionSettings =
+                await AdhesionStorage.LoadAsync(JS);
+
+            _adhesion = adhesionSettings.Analysis;
 
             await JS.InvokeVoidAsync(
                 "shapeGrid.init",
@@ -1420,6 +1485,15 @@
     private CanvasState CreateCanvasState(
         GlyphLanguage language)
     {
+        int[,]? labels = null;
+
+        int groupCount = 0;
+
+        if (_adhesion)
+        {
+            labels = AdhesionGroups.Label(Document, out groupCount);
+        }
+
         var state = new CanvasState
         {
             Rows = Document.LayerCount,
@@ -1432,7 +1506,9 @@
             Language = DisplayLanguageCodes.ToCode(
                 language == GlyphLanguage.Chinese
                     ? DisplayLanguage.Chinese
-                    : DisplayLanguage.English)
+                    : DisplayLanguage.English),
+            Adhesion = _adhesion,
+            GroupCount = groupCount
         };
 
         for (int visualRow = 0;
@@ -1454,7 +1530,8 @@
                     {
                         Type = GetCanvasType(cell),
                         ColorCode = cell.ColorCode,
-                        Text = GetDisplayText(cell, language)
+                        Text = GetDisplayText(cell, language),
+                        Group = labels is null ? 0 : labels[layer, part]
                     });
             }
         }
@@ -1639,7 +1716,7 @@
         ShapeCell cell,
         GlyphLanguage language)
     {
-        // 中文 图 / 顶 / 晶，English S / P / c；空格不画字。字形来自 Presentation。
+        // 中文 图 / 晶，English S / c；空格与顶针都不画字（顶针画白底黑条）。
         return CellGlyph.For(cell.Type, language);
     }
 

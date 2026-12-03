@@ -179,6 +179,49 @@ public sealed class AnalysisViewModel : ObservableObject
         OnPropertyChanged(nameof(ExportLanguageText));
     }
 
+    /// <summary>分析页是否画粘连组（默认开）。</summary>
+    public bool ShowAdhesion => AdhesionStore.Analysis;
+
+    /// <summary>「粘连 开 / 粘连 关」按钮文字。</summary>
+    public string AdhesionButtonText =>
+        AdhesionStore.ButtonText(ShowAdhesion);
+
+    /// <summary>图例标题：「粘连组：N」。</summary>
+    public string AdhesionLegendTitle =>
+        AdhesionGroups.LegendText(AdhesionGroupCount);
+
+    /// <summary>图例里的颜色小方块。</summary>
+    public IReadOnlyList<AdhesionLegendRow> AdhesionLegend =>
+        AdhesionLegendVisuals.Create(AdhesionGroupCount);
+
+    private int AdhesionGroupCount
+    {
+        get
+        {
+            if (_document is null)
+            {
+                return 0;
+            }
+
+            AdhesionGroups.Label(_document, out int groupCount);
+
+            return groupCount;
+        }
+    }
+
+    /// <summary>切换粘连组描边；预览、节点图与图例一起重建。</summary>
+    public void ToggleAdhesion()
+    {
+        AdhesionStore.ToggleAnalysis();
+
+        RefreshDiagramVisuals();
+
+        OnPropertyChanged(nameof(ShowAdhesion));
+        OnPropertyChanged(nameof(AdhesionButtonText));
+        OnPropertyChanged(nameof(AdhesionLegendTitle));
+        OnPropertyChanged(nameof(AdhesionLegend));
+    }
+
     /// <summary>
     /// 导出图使用独立语言：按当前卡片数据重建一份导出专用的预览，
     /// 不改变窗口绑定的 <see cref="CardVisuals"/>。
@@ -197,7 +240,10 @@ public sealed class AnalysisViewModel : ObservableObject
     public ProductionPathGraph? CreateExportPathGraph()
     {
         return _pathResult?.Path is ProductionPath path
-            ? ProductionPathGraph.Create(path, ExportLanguage)
+            ? ProductionPathGraph.Create(
+                path,
+                ExportLanguage,
+                AdhesionStore.Analysis)
             : null;
     }
 
@@ -214,7 +260,8 @@ public sealed class AnalysisViewModel : ObservableObject
                     _document,
                     30,
                     30,
-                    language: DiagramLanguage));
+                    language: DiagramLanguage,
+                    adhesion: ShowAdhesion));
 
             OnPropertyChanged(nameof(PreviewImage));
         }
@@ -234,7 +281,8 @@ public sealed class AnalysisViewModel : ObservableObject
         {
             _pathGraph = ProductionPathGraph.Create(
                 path,
-                DiagramLanguage);
+                DiagramLanguage,
+                ShowAdhesion);
 
             OnPropertyChanged(nameof(PathGraph));
             OnPropertyChanged(nameof(HasPathGraph));
@@ -534,7 +582,8 @@ public sealed class AnalysisViewModel : ObservableObject
                 _document,
                 30,
                 30,
-                language: DiagramLanguage));
+                language: DiagramLanguage,
+                adhesion: ShowAdhesion));
 
         ErrorMessage = "";
 
@@ -544,6 +593,8 @@ public sealed class AnalysisViewModel : ObservableObject
         OnPropertyChanged(nameof(PreviewNaturalWidth));
         OnPropertyChanged(nameof(PreviewNaturalHeight));
         OnPropertyChanged(nameof(DimensionText));
+        OnPropertyChanged(nameof(AdhesionLegendTitle));
+        OnPropertyChanged(nameof(AdhesionLegend));
 
         Analyze();
     }
@@ -835,7 +886,8 @@ public sealed class AnalysisViewModel : ObservableObject
          */
         _pathGraph = ProductionPathGraph.Create(
             path,
-            DiagramLanguage);
+            DiagramLanguage,
+            ShowAdhesion);
     }
 
     /// <summary>
@@ -880,6 +932,8 @@ public sealed class AnalysisViewModel : ObservableObject
         OnPropertyChanged(nameof(PreviewNaturalWidth));
         OnPropertyChanged(nameof(PreviewNaturalHeight));
         OnPropertyChanged(nameof(DimensionText));
+        OnPropertyChanged(nameof(AdhesionLegendTitle));
+        OnPropertyChanged(nameof(AdhesionLegend));
         OnPropertyChanged(nameof(AngleSummary));
         OnPropertyChanged(nameof(StabilityText));
         OnPropertyChanged(nameof(HalfSummary));
@@ -958,3 +1012,4 @@ public sealed class AngleRowViewModel
 
     public string NoteText { get; }
 }
+

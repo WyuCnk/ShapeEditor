@@ -4,6 +4,7 @@ using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Services;
 using ShapeEditor.Maui.Services;
+using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Maui;
 
@@ -244,6 +245,9 @@ public partial class MainPage : ContentPage
 
         DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
 
+        AdhesionButton.Text =
+            AdhesionStore.ButtonText(AdhesionStore.Analysis);
+
         ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
 
         ShapeGraphicsView.Drawable =
@@ -273,13 +277,25 @@ public partial class MainPage : ContentPage
         RefreshShapeGrid();
     }
 
+    /// <summary>切换粘连组描边；编辑器画布与图例立即重建。</summary>
+    private void OnToggleAdhesion(
+        object? sender,
+        EventArgs e)
+    {
+        AdhesionStore.ToggleAnalysis();
+
+        AdhesionButton.Text =
+            AdhesionStore.ButtonText(AdhesionStore.Analysis);
+
+        RefreshShapeGrid();
+    }
+
     /// <summary>切换导出图语言；只影响之后的导出 / 分享图片。</summary>
     private void OnToggleExportLanguage(
         object? sender,
         EventArgs e)
     {
         DisplayLanguageStore.ToggleExport();
-
         ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
     }
 
@@ -394,7 +410,53 @@ public partial class MainPage : ContentPage
         _shapeDrawable.SetDocument(_document);
         ShapeGraphicsView.Invalidate();
 
+        UpdateAdhesionLegend();
+
         RefreshAnalyzeButtonState();
+    }
+
+    /// <summary>
+    /// 图例：「粘连组：N」+ 颜色小方块（用 ■ 着色）。
+    /// 开关关闭或没有图形时隐藏整行。
+    /// </summary>
+    private void UpdateAdhesionLegend()
+    {
+        if (!AdhesionStore.Analysis || _document is null)
+        {
+            AdhesionLegendLabel.IsVisible = false;
+            AdhesionLegendLabel.FormattedText = null;
+
+            return;
+        }
+
+        AdhesionGroups.Label(_document, out int groupCount);
+
+        var formatted = new FormattedString();
+
+        formatted.Spans.Add(
+            new Span
+            {
+                Text = AdhesionGroups.LegendText(groupCount) + "   "
+            });
+
+        foreach (AdhesionLegendItem item in AdhesionLegendItem.Create(groupCount))
+        {
+            formatted.Spans.Add(
+                new Span
+                {
+                    Text = "■ ",
+                    TextColor = Color.FromUint(item.Color)
+                });
+
+            formatted.Spans.Add(
+                new Span
+                {
+                    Text = item.Label + "   "
+                });
+        }
+
+        AdhesionLegendLabel.FormattedText = formatted;
+        AdhesionLegendLabel.IsVisible = true;
     }
 
     private void ResetViewButton_Clicked(

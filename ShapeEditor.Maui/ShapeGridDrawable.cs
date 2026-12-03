@@ -142,6 +142,13 @@ public sealed class ShapeGridDrawable : IDrawable
                 layers,
                 parts);
 
+        int[,]? labels = null;
+
+        if (AdhesionStore.Analysis)
+        {
+            labels = AdhesionGroups.Label(_document, out _);
+        }
+
         DrawCells(
             canvas,
             layout,
@@ -153,6 +160,16 @@ public sealed class ShapeGridDrawable : IDrawable
             layout,
             layers,
             parts);
+
+        if (labels is not null)
+        {
+            DrawAdhesion(
+                canvas,
+                layout,
+                labels,
+                layers,
+                parts);
+        }
 
         DrawSelectedCell(
             canvas,
@@ -255,8 +272,116 @@ public sealed class ShapeGridDrawable : IDrawable
         }
     }
 
-    private void DrawSelectedCell(
+    /// <summary>
+    /// 粘连组描边：每个非空、非顶针格只画「组边界」的边；组内部不画、不填充。
+    /// </summary>
+    private void DrawAdhesion(
         ICanvas canvas,
+        GridLayout layout,
+        int[,] labels,
+        int layers,
+        int parts)
+    {
+        float thickness = Math.Max(
+            1.5f,
+            Math.Min(3f, layout.CellSize * 0.025f));
+
+        float half = thickness / 2f;
+
+        canvas.SaveState();
+
+        for (int layer = 0; layer < layers; layer++)
+        {
+            int visualRow = layers - 1 - layer;
+
+            for (int part = 0; part < parts; part++)
+            {
+                int group = labels[layer, part];
+
+                if (group <= 0)
+                {
+                    continue;
+                }
+
+                float x = layout.StartX + part * layout.CellSize;
+
+                float y = layout.StartY + visualRow * layout.CellSize;
+
+                int leftPart = part == 0 ? parts - 1 : part - 1;
+
+                int rightPart = (part + 1) % parts;
+
+                canvas.StrokeColor = Color.FromUint(
+                    AdhesionGroups.ColorOf(group));
+
+                canvas.StrokeSize = thickness;
+
+                if (IsAdhesionBoundary(labels, layer, leftPart, group))
+                {
+                    canvas.DrawLine(
+                        x + half,
+                        y,
+                        x + half,
+                        y + layout.CellSize);
+                }
+
+                if (IsAdhesionBoundary(labels, layer, rightPart, group))
+                {
+                    canvas.DrawLine(
+                        x + layout.CellSize - half,
+                        y,
+                        x + layout.CellSize - half,
+                        y + layout.CellSize);
+                }
+
+                if (IsAdhesionBoundary(labels, layer + 1, part, group))
+                {
+                    canvas.DrawLine(
+                        x,
+                        y + half,
+                        x + layout.CellSize,
+                        y + half);
+                }
+
+                if (IsAdhesionBoundary(labels, layer - 1, part, group))
+                {
+                    canvas.DrawLine(
+                        x,
+                        y + layout.CellSize - half,
+                        x + layout.CellSize,
+                        y + layout.CellSize - half);
+                }
+            }
+        }
+
+        canvas.RestoreState();
+    }
+
+    private bool IsAdhesionBoundary(
+        int[,] labels,
+        int layer,
+        int part,
+        int group)
+    {
+        if (layer < 0 ||
+            layer >= _document!.LayerCount ||
+            part < 0 ||
+            part >= _document.PartCount)
+        {
+            return true;
+        }
+
+        ShapeCell neighbour = _document[layer, part];
+
+        if (neighbour.Type is CellType.Empty or CellType.Pin)
+        {
+            return true;
+        }
+
+        return labels[layer, part] != group;
+    }
+
+    private void DrawSelectedCell(        ICanvas canvas,
         GridLayout layout,
         int layers,
         int parts)
@@ -323,13 +448,13 @@ public sealed class ShapeGridDrawable : IDrawable
                 break;
 
             case CellType.Pin:
-                DrawGlyphCell(
+                /*
+                 * 顶针：白底 + 居中黑条；不画中文「顶」也不画 English「P」。
+                 * 顶针不参与中英文切换。
+                 */
+                DrawPin(
                     canvas,
-                    cell,
-                    rect,
-                    CellGlyph.For(
-                        CellType.Pin,
-                        DisplayLanguageStore.DiagramGlyphs));
+                    rect);
 
                 break;
 
@@ -422,7 +547,7 @@ public sealed class ShapeGridDrawable : IDrawable
     }
 
     /// <summary>
-    /// 绘制顶针（旧版白底黑条画法，保留给需要条形图标的调用方）。
+    /// 绘制顶针：白底 + 居中黑色竖条（宽 = 格宽 × 1/3，贯穿整格高度）。
     ///
     /// 单元格从左到右均分为三列：
     ///
@@ -446,17 +571,17 @@ public sealed class ShapeGridDrawable : IDrawable
         canvas.FillRectangle(
             rect);
 
-        float thirdWidth =
-            rect.Width / 3f;
+        float barWidth =
+            (float)(rect.Width * CoreGridMetrics.PinBarRatio);
 
-        var middleRect = new RectF(
-            rect.X + thirdWidth,
+        var barRect = new RectF(
+            rect.X + (rect.Width - barWidth) / 2f,
             rect.Y,
-            thirdWidth,
+            barWidth,
             rect.Height);
 
         canvas.FillColor = Colors.Black;
-        canvas.FillRectangle(middleRect);
+        canvas.FillRectangle(barRect);
 
         canvas.RestoreState();
     }

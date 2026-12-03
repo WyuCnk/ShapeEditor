@@ -302,6 +302,37 @@ public sealed class WorkspaceImageExporter
                 float cellLeft = left + part * CellSize;
                 float cellTop = top + visualRow * CellSize;
 
+                if (shape.Type == CellType.Pin)
+                {
+                    /*
+                     * 顶针：白底 + 居中黑条（宽 = 格宽 / 3，贯穿整格高度），不画字母。
+                     * 与编辑器画布、单图导出保持一致。
+                     */
+                    cellFill.Color = SKColors.White;
+
+                    canvas.DrawRect(
+                        new SKRect(
+                            cellLeft + 1,
+                            cellTop + 1,
+                            cellLeft + CellSize - 1,
+                            cellTop + CellSize - 1),
+                        cellFill);
+
+                    float barWidth = CellSize / 3f;
+
+                    cellFill.Color = SKColors.Black;
+
+                    canvas.DrawRect(
+                        new SKRect(
+                            cellLeft + (CellSize - barWidth) / 2f,
+                            cellTop,
+                            cellLeft + (CellSize + barWidth) / 2f,
+                            cellTop + CellSize),
+                        cellFill);
+
+                    continue;
+                }
+
                 cellFill.Color = ColorOf(shape);
 
                 canvas.DrawRect(

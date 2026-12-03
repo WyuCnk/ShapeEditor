@@ -399,8 +399,8 @@ public static class WorkspaceImageExporter
                     cellRect);
 
                 /*
-                 * 顶针现在也画字形（顶 / P），与 Web 画布一致；
-                 * DrawCellBackground 返回黑字画刷。
+                 * 顶针由 DrawCellBackground 画成白底黑条，返回 null，
+                 * 这里不再为顶针画字母。
                  */
                 if (letterBrush is null)
                 {
@@ -437,7 +437,7 @@ public static class WorkspaceImageExporter
     /// <summary>
     /// 给非空单元格铺底色，并返回与底色对比度足够的字母画刷。
     /// 晶体用主题的七段条带，普通形状用调色板颜色；
-    /// 顶针用白底黑字（顶 / P）；空位不填充，只保留格线。
+    /// 顶针用白底黑条（不画字母，返回 null）；空位不填充，只保留格线。
     /// </summary>
     private static Brush? DrawCellBackground(
         DrawingContext context,
@@ -452,9 +452,19 @@ public static class WorkspaceImageExporter
 
         if (cell.Type == CellType.Pin)
         {
+            /*
+             * 顶针：白底 + 居中黑条（宽 = 格宽 / 3），不画字母。
+             * 与编辑器画布、分析导出图保持一致。
+             */
             context.DrawRectangle(theme.EmptyBrush, null, rect);
 
-            return theme.DarkTextBrush;
+            context.DrawRectangle(
+                theme.PinBrush,
+                null,
+                ShapeTheme.GetPinBar(rect.Left, rect.Top, rect.Width, rect.Height));
+
+            // 返回 null：调用方不再为顶针画「P」。
+            return null;
         }
 
         if (cell.Type == CellType.Crystal)

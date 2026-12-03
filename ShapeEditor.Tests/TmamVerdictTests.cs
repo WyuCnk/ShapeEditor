@@ -1,4 +1,6 @@
 using ShapeEditor.Core.Bitwise;
+using ShapeEditor.Core.Analysis.Production;
+using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Presentation.Tmam;
@@ -139,6 +141,135 @@ internal static class TmamVerdictTests
             unsupported.Summary.Contains("仅支持 4 象限", StringComparison.Ordinal),
             "不支持摘要应写明仅支持 4 象限：" + unsupported.Summary);
         Assert.False(unsupported.HasRecipeSteps, "不支持时没有配方步骤");
+    }
+
+    /// <summary>
+    /// 4 层满晶体：配方面板默认平铺后应为 17 步，
+    /// 左 / 右两个交换子配方各 8 步，并且都带前态缩略图（第一步除外）。
+    /// </summary>
+    public static void FourLayerStepsAreFlattenedWithPreStates()
+    {
+        const string code = "CuCuCuCu:CuCuCuCu:CuCuCuCu:--------";
+
+        TmamVerdictView view = Evaluate(code);
+
+        Assert.True(view.IsSolved, "应判可做：" + view.Reason);
+        Assert.Equal(17, view.Steps.Count, "4 层用例应为 17 步");
+        Assert.Equal(view.RecipeSteps.Count, view.Steps.Count, "文字步骤与详细步骤条数必须一致");
+
+        for (int index = 0; index < view.Steps.Count; index++)
+        {
+            Assert.Equal(index + 1, view.Steps[index].Index, "序号应从 1 连续递增");
+        }
+
+        Assert.Equal("左半边", view.Steps[0].Block, "前 8 步属于左半边子配方");
+        Assert.Equal("右半边", view.Steps[8].Block, "后 8 步属于右半边子配方");
+        Assert.NotEqual(view.Steps[0].Block, view.Steps[8].Block,
+            "两段子配方必须有块标签，不能再显示成连续重复块");
+
+        int withInput = view.Steps.Count(step => step.Input is not null);
+
+        Assert.True(withInput >= 14, "绝大多数步骤应能拿到前态；实际 " + withInput);
+        Assert.True(view.Steps[0].Input is null, "交换链第一步没有前态");
+        Assert.True(view.Steps[1].Input is not null, "第二步的前态是第一步产物");
+
+        Console.WriteLine(
+            $"        （4 层：{view.Steps.Count} 步；" +
+            $"带前态 {withInput} 步；块 {view.Steps[0].Block}/{view.Steps[8].Block}）");
+    }
+
+    /// <summary>
+    /// 5 层两针用例：19 步，末尾两步是顶针，顶针带前态；
+    /// 两个交换子配方各有块标签。
+    /// </summary>
+    public static void FiveLayerStepsEndWithTwoPins()
+    {
+        const string code = "--P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu";
+
+        TmamVerdictView view = Evaluate(code);
+
+        Assert.True(view.IsSolved, "应判可做：" + view.Reason);
+        Assert.Equal(19, view.Steps.Count, "5 层用例应为 19 步");
+
+        Assert.Equal(TmamRecipeStepView.KindPin, view.Steps[^2].Kind, "倒数第二步应是顶针");
+        Assert.Equal(TmamRecipeStepView.KindPin, view.Steps[^1].Kind, "最后一步应是顶针");
+        Assert.Equal("顶针", view.Steps[^1].Title);
+        Assert.True(view.Steps[^1].HasInput, "顶针必须能显示前态");
+        Assert.False(view.Steps[^1].IsReference, "顶针不是重复引用占位");
+
+        Assert.True(
+            view.Steps.Any(step => step.Kind == TmamRecipeStepView.KindExchange),
+            "应能看到交换工序");
+        Assert.True(
+            view.Steps.All(step => step.Kind is not TmamRecipeStepView.KindWaste ||
+                                   step.IsWaste),
+            "废料步骤必须带 IsWaste 标记");
+
+        Console.WriteLine(
+            $"        （5 层：{view.Steps.Count} 步；末两步 {view.Steps[^2].Title}/" +
+            $"{view.Steps[^1].Title}；前态 {view.Steps[^2].Input?.LayerCount} 层）");
+    }
+
+    /// <summary>
+    /// 同一个子配方节点被引用两次时只展开一次，第二次输出「见第 n 步」。
+    /// </summary>
+    public static void SharedRecipeNodeIsExpandedOnce()
+    {
+        ShapeDocument shape = Parse(
+            "CrCu----:CuCu----:--Cu----:CuCu----:--------:crcr----:P-cr----:Cucr----");
+
+        var leafSteps = new[]
+        {
+            new RecipeStep("制作半边", shape)
+        };
+
+        Recipe leaf = Recipe.CreateExchange(shape, leafSteps);
+
+        Recipe first = Recipe.Pin(leaf, shape);
+        Recipe second = Recipe.Pin(leaf, shape);
+
+        var details = new Solver4SwapDetails(
+            0,
+            shape,
+            shape,
+            shape,
+            shape,
+            shape,
+            shape,
+            null,
+            Solver4HalfKind.PillarPieces,
+            Solver4HalfKind.PillarPieces);
+
+        Recipe root = Recipe.CreateSolver4Swap(
+            shape,
+            new[] { first, second },
+            details);
+
+        IReadOnlyList<RecipeStepInfo> steps = Replay.FlattenDetailed(root);
+
+        // 制作（1）→ 顶针（2）→ 见第 1 步（3）→ 顶针（4）→ 交换起点（5）
+        Assert.Equal(5, steps.Count, "共享子配方只应展开一次");
+        Assert.Equal("见第 1 步", steps[2].Title);
+        Assert.Equal(1, steps[2].SeeStep);
+        Assert.True(steps[2].Input is null, "引用步骤不重复画预览");
+        Assert.Equal("右半边", steps[2].Block, "第二次引用仍属于右半边块");
+
+        Console.WriteLine(
+            $"        （共享子配方：{steps.Count} 步；" +
+            $"第 3 步 = {steps[2].Title}）");
+    }
+
+    /// <summary>按短代码建图形（与 Evaluate 同一入口）。</summary>
+    private static ShapeDocument Parse(
+        string code)
+    {
+        int layers = Math.Max(1, code.Split(':').Length);
+
+        var config = new ShapeConfig(layers, 4);
+
+        return ShapeBridge.ToDocument(
+            ShapeBridge.FromShortCode(code, config),
+            config);
     }
 
     /// <summary>按短代码建图形并跑一次服务层判定，顺便打印页面会显示的值。</summary>

@@ -524,6 +524,8 @@ internal static class Program
             ("展示:样式常量与 Core 一致", PresentationTests.StylingConstantsMatchCore),
             ("展示:无卡片返回 null", PresentationTests.EmptyCardSetReturnsNull),
             ("展示:中英字形映射", PresentationTests.GlyphMappingSwitchesWithLanguage),
+            ("展示:粘连组规则与物理一致", PresentationTests.AdhesionGroupsFollowPhysicsRules),
+            ("展示:绘制快照顶针无字且带组号", PresentationTests.CanvasStateKeepsPinTextEmptyAndGroups),
             ("展示:默认语言为中文", PresentationTests.DefaultDisplayLanguageIsChinese),
             ("展示:竖式图与导出图语言独立", PresentationTests.DiagramAndExportLanguagesAreIndependent),
 
@@ -532,7 +534,10 @@ internal static class Program
             ("TMAM:5 层两针可做 rank 2", TmamVerdictTests.FiveLayerTwoPinShowsRankTwo),
             ("TMAM:规则 A 判不可做", TmamVerdictTests.RuleAViolationIsUnsolvable),
             ("TMAM:非 4 象限仅报不支持", TmamVerdictTests.NonFourQuadrantsIsUnsupported),
-            ("TMAM:摘要与配色", TmamVerdictTests.SummaryAndToneMatchOutcome)
+            ("TMAM:摘要与配色", TmamVerdictTests.SummaryAndToneMatchOutcome),
+            ("TMAM:4 层 17 步带前态", TmamVerdictTests.FourLayerStepsAreFlattenedWithPreStates),
+            ("TMAM:5 层 19 步末两步顶针", TmamVerdictTests.FiveLayerStepsEndWithTwoPins),
+            ("TMAM:共享子配方只展开一次", TmamVerdictTests.SharedRecipeNodeIsExpandedOnce)
         };
 
         /*

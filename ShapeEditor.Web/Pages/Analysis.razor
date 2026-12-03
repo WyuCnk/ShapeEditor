@@ -36,6 +36,11 @@
                     @onclick="ToggleDiagramLanguage">
                 @DiagramButtonText
             </button>
+            <button class="secondary-button @(_adhesion ? "active" : "")"
+                    title="显示 / 隐藏粘连组描边（只描边、不填充；顶针不描边）"
+                    @onclick="ToggleAdhesion">
+                @AdhesionSettings.ButtonText(_adhesion)
+            </button>
             <button class="secondary-button"
                     title="切换导出图片的语言"
                     @onclick="ToggleExportLanguage">
@@ -84,7 +89,8 @@
                 {
                     <div class="analysis-preview-box">
                         <AnalysisShapePreview Document="_document"
-                                             Language="DiagramGlyphs" />
+                                             Language="DiagramGlyphs"
+                                             Adhesion="_adhesion" />
                     </div>
 
                     <div class="graph-legend analysis-legend">
@@ -94,7 +100,7 @@
                             @DisplayLanguageText.GlyphName(CellType.Shape, DiagramGlyphs)
                         </span>
                         <span class="legend-item">
-                            <b>@DisplayLanguageText.Glyph(CellType.Pin, DiagramGlyphs)</b>
+                            <span class="pin-bar-swatch" aria-hidden="true"></span>
                             @DisplayLanguageText.GlyphName(CellType.Pin, DiagramGlyphs)
                         </span>
                         <span class="legend-item">
@@ -106,6 +112,21 @@
                             @DisplayLanguageText.GlyphName(CellType.Empty, DiagramGlyphs)
                         </span>
                     </div>
+
+                    @if (_adhesion)
+                    {
+                        <div class="graph-legend adhesion-legend">
+                            <span>@AdhesionGroups.LegendText(AdhesionGroupCount)</span>
+                            @foreach (AdhesionLegendItem item in AdhesionItems)
+                            {
+                                <span class="legend-item adhesion-item">
+                                    <span class="adhesion-swatch"
+                                          style="background:@AdhesionGroups.HexOf(item.Group)"></span>
+                                    @item.Label
+                                </span>
+                            }
+                        </div>
+                    }
                 }
 
                 <div class="analysis-meta">
@@ -189,24 +210,77 @@
 
                         @if (tmam.HasRecipeSteps)
                         {
-                            @* 默认收起；展开后最多列前 N 步，并注明总步数。 *@
-                            <details class="tmam-steps">
-                                <summary>配方步骤（共 @tmam.RecipeSteps.Count 步）</summary>
+                            @*
+                                配方步骤默认平铺展开（不再藏在 <details> 里）：
+                                每一步显示「序号 + 操作名 + 产物缩略竖式图」，
+                                拿得到前态时再显示「前态 → 操作 → 产物」。
+                            *@
+                            <div class="tmam-steps">
+                                <div class="tmam-steps-head">
+                                    配方步骤（共 @tmam.Steps.Count 步，已默认展开）
+                                </div>
+
+                                @{
+                                    string? currentBlock = null;
+                                }
 
                                 <ol class="tmam-step-list">
-                                    @foreach (string step in tmam.RecipeSteps.Take(TmamVisibleSteps))
+                                    @foreach (TmamRecipeStepView step in tmam.Steps)
                                     {
-                                        <li>@step</li>
+                                        if (!string.Equals(
+                                                currentBlock,
+                                                step.Block,
+                                                StringComparison.Ordinal))
+                                        {
+                                            currentBlock = step.Block;
+
+                                            if (!string.IsNullOrEmpty(step.Block))
+                                            {
+                                                <li class="tmam-block">@step.Block</li>
+                                            }
+                                        }
+
+                                        <li class="@($"tmam-step {step.Kind}{(step.IsReference ? " reference" : "")}")">
+                                            <div class="tmam-step-head">
+                                                <span class="tmam-step-no">@step.Index</span>
+                                                <span class="tmam-step-title">@step.Title</span>
+                                            </div>
+
+                                            @if (step.IsReference)
+                                            {
+                                                <p class="tmam-step-ref">
+                                                    重复引用同一子配方，展开见第 @step.SeeStep 步。
+                                                </p>
+                                            }
+                                            else
+                                            {
+                                                <div class="tmam-step-body">
+                                                    @if (step.HasInput)
+                                                    {
+                                                        <div class="tmam-thumb">
+                                                            <ShapePreview Document="step.Input!"
+                                                                          Language="DiagramGlyphs"
+                                                                          CssClass="tmam-preview" />
+                                                        </div>
+
+                                                        <span class="tmam-arrow">→</span>
+                                                    }
+
+                                                    <span class="tmam-op @step.Kind">@OperationText(step.Kind)</span>
+
+                                                    <span class="tmam-arrow">→</span>
+
+                                                    <div class="tmam-thumb">
+                                                        <ShapePreview Document="step.Output"
+                                                                      Language="DiagramGlyphs"
+                                                                      CssClass="tmam-preview" />
+                                                    </div>
+                                                </div>
+                                            }
+                                        </li>
                                     }
                                 </ol>
-
-                                @if (tmam.RecipeSteps.Count > TmamVisibleSteps)
-                                {
-                                    <p class="analysis-note">
-                                        共 @tmam.RecipeSteps.Count 步，这里只显示前 @TmamVisibleSteps 步。
-                                    </p>
-                                }
-                            </details>
+                            </div>
                         }
 
                         <p class="analysis-note">
@@ -535,7 +609,7 @@
                                                                 <div class="graph-node-body path-node-body">
                                                                     @if (node.Shape is not null)
                                                                     {
-                                                                        <PathNodePreview Document="node.Shape" Language="DiagramGlyphs" />
+                                                                        <PathNodePreview Document="node.Shape" Language="DiagramGlyphs" Adhesion="_adhesion" />
                                                                     }
                                                                     else
                                                                     {
@@ -726,7 +800,7 @@
 
                                                                         @if (item.Shape is not null)
                                                                         {
-                                                                            <PathNodePreview Document="item.Shape" Language="DiagramGlyphs" />
+                                                                            <PathNodePreview Document="item.Shape" Language="DiagramGlyphs" Adhesion="_adhesion" />
                                                                         }
                                                                     </div>
                                                                 }
@@ -766,6 +840,43 @@
     /// </summary>
     private DisplayLanguage _exportLanguage = DisplayLanguage.Chinese;
 
+    /// <summary>
+    /// 粘连组描边开关：分析页默认开，持久化到 <c>shape.adhesion-analysis</c>。
+    /// </summary>
+    private bool _adhesion = true;
+
+    /// <summary>当前文档的粘连组数量（0 表示没有可描边的组）。</summary>
+    private int AdhesionGroupCount
+    {
+        get
+        {
+            if (_document is null)
+            {
+                return 0;
+            }
+
+            AdhesionGroups.Label(_document, out int groupCount);
+
+            return groupCount;
+        }
+    }
+
+    /// <summary>图例里的颜色小方块：组号 + 颜色。</summary>
+    private IReadOnlyList<AdhesionLegendItem> AdhesionItems =>
+        AdhesionLegendItem.Create(AdhesionGroupCount);
+
+    /// <summary>配方步骤的操作名（按工序类型着色）。</summary>
+    private static string OperationText(
+        string kind) =>
+        kind switch
+        {
+            TmamRecipeStepView.KindPin => "顶针",
+            TmamRecipeStepView.KindStack => "堆叠",
+            TmamRecipeStepView.KindWaste => "废料",
+            TmamRecipeStepView.KindAtom => "原子",
+            _ => "交换"
+        };
+
     /// <summary>竖式图 / 图例 / 说明文字使用的字形语言。</summary>
     private GlyphLanguage DiagramGlyphs =>
         DisplayLanguageSettings.ToGlyphs(_diagramLanguage);
@@ -795,6 +906,19 @@
 
         _diagramLanguage = settings.Diagram;
         _exportLanguage = settings.Export;
+
+        AdhesionSettings adhesion =
+            await AdhesionStorage.LoadAsync(JS);
+
+        _adhesion = adhesion.Analysis;
+    }
+
+    /// <summary>切换粘连组描边（只描边、不填充）；立即重绘并写入 localStorage。</summary>
+    private void ToggleAdhesion()
+    {
+        _adhesion = !_adhesion;
+
+        _ = AdhesionStorage.SaveAnalysisAsync(JS, _adhesion);
     }
 
     /// <summary>切换竖式图语言；立即重绘预览与图例，并写入 localStorage。</summary>
@@ -1479,7 +1603,7 @@
                 ? "Shape Analysis"
                 : "图形分析",
             Code = _code,
-            State = ShapeCanvasState.Create(document, ExportGlyphs),
+            State = ShapeCanvasState.Create(document, ExportGlyphs, _adhesion),
             Meta = DisplayLanguageText.Dimension(
                 document.LayerCount,
                 document.PartCount,
@@ -1642,7 +1766,7 @@
                 Height = node.Height,
                 State = node.Shape is null
                     ? null
-                    : ShapeCanvasState.Create(node.Shape, ExportGlyphs),
+                    : ShapeCanvasState.Create(node.Shape, ExportGlyphs, _adhesion),
                 IsResult = node.IsResult,
                 IsWaste = node.IsWaste,
                 IsPending = node.IsPending,
@@ -1824,7 +1948,7 @@
                 Width = node.Width,
                 Height = node.Height,
                 // 节点链里的都是带图形快照的操作步（Note 已单独收集为文字）。
-                State = ShapeCanvasState.Create(node.Shape, ExportGlyphs),
+                State = ShapeCanvasState.Create(node.Shape, ExportGlyphs, _adhesion),
                 Kind = node.KindName,
                 KindTag = node.KindTag
             });
@@ -2489,3 +2613,5 @@
         _tmamVersion++;
     }
 }
+
+

@@ -153,7 +153,10 @@ public static class TmamVerdictService
             stopwatch.Elapsed.TotalMilliseconds)
         {
             Tone = tone,
-            IsSupported = verdict.Outcome != Solver4Outcome.Unsupported
+            IsSupported = verdict.Outcome != Solver4Outcome.Unsupported,
+            Steps = isSolved
+                ? DescribeSteps(verdict.Recipe)
+                : Array.Empty<TmamRecipeStepView>()
         };
     }
 
@@ -209,5 +212,45 @@ public static class TmamVerdictService
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// 配方 → 带前态 / 产物的步骤视图（复用
+    /// <see cref="Replay.FlattenDetailed"/>，按配方节点实例去重）。
+    ///
+    /// <para>
+    /// 与 <see cref="DescribeRecipe"/> 的顺序、条数完全一致；区别只是多带了
+    /// 前态缩略图、工序类型与「见第 n 步」引用信息。
+    /// </para>
+    /// </summary>
+    public static IReadOnlyList<TmamRecipeStepView> DescribeSteps(
+        Recipe? recipe)
+    {
+        if (recipe is null)
+        {
+            return Array.Empty<TmamRecipeStepView>();
+        }
+
+        IReadOnlyList<RecipeStepInfo> steps = Replay.FlattenDetailed(recipe);
+
+        var views = new List<TmamRecipeStepView>(steps.Count);
+
+        for (int index = 0; index < steps.Count; index++)
+        {
+            RecipeStepInfo step = steps[index];
+
+            views.Add(
+                new TmamRecipeStepView(
+                    index + 1,
+                    step.Title,
+                    TmamRecipeStepView.KindName(step.Kind, step.IsWaste),
+                    step.Input,
+                    step.Shape,
+                    step.IsWaste,
+                    step.SeeStep,
+                    step.Block));
+        }
+
+        return views;
     }
 }

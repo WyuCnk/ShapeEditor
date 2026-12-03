@@ -231,7 +231,7 @@ public sealed class ShapeTheme
     }
 
     /// <summary>
-    /// 只有图形、顶针和晶体需要画字；空格不画字。
+    /// 只有图形和晶体需要画字；空格与顶针都不画字（顶针画白底黑条）。
     /// 默认 English 规则，与 <see cref="CellGlyph.HasText(CellType)"/> 一致。
     /// </summary>
     public static bool HasText(

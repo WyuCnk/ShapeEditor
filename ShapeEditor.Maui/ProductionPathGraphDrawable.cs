@@ -93,10 +93,16 @@ public sealed class ProductionPathGraphDrawable : IDrawable
 
     private readonly ProductionPathGraphLayout _layout;
 
+    private readonly bool? _adhesion;
+
     public ProductionPathGraphDrawable(
-        ProductionPathGraphLayout layout)
+        ProductionPathGraphLayout layout,
+        bool? adhesion = null)
     {
         _layout = layout;
+
+        // 显式传入时固定；否则每次绘制都读分析页的当前设置（默认开）。
+        _adhesion = adhesion;
     }
 
     public void Draw(
@@ -231,7 +237,8 @@ public sealed class ProductionPathGraphDrawable : IDrawable
                 shape,
                 previewX,
                 previewY,
-                (float)ProductionPathGraphLayout.CellSize);
+                (float)ProductionPathGraphLayout.CellSize,
+                _adhesion ?? Services.AdhesionStore.Analysis);
 
             canvas.RestoreState();
         }
@@ -549,3 +556,5 @@ public sealed class ProductionPathGraphDrawable : IDrawable
         canvas.RestoreState();
     }
 }
+
+

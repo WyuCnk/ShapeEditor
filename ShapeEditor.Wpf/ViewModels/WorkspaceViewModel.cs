@@ -47,6 +47,49 @@ public sealed class WorkspaceViewModel : ObservableObject
 
         OnPropertyChanged(nameof(ExportLanguageText));
     }
+
+    /// <summary>工作区是否画粘连组（默认关）。</summary>
+    public bool ShowAdhesion => AdhesionStore.Workspace;
+
+    /// <summary>「粘连 开 / 粘连 关」按钮文字。</summary>
+    public string AdhesionButtonText =>
+        AdhesionStore.ButtonText(ShowAdhesion);
+
+    /// <summary>图例标题：「粘连组：N」。</summary>
+    public string AdhesionLegendTitle =>
+        AdhesionGroups.LegendText(AdhesionLegendCount);
+
+    /// <summary>图例里的颜色小方块（取当前选中节点的图形）。</summary>
+    public IReadOnlyList<AdhesionLegendRow> AdhesionLegend =>
+        AdhesionLegendVisuals.Create(AdhesionLegendCount);
+
+    private int AdhesionLegendCount
+    {
+        get
+        {
+            if (SelectedNode?.Document is not ShapeDocument document)
+            {
+                return 0;
+            }
+
+            AdhesionGroups.Label(document, out int groupCount);
+
+            return groupCount;
+        }
+    }
+
+    /// <summary>切换粘连组描边；节点缩略图与图例一起重建。</summary>
+    public void ToggleAdhesion()
+    {
+        AdhesionStore.ToggleWorkspace();
+
+        OnPropertyChanged(nameof(ShowAdhesion));
+        OnPropertyChanged(nameof(AdhesionButtonText));
+        OnPropertyChanged(nameof(AdhesionLegendTitle));
+        OnPropertyChanged(nameof(AdhesionLegend));
+
+        Refresh();
+    }
     private const string DefaultHint =
         "提示：选中节点后使用工具条操作；双击素材或把素材拖到画布可加入。数据目录：";
 
@@ -538,6 +581,8 @@ public sealed class WorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedNode));
         OnPropertyChanged(nameof(HasSelectedNode));
         OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(AdhesionLegendTitle));
+        OnPropertyChanged(nameof(AdhesionLegend));
     }
 
     private static ImageSource? RenderThumbnail(
@@ -554,7 +599,8 @@ public sealed class WorkspaceViewModel : ObservableObject
                     result.Document,
                     100,
                     76,
-                    language: DisplayLanguageStore.DiagramGlyphs))
+                    language: DisplayLanguageStore.DiagramGlyphs,
+                    adhesion: AdhesionStore.Workspace))
             : null;
     }
 

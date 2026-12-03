@@ -337,6 +337,12 @@
             Clicked="OnToggleDiagramLanguage"/>
 
                 <Button
+            x:Name="AdhesionButton"
+            Text="粘连 开"
+            Style="{StaticResource CompactButtonStyle}"
+            Clicked="OnToggleAdhesion"/>
+
+                <Button
             x:Name="ExportLanguageButton"
             Text="导出：中"
             Style="{StaticResource CompactButtonStyle}"
@@ -458,6 +464,16 @@
             Dark=#BBBBBB}"
         MaxLines="1"
         LineBreakMode="TailTruncation"/>
+
+            <Label
+        x:Name="AdhesionLegendLabel"
+        IsVisible="False"
+        FontSize="11"
+        FontAutoScalingEnabled="False"
+        LineBreakMode="WordWrap"
+        TextColor="{AppThemeBinding
+            Light=#666666,
+            Dark=#BBBBBB}"/>
 
             <Label
         x:Name="SelectedCellLabel"

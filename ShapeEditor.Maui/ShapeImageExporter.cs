@@ -1467,19 +1467,12 @@ public sealed class ShapeImageExporter
 
             case CellType.Pin:
                 /*
-                 * 顶针在两种语言下都画字形：中文「顶」、English「P」。
-                 * 与 Web / WPF 的画布保持一致，不再画黑条。
+                 * 顶针：白底 + 居中黑条（宽 = 格宽 / 3，贯穿整格高度）。
+                 * 不画中文「顶」也不画 English「P」：顶针不参与中英文切换。
                  */
-                DrawEmptyCell(
+                DrawPinCell(
                     canvas,
                     rect);
-
-                DrawCenteredGlyph(
-                    canvas,
-                    rect,
-                    LetterOf(cell),
-                    SKColors.Black,
-                    typeface);
 
                 break;
 
@@ -1529,11 +1522,47 @@ public sealed class ShapeImageExporter
             0.5f,
             rect.Width * 0.033f);
 
+        if (cell.Type == CellType.Pin)
+        {
+            // 顶针：白底 + 居中黑条；不画字母（不参与中英文切换）。
+            using var whitePaint = new SKPaint
+            {
+                Color = SKColors.White,
+                Style = SKPaintStyle.Fill,
+                IsAntialias = false
+            };
+
+            canvas.DrawRect(
+                new SKRect(
+                    rect.Left + inset,
+                    rect.Top + inset,
+                    rect.Right - inset,
+                    rect.Bottom - inset),
+                whitePaint);
+
+            float barWidth = rect.Width / 3f;
+
+            using var barPaint = new SKPaint
+            {
+                Color = SKColors.Black,
+                Style = SKPaintStyle.Fill,
+                IsAntialias = false
+            };
+
+            canvas.DrawRect(
+                new SKRect(
+                    rect.MidX - barWidth / 2f,
+                    rect.Top,
+                    rect.MidX + barWidth / 2f,
+                    rect.Bottom),
+                barPaint);
+
+            return;
+        }
+
         using var fillPaint = new SKPaint
         {
-            Color = cell.Type == CellType.Pin
-                ? new SKColor(0x9E, 0x9E, 0x9E)
-                : GetColor(cell.ColorCode ?? 'u'),
+            Color = GetColor(cell.ColorCode ?? 'u'),
             Style = SKPaintStyle.Fill,
             IsAntialias = false
         };

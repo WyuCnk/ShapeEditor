@@ -110,8 +110,20 @@ public sealed class ShapeGridView : FrameworkElement
                 FrameworkPropertyMetadataOptions.AffectsRender,
                 OnLanguageChanged));
 
-    public static readonly DependencyProperty IsInteractiveProperty =
+    /// <summary>
+    /// 是否画粘连组描边（只描边、不填充）；变化时丢弃缓存并重绘。
+    /// </summary>
+    public static readonly DependencyProperty ShowAdhesionProperty =
         DependencyProperty.Register(
+            nameof(ShowAdhesion),
+            typeof(bool),
+            typeof(ShapeGridView),
+            new FrameworkPropertyMetadata(
+                false,
+                FrameworkPropertyMetadataOptions.AffectsRender,
+                OnLanguageChanged));
+
+    public static readonly DependencyProperty IsInteractiveProperty =        DependencyProperty.Register(
             nameof(IsInteractive),
             typeof(bool),
             typeof(ShapeGridView),
@@ -213,12 +225,21 @@ public sealed class ShapeGridView : FrameworkElement
     }
 
     /// <summary>
-    /// 单元格字形语言：中文 图 / 顶 / 晶，English S / P / c。
+    /// 单元格字形语言：中文 图 / 晶，English S / c；顶针统一白底黑条。
     /// </summary>
     public GlyphLanguage CellLanguage
     {
         get => (GlyphLanguage)GetValue(CellLanguageProperty);
         set => SetValue(CellLanguageProperty, value);
+    }
+
+    /// <summary>
+    /// 是否画粘连组描边（只描边、不填充；顶针格不描边）。
+    /// </summary>
+    public bool ShowAdhesion
+    {
+        get => (bool)GetValue(ShowAdhesionProperty);
+        set => SetValue(ShowAdhesionProperty, value);
     }
 
     /// <summary>
@@ -295,7 +316,8 @@ public sealed class ShapeGridView : FrameworkElement
             SelectedLayer,
             SelectedPart,
             ShowGrid,
-            CellLanguage);
+            CellLanguage,
+            ShowAdhesion);
 
         (double originX, double originY, double scale) = GetLayout(document);
 

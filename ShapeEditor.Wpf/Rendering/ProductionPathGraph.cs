@@ -137,7 +137,8 @@ public sealed class ProductionPathGraph
     /// </summary>
     public static ProductionPathGraph? Create(
         ProductionPath path,
-        GlyphLanguage language = GlyphLanguage.Chinese)
+        GlyphLanguage language = GlyphLanguage.Chinese,
+        bool adhesion = false)
     {
         if (path.Nodes.Count == 0)
         {
@@ -168,7 +169,8 @@ public sealed class ProductionPathGraph
                             node.Shape,
                             CellSize,
                             CellSize,
-                            language: language))
+                            language: language,
+                            adhesion: adhesion))
             });
         }
 

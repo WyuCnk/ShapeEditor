@@ -3505,7 +3505,222 @@ button {
     color: #3a3a44;
 }
 
-.tmam-step-list > li {
-    padding: 1px 0;
+/* ==================== 粘连组图例 / TMAM 配方步骤 ==================== */
+
+/* 粘连组图例：标题 + 颜色小方块；只描边、不填充，与画布一致。 */
+.adhesion-legend {
+    margin-top: 6px;
+}
+
+.adhesion-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.adhesion-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    vertical-align: middle;
+}
+
+/* TMAM 配方步骤：默认平铺展开，每一步带前态 / 产物缩略图。 */
+.tmam-steps {
+    margin: 6px 0 0;
+    padding: 8px 12px;
+    border: 1px dashed #d9cff3;
+    border-radius: 10px;
+    background: #fbfaff;
+}
+
+.tmam-steps-head {
+    font-size: 13px;
+    font-weight: 600;
+    color: #512bd4;
+}
+
+.tmam-step-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 8px 0 0;
+    padding-left: 0;
+    list-style: none;
+}
+
+/* 子配方块标题（左半边 / 右半边）：避免两段工序看起来像重复块。 */
+.tmam-block {
+    margin-top: 4px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #f0ecfb;
+    color: #512bd4;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.tmam-step {
+    padding: 6px 10px;
+    border-left: 3px solid #b9a9ee;
+    border-radius: 8px;
+    background: #ffffff;
+    font-size: 12px;
+    color: #3a3a44;
+}
+
+/* 交换（蓝）/ 顶针（橙）/ 堆叠（绿）/ 原子（灰）/ 废料（灰虚线）。 */
+.tmam-step.exchange {
+    border-left-color: #2f6fe0;
+}
+
+.tmam-step.pin {
+    border-left-color: #f08a24;
+}
+
+.tmam-step.stack {
+    border-left-color: #2e9e5b;
+}
+
+.tmam-step.atom {
+    border-left-color: #9e9e9e;
+}
+
+.tmam-step.waste {
+    border-left-style: dashed;
+    border-left-color: #9e9e9e;
+    opacity: 0.75;
+}
+
+.tmam-step.reference {
+    border-left-style: dotted;
+}
+
+.tmam-step-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tmam-step-no {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #512bd4;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.tmam-step-title {
+    font-weight: 600;
     word-break: break-all;
+}
+
+.tmam-step-body {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+}
+
+.tmam-thumb {
+    width: 140px;
+    height: 104px;
+    padding: 4px;
+    border: 1px solid #e6e2f2;
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.tmam-preview {
+    width: 100%;
+    height: 100%;
+}
+
+.tmam-op {
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tmam-op.exchange {
+    background: #e8f0fe;
+    color: #1a4fbf;
+}
+
+.tmam-op.pin {
+    background: #fdf0e6;
+    color: #b26a00;
+}
+
+.tmam-op.stack {
+    background: #eaf7ee;
+    color: #2e7d32;
+}
+
+.tmam-op.atom,
+.tmam-op.waste {
+    background: #f1f1f4;
+    color: #6b6b76;
+}
+
+.tmam-arrow {
+    color: #9b95ad;
+    font-size: 14px;
+}
+
+.tmam-step-ref {
+    margin: 4px 0 0;
+    color: #8b7bbf;
+}
+
+/* 开关处于打开状态时按钮加一点强调，与「含循环支撑」保持一致。 */
+.secondary-button.active {
+    border-color: #512bd4;
+    color: #512bd4;
+    background: #f0ecfb;
+}
+
+/* 图例里的顶针图标：白色格底 + 居中黑条（宽 = 1/3），不再显示「顶 / P」。 */
+.pin-bar-swatch {
+    position: relative;
+    display: inline-block;
+    width: 12px;
+    height: 16px;
+    border: 1px solid #d0d0d0;
+    border-radius: 2px;
+    background: #ffffff;
+    vertical-align: middle;
+}
+
+.pin-bar-swatch::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 4px;
+    height: 100%;
+    background: #000000;
+    transform: translateX(-50%);
+}
+
+/* 旧规则 .tmam-step-list > li 的 padding 优先级更高，这里按元素类型覆盖。 */
+.tmam-step-list > li.tmam-step {
+    padding: 6px 10px;
+    word-break: normal;
+}
+
+.tmam-step-list > li.tmam-block {
+    margin-top: 4px;
+    padding: 3px 8px;
 }

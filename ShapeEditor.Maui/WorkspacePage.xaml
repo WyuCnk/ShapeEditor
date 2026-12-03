@@ -160,6 +160,13 @@
                     CornerRadius="8"
                     Clicked="OnToggleDiagramLanguage" />
 
+            <Button x:Name="AdhesionButton"
+                    Text="粘连 关"
+                    FontSize="12"
+                    HeightRequest="32"
+                    CornerRadius="8"
+                    Clicked="OnToggleAdhesion" />
+
             <Button x:Name="ExportLanguageButton"
                     Text="导出：中"
                     FontSize="12"
@@ -204,7 +211,13 @@
                    TextColor="#6B6B76"
                    VerticalTextAlignment="Center" />
 
-            <Label Text="P 顶针"
+            <Label Text="顶针 = 黑条"
+                   FontSize="11"
+                   TextColor="#6B6B76"
+                   VerticalTextAlignment="Center" />
+
+            <Label x:Name="AdhesionLegendLabel"
+                   IsVisible="False"
                    FontSize="11"
                    TextColor="#6B6B76"
                    VerticalTextAlignment="Center" />
@@ -367,3 +380,4 @@
         </Grid>
     </Grid>
 </ContentPage>
+

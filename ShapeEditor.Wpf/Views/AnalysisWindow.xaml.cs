@@ -90,6 +90,14 @@ public partial class AnalysisWindow : Window
         ViewModel?.ToggleExportLanguage();
     }
 
+    /// <summary>切换粘连组描边；竖式图、节点图与图例一起重建。</summary>
+    private void OnToggleAdhesion(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ViewModel?.ToggleAdhesion();
+    }
+
     /// <summary>
     /// 导出分析图：与工作区导出图片一样走 SaveFileDialog，
     /// 再把当前分析结果画成单栏 PNG。

@@ -52,7 +52,24 @@ public sealed class ShapePreviewDrawable : IDrawable
                 float y = offsetY + row * cell;
 
 
-                if (shape.Type != CellType.Empty)
+                if (shape.Type == CellType.Pin)
+                {
+                    // 顶针：白底 + 居中黑条（宽 = 格宽 / 3，贯穿整格高度），不画字母。
+                    canvas.FillColor = Colors.White;
+
+                    canvas.FillRectangle(x, y, cell, cell);
+
+                    float barWidth = cell / 3f;
+
+                    canvas.FillColor = Colors.Black;
+
+                    canvas.FillRectangle(
+                        x + (cell - barWidth) / 2f,
+                        y,
+                        barWidth,
+                        cell);
+                }
+                else if (shape.Type != CellType.Empty)
                 {
                     canvas.FillColor = ColorFor(shape);
 
@@ -62,7 +79,7 @@ public sealed class ShapePreviewDrawable : IDrawable
                         cell * 0.84f,
                         cell * 0.84f);
 
-                    // 格子够大时用字形标注：中文 图 / 顶 / 晶，English S / P / c。
+                    // 格子够大时用字形标注：中文 图 / 晶，English S / c。
                     if (cell >= 11)
                     {
                         canvas.FontColor = Colors.White;

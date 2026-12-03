@@ -278,11 +278,11 @@ internal static class PresentationTests
             "黑色需要白色文字");
 
         Assert.Equal("S", CellGlyph.For(CellType.Shape));
-        Assert.Equal("P", CellGlyph.For(CellType.Pin));
+        Assert.Equal("", CellGlyph.For(CellType.Pin));
         Assert.Equal("c", CellGlyph.For(CellType.Crystal));
         Assert.Equal("", CellGlyph.For(CellType.Empty));
         Assert.True(CellGlyph.HasText(CellType.Crystal));
-        Assert.True(CellGlyph.HasText(CellType.Pin));
+        Assert.False(CellGlyph.HasText(CellType.Pin), "顶针在竖式图里改画黑条，不再画字");
         Assert.Equal("crystal", CellGlyph.KindName(CellType.Crystal));
         Assert.Equal("shape", CellGlyph.KindName(CellType.Shape));
         Assert.Equal("empty", CellGlyph.KindName(CellType.Empty));
@@ -301,23 +301,27 @@ internal static class PresentationTests
     }
 
     /// <summary>
-    /// 中文 / English 字形映射：图 / 顶 / 晶 与 S / P / c；
-    /// 空格两种语言都不画字（文字行用 <c>-</c>）。
+    /// 中文 / English 字形映射：图 / 晶 与 S / c；
+    /// 顶针在竖式图里两种语言都不画字（改画白底黑条），
+    /// 但在文字行里恒用中性的 <c>P</c>。
     /// </summary>
     public static void GlyphMappingSwitchesWithLanguage()
     {
         Assert.Equal("图", CellGlyph.For(CellType.Shape, GlyphLanguage.Chinese));
-        Assert.Equal("顶", CellGlyph.For(CellType.Pin, GlyphLanguage.Chinese));
+        Assert.Equal("", CellGlyph.For(CellType.Pin, GlyphLanguage.Chinese),
+            "顶针不参与中英文切换，竖式图里不画字");
         Assert.Equal("晶", CellGlyph.For(CellType.Crystal, GlyphLanguage.Chinese));
         Assert.Equal("", CellGlyph.For(CellType.Empty, GlyphLanguage.Chinese));
 
         Assert.Equal("S", CellGlyph.For(CellType.Shape, GlyphLanguage.English));
-        Assert.Equal("P", CellGlyph.For(CellType.Pin, GlyphLanguage.English));
+        Assert.Equal("", CellGlyph.For(CellType.Pin, GlyphLanguage.English),
+            "English 也不画 P：顶针统一画黑条");
         Assert.Equal("c", CellGlyph.For(CellType.Crystal, GlyphLanguage.English));
         Assert.Equal("", CellGlyph.For(CellType.Empty, GlyphLanguage.English));
 
         Assert.True(CellGlyph.HasText(CellType.Shape, GlyphLanguage.Chinese));
-        Assert.True(CellGlyph.HasText(CellType.Pin, GlyphLanguage.English));
+        Assert.False(CellGlyph.HasText(CellType.Pin, GlyphLanguage.Chinese));
+        Assert.False(CellGlyph.HasText(CellType.Pin, GlyphLanguage.English));
         Assert.False(CellGlyph.HasText(CellType.Empty, GlyphLanguage.Chinese));
         Assert.False(CellGlyph.HasText(CellType.Empty, GlyphLanguage.English));
 
@@ -331,7 +335,8 @@ internal static class PresentationTests
         Assert.Equal("Empty", CellGlyph.DisplayName(CellType.Empty, GlyphLanguage.English));
 
         Assert.Equal('图', ShapeTextGlyphs.Letter('-', CellType.Shape, GlyphLanguage.Chinese));
-        Assert.Equal('顶', ShapeTextGlyphs.Letter('-', CellType.Pin, GlyphLanguage.Chinese));
+        Assert.Equal('P', ShapeTextGlyphs.Letter('-', CellType.Pin, GlyphLanguage.Chinese),
+            "文字行里顶针仍用中性字母 P");
         Assert.Equal('晶', ShapeTextGlyphs.Letter('-', CellType.Crystal, GlyphLanguage.Chinese));
         Assert.Equal('-', ShapeTextGlyphs.Letter('-', CellType.Empty, GlyphLanguage.Chinese));
 
@@ -350,7 +355,7 @@ internal static class PresentationTests
             document,
             GlyphLanguage.English);
 
-        Assert.Equal("图晶顶-", chinese[0]);
+        Assert.Equal("图晶P-", chinese[0]);
         Assert.Equal("ScP-", english[0]);
     }
 
@@ -419,6 +424,134 @@ internal static class PresentationTests
 
         Assert.Equal("shape.diagram-lang", DisplayLanguageCodes.DiagramStorageKey);
         Assert.Equal("shape.export-lang", DisplayLanguageCodes.ExportStorageKey);
+    }
+
+    /// <summary>
+    /// 粘连组规则必须与真实物理（<c>ShapeEngine.GroupBy</c>）一致：
+    /// 普通形状只左右连（含 q3 ↔ q0 环绕）、晶体上下也连、
+    /// 形状与晶体只左右连、顶针永远独立（组号 0）。
+    /// </summary>
+    public static void AdhesionGroupsFollowPhysicsRules()
+    {
+        // 1) 同层普通形状左右相邻，且 q3 ↔ q0 环绕：两块应当同组。
+        var wrap = new ShapeDocument(1, 4);
+
+        wrap[0, 0] = ShapeCell.Shape('C', 'r');
+        wrap[0, 3] = ShapeCell.Shape('C', 'b');
+
+        int[,] labels = AdhesionGroups.Label(wrap, out int groupCount);
+
+        int wrapGroupCount = groupCount;
+
+        Assert.Equal(1, groupCount, "q3 与 q0 环绕后应合成一组");
+        Assert.Equal(labels[0, 0], labels[0, 3]);
+        Assert.Equal(1, labels[0, 0], "组号按（最低层, 最小列）归一后应为 1");
+
+        // 2) 形状压晶体：上下不连，应为两组。
+        var stacked = new ShapeDocument(2, 2);
+
+        stacked[0, 0] = ShapeCell.Crystal('r');
+        stacked[1, 0] = ShapeCell.Shape('C', 'r');
+
+        labels = AdhesionGroups.Label(stacked, out groupCount);
+
+        Assert.Equal(2, groupCount, "普通形状与晶体上下不相连");
+        Assert.NotEqual(labels[0, 0], labels[1, 0]);
+        Assert.Equal(1, labels[0, 0], "最低层的晶体应是组 1");
+        Assert.Equal(2, labels[1, 0], "上层的形状应是组 2");
+
+        // 3) 晶体上下相邻：同组。
+        var crystals = new ShapeDocument(2, 1);
+
+        crystals[0, 0] = ShapeCell.Crystal('r');
+        crystals[1, 0] = ShapeCell.Crystal('r');
+
+        labels = AdhesionGroups.Label(crystals, out groupCount);
+
+        Assert.Equal(1, groupCount, "上下相邻的晶体应同组");
+        Assert.Equal(labels[0, 0], labels[1, 0]);
+
+        // 4) 顶针独立：两边形状不通过顶针相连，顶针自身组号为 0。
+        var withPin = new ShapeDocument(1, 4);
+
+        withPin[0, 0] = ShapeCell.Shape('C', 'r');
+        withPin[0, 1] = ShapeCell.Pin();
+        withPin[0, 2] = ShapeCell.Shape('C', 'b');
+
+        labels = AdhesionGroups.Label(withPin, out groupCount);
+
+        Assert.Equal(2, groupCount, "顶针把左右两块形状隔开");
+        Assert.Equal(0, labels[0, 1], "顶针不参与分组，组号恒为 0");
+        Assert.NotEqual(labels[0, 0], labels[0, 2]);
+        Assert.Equal(1, labels[0, 0]);
+        Assert.Equal(2, labels[0, 2]);
+
+        // 5) 空位永远是 0；调色板 10 色且取模循环。
+        var empty = new ShapeDocument(1, 2);
+
+        labels = AdhesionGroups.Label(empty, out groupCount);
+
+        Assert.Equal(0, groupCount, "全空图形没有组");
+        Assert.Equal(0, labels[0, 0]);
+
+        Assert.Equal(10, AdhesionGroups.Palette.Count);
+        Assert.Equal(
+            AdhesionGroups.ColorOf(1),
+            AdhesionGroups.ColorOf(11),
+            "组号对 10 取模，颜色循环");
+        Assert.True(
+            AdhesionGroups.HexOf(1).StartsWith("#", StringComparison.Ordinal),
+            "Web 颜色应为 #RRGGBB");
+
+        Console.WriteLine(
+            $"        （环绕组 {wrapGroupCount} 组；形状压晶体 2 组；" +
+            $"晶体上下 1 组；含针 2 组；调色板 {AdhesionGroups.Palette.Count} 色）");
+    }
+
+    /// <summary>
+    /// 传给 Web / 导出图的快照：顶针文字恒为空（三端统一画黑条），
+    /// 粘连开关打开时才带组号。
+    /// </summary>
+    public static void CanvasStateKeepsPinTextEmptyAndGroups()
+    {
+        ShapeDocument document = Parse("Cr--:----");
+
+        ShapeCanvasState without = ShapeCanvasState.Create(
+            document,
+            GlyphLanguage.Chinese);
+
+        Assert.False(without.Adhesion, "默认不画粘连组");
+        Assert.Equal(4, without.Cells.Count, "2 层 × 2 象限");
+
+        ShapeCanvasState with = ShapeCanvasState.Create(
+            document,
+            GlyphLanguage.Chinese,
+            adhesion: true);
+
+        Assert.True(with.Adhesion);
+        Assert.True(with.GroupCount >= 1, "两个左右相邻的形状应至少一组");
+
+        foreach (ShapeCanvasCell cell in with.Cells)
+        {
+            if (cell.Type == CellGlyph.KindName(CellType.Pin))
+            {
+                Assert.Equal("", cell.Text, "顶针不画字");
+            }
+        }
+
+        // 顶针 + 形状：顶针 Group 必须为 0。
+        var pinDocument = new ShapeDocument(1, 2);
+
+        pinDocument[0, 0] = ShapeCell.Pin();
+        pinDocument[0, 1] = ShapeCell.Shape('C', 'r');
+
+        ShapeCanvasState pinState = ShapeCanvasState.Create(
+            pinDocument,
+            GlyphLanguage.English,
+            adhesion: true);
+
+        Assert.Equal("", pinState.Cells[0].Text, "English 也不画 P");
+        Assert.Equal(0, pinState.Cells[0].Group, "顶针不参与分组");
     }
 
     /// <summary>按短代码解析出目标图形（与 <c>--cards</c> 的入口一致）。</summary>

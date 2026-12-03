@@ -36,6 +36,12 @@
                         ToolTip="切换竖式图、图例与说明文字的语言"
                         Margin="0,0,8,0" />
 
+                <Button Content="{Binding AdhesionButtonText}"
+                        Click="OnToggleAdhesion"
+                        Style="{StaticResource Button.Secondary}"
+                        ToolTip="显示 / 隐藏粘连组描边（只描边、不填充；顶针不描边）"
+                        Margin="0,0,8,0" />
+
                 <Button Content="{Binding ExportLanguageText}"
                         Click="OnToggleExportLanguage"
                         Style="{StaticResource Button.Secondary}"
@@ -254,6 +260,7 @@
                     <controls:ShapeGridView x:Name="Grid"
                                             Document="{Binding Document}"
                                             CellLanguage="{Binding DiagramLanguage}"
+                                            ShowAdhesion="{Binding ShowAdhesion}"
                                             Zoom="{Binding Zoom, Mode=TwoWay}"
                                             PanX="{Binding PanX, Mode=TwoWay}"
                                             PanY="{Binding PanY, Mode=TwoWay}"
@@ -272,6 +279,15 @@
                                FontSize="11"
                                Foreground="{StaticResource Brush.TextMuted}"
                                IsHitTestVisible="False" />
+
+                    <!-- 粘连组图例：只描边、不填充；关掉开关时整行隐藏。 -->
+                    <controls:AdhesionLegend Title="{Binding AdhesionLegendTitle}"
+                                             Items="{Binding AdhesionLegend}"
+                                             HorizontalAlignment="Left"
+                                             VerticalAlignment="Top"
+                                             Margin="10"
+                                             IsHitTestVisible="False"
+                                             Visibility="{Binding ShowAdhesion, Converter={StaticResource BoolToVis}}" />
                 </Grid>
             </Border>
 

@@ -1,4 +1,6 @@
 using System.Globalization;
+using ShapeEditor.Core.Analysis.Production;
+using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Presentation.Tmam;
 
@@ -49,6 +51,12 @@ public sealed record TmamVerdictView(
     /// </summary>
     public bool IsSupported { get; init; } = true;
 
+    /// <summary>
+    /// 配方步骤（带前态 / 产物的可渲染视图）。
+    /// 只有 <see cref="IsSolved"/> 且配方非空时才有内容。
+    /// </summary>
+    public IReadOnlyList<TmamRecipeStepView> Steps { get; init; } = Array.Empty<TmamRecipeStepView>();
+
     /// <summary>是否有可展开的配方步骤（只有 <see cref="IsSolved"/> 且配方非空时为 true）。</summary>
     public bool HasRecipeSteps => IsSolved && RecipeSteps.Count > 0;
 
@@ -63,4 +71,65 @@ public sealed record TmamVerdictView(
             : IsSupported
                 ? $"{OutcomeText}（耗时 {ElapsedText}）。"
                 : "仅支持 4 象限。";
+}
+
+/// <summary>
+/// 配方里的一步（页面用）：序号 + 操作名 + 前态 / 产物缩略图 + 工序类型。
+///
+/// <para>
+/// <see cref="Input"/> 只在拿得到前态时非空（交换链的顺序步骤取上一步产物，
+/// 顶针 / 堆叠取唯一输入的产物）；<see cref="SeeStep"/> 非空表示这是重复引用的
+/// 占位步骤（「见第 n 步」），页面不重复画预览。
+/// </para>
+/// </summary>
+public sealed record TmamRecipeStepView(
+    int Index,
+    string Title,
+    string Kind,
+    ShapeDocument? Input,
+    ShapeDocument Output,
+    bool IsWaste,
+    int? SeeStep,
+    string? Block)
+{
+    /// <summary>交换（蓝）。</summary>
+    public const string KindExchange = "exchange";
+
+    /// <summary>顶针（橙）。</summary>
+    public const string KindPin = "pin";
+
+    /// <summary>堆叠（绿）。</summary>
+    public const string KindStack = "stack";
+
+    /// <summary>原子 / 半破 / 半边装配（灰）。</summary>
+    public const string KindAtom = "atom";
+
+    /// <summary>废料（灰虚线）。</summary>
+    public const string KindWaste = "waste";
+
+    /// <summary>是否有前态缩略图。</summary>
+    public bool HasInput => Input is not null;
+
+    /// <summary>是否是重复引用的占位步骤。</summary>
+    public bool IsReference => SeeStep is not null;
+
+    /// <summary>把 Core 的工序类型映射成页面配色类名。</summary>
+    public static string KindName(
+        RecipeStepKind kind,
+        bool isWaste)
+    {
+        if (isWaste)
+        {
+            return KindWaste;
+        }
+
+        return kind switch
+        {
+            RecipeStepKind.Pin => KindPin,
+            RecipeStepKind.Stack => KindStack,
+            RecipeStepKind.Exchange => KindExchange,
+            RecipeStepKind.Swap => KindExchange,
+            _ => KindAtom
+        };
+    }
 }

@@ -271,63 +271,258 @@ public static class Replay
 
     /// <summary>
     /// 把路径摊平成「步骤名 + 图形」的线性列表，供 UI 画节点链。
+    /// 与 <see cref="FlattenDetailed"/> 同序同条数，重复引用的子配方只展开一次。
     /// </summary>
     public static IReadOnlyList<RecipeStep> Flatten(
         Recipe recipe)
     {
-        var steps = new List<RecipeStep>();
+        IReadOnlyList<RecipeStepInfo> detailed = FlattenDetailed(recipe);
 
-        FlattenInto(recipe, steps);
+        var steps = new List<RecipeStep>(detailed.Count);
+
+        foreach (RecipeStepInfo step in detailed)
+        {
+            steps.Add(
+                new RecipeStep(
+                    step.Title,
+                    step.Shape,
+                    step.IsWaste));
+        }
+
+        return steps;
+    }
+
+    /// <summary>
+    /// 与 <see cref="Flatten"/> 顺序一致，但带上前态、工序类型与去重信息。
+    ///
+    /// <para><b>去重口径</b>：按配方节点实例（引用相等）去重。同一个子配方节点
+    /// 只展开一次，再次引用时只产出一条「见第 n 步」的引用步骤，
+    /// 不重复展开它的整棵子树，也不重复画预览。</para>
+    ///
+    /// <para><b>前态</b>：交换链 / 半破 / 半边装配的步骤是顺序发生的，
+    /// 每一步的前态就是同节点内上一步的产物；顶针 / 堆叠的前态是它唯一输入的产物。
+    /// 拿不到前态（例如交换起点的第一步）时为 null。</para>
+    /// </summary>
+    public static IReadOnlyList<RecipeStepInfo> FlattenDetailed(
+        Recipe recipe)
+    {
+        var steps = new List<RecipeStepInfo>();
+
+        var seen = new Dictionary<Recipe, int>(ReferenceEqualityComparer.Instance);
+
+        FlattenInto(recipe, steps, seen, null);
 
         return steps;
     }
 
     private static void FlattenInto(
         Recipe recipe,
-        List<RecipeStep> steps)
+        List<RecipeStepInfo> steps,
+        Dictionary<Recipe, int> seen,
+        string? block)
     {
-        foreach (Recipe input in recipe.Inputs)
+        /*
+         * 节点实例去重：子树已经展开过就只留一条引用，指向第一次出现的位置。
+         * 步骤号从 1 开始，与 UI 的「第 n 步」一致。
+         */
+        if (seen.TryGetValue(recipe, out int firstStep))
         {
-            FlattenInto(input, steps);
+            steps.Add(
+                new RecipeStepInfo(
+                    $"见第 {firstStep} 步",
+                    null,
+                    recipe.Shape,
+                    KindOf(recipe),
+                    false,
+                    firstStep,
+                    block));
+
+            return;
+        }
+
+        // 先登记子树起点，再展开输入与自身。
+        seen[recipe] = steps.Count + 1;
+
+        /*
+         * Solver4 交换起点有两个输入（左右半边），给它们各加一个块标签，
+         * 避免两段 8 步工序在界面上看起来像「连续重复块」。
+         */
+        for (int index = 0; index < recipe.Inputs.Count; index++)
+        {
+            string? inputBlock = block;
+
+            if (recipe.Kind == RecipeKind.Solver4Swap &&
+                recipe.Inputs.Count == 2)
+            {
+                inputBlock = index == 0 ? "左半边" : "右半边";
+            }
+
+            FlattenInto(recipe.Inputs[index], steps, seen, inputBlock);
         }
 
         switch (recipe.Kind)
         {
             case RecipeKind.Exchange:
-                steps.AddRange(recipe.Steps);
+                AddSequence(recipe.Steps, RecipeStepKind.Exchange, steps, block);
                 break;
 
             case RecipeKind.Pin:
-                steps.Add(new RecipeStep(
-                    "顶针",
-                    recipe.Shape));
+                steps.Add(
+                    new RecipeStepInfo(
+                        "顶针",
+                        recipe.Inputs.Count > 0 ? recipe.Inputs[0].Shape : null,
+                        recipe.Shape,
+                        RecipeStepKind.Pin,
+                        false,
+                        null,
+                        block));
                 break;
 
             case RecipeKind.Stack:
-                steps.Add(new RecipeStep(
-                    "堆叠",
-                    recipe.Shape));
+                steps.Add(
+                    new RecipeStepInfo(
+                        "堆叠",
+                        recipe.Inputs.Count > 0 ? recipe.Inputs[0].Shape : null,
+                        recipe.Shape,
+                        RecipeStepKind.Stack,
+                        false,
+                        null,
+                        block));
                 break;
 
             case RecipeKind.HalfAssembly:
-                steps.AddRange(recipe.Steps);
+                AddSequence(recipe.Steps, RecipeStepKind.HalfAssembly, steps, block);
                 break;
 
             case RecipeKind.Cut:
-                steps.AddRange(recipe.Steps);
+                AddSequence(recipe.Steps, RecipeStepKind.Cut, steps, block);
                 break;
 
             case RecipeKind.Solver4Swap:
-                steps.Add(new RecipeStep(
-                    "交换起点（两列半形 + 单次交换）",
-                    recipe.Shape));
+                steps.Add(
+                    new RecipeStepInfo(
+                        "交换起点（两列半形 + 单次交换）",
+                        null,
+                        recipe.Shape,
+                        RecipeStepKind.Swap,
+                        false,
+                        null,
+                        block));
                 break;
 
             case RecipeKind.Atom:
-                steps.Add(new RecipeStep(
-                    recipe.Atom?.Note ?? "基础原子",
-                    recipe.Shape));
+                steps.Add(
+                    new RecipeStepInfo(
+                        recipe.Atom?.Note ?? "基础原子",
+                        null,
+                        recipe.Shape,
+                        RecipeStepKind.Atom,
+                        false,
+                        null,
+                        block));
                 break;
         }
     }
+
+    /// <summary>
+    /// 顺序步骤：前态取同节点内上一步的产物（第一步没有前态）。
+    /// 废料步骤单独标成 <see cref="RecipeStepKind.Waste"/>。
+    /// </summary>
+    private static void AddSequence(
+        IReadOnlyList<RecipeStep> source,
+        RecipeStepKind kind,
+        List<RecipeStepInfo> steps,
+        string? block)
+    {
+        int start = steps.Count;
+
+        for (int index = 0; index < source.Count; index++)
+        {
+            RecipeStep step = source[index];
+
+            ShapeDocument? input = null;
+
+            int absolute = start + index;
+
+            if (index > 0 &&
+                absolute > 0 &&
+                !steps[absolute - 1].IsWaste)
+            {
+                input = steps[absolute - 1].Shape;
+            }
+
+            steps.Add(
+                new RecipeStepInfo(
+                    step.Title,
+                    input,
+                    step.Shape,
+                    step.IsWaste ? RecipeStepKind.Waste : kind,
+                    step.IsWaste,
+                    null,
+                    block));
+        }
+    }
+
+    private static RecipeStepKind KindOf(
+        Recipe recipe) =>
+        recipe.Kind switch
+        {
+            RecipeKind.Exchange => RecipeStepKind.Exchange,
+            RecipeKind.Pin => RecipeStepKind.Pin,
+            RecipeKind.Stack => RecipeStepKind.Stack,
+            RecipeKind.HalfAssembly => RecipeStepKind.HalfAssembly,
+            RecipeKind.Cut => RecipeStepKind.Cut,
+            RecipeKind.Solver4Swap => RecipeStepKind.Swap,
+            _ => RecipeStepKind.Atom
+        };
 }
+
+/// <summary>
+/// 回放步骤的工序类型（用于界面着色）。
+/// </summary>
+public enum RecipeStepKind
+{
+    /// <summary>交换链里的交换 / 组装步骤（蓝）。</summary>
+    Exchange,
+
+    /// <summary>顶针（橙）。</summary>
+    Pin,
+
+    /// <summary>堆叠（绿）。</summary>
+    Stack,
+
+    /// <summary>基础原子（灰）。</summary>
+    Atom,
+
+    /// <summary>半破（灰）。</summary>
+    Cut,
+
+    /// <summary>k 列半边装配（灰）。</summary>
+    HalfAssembly,
+
+    /// <summary>交换起点汇总步骤（蓝）。</summary>
+    Swap,
+
+    /// <summary>废料（灰虚线）。</summary>
+    Waste
+}
+
+/// <summary>
+/// 回放摊平后的一步：标题、前态、产物、工序类型与去重引用。
+///
+/// <para>
+/// <see cref="Input"/> 只在拿得到前态时非空；<see cref="SeeStep"/>
+/// 非空表示这一步是重复引用的占位（「见第 n 步」），不重复展开子树。
+/// <see cref="Block"/> 是子配方块标签（例如左右半边），用于界面分组。
+/// </para>
+/// </summary>
+public sealed record RecipeStepInfo(
+    string Title,
+    ShapeDocument? Input,
+    ShapeDocument Shape,
+    RecipeStepKind Kind,
+    bool IsWaste = false,
+    int? SeeStep = null,
+    string? Block = null);
+
+

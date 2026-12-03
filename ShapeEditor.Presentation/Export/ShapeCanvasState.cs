@@ -31,10 +31,20 @@ public sealed class ShapeCanvasState
     public float PanY { get; init; }
 
     /// <summary>
-    /// 单元格字形语言：<c>zh</c>（图 / 顶 / 晶）或 <c>en</c>（S / P / c）。
+    /// 单元格字形语言：<c>zh</c>（图 / 晶）或 <c>en</c>（S / c）。
+    /// 顶针不参与语言切换，统一画白底黑条。
     /// 与 <see cref="DisplayLanguageCodes"/> 保持一致，shape-grid.js 直接读这个字段。
     /// </summary>
     public string Language { get; init; } = DisplayLanguageCodes.Chinese;
+
+    /// <summary>
+    /// 是否绘制粘连组描边（只描边、不填充）。
+    /// 为 false 时 <see cref="ShapeCanvasCell.Group"/> 全为 0，JS 不画描边。
+    /// </summary>
+    public bool Adhesion { get; init; }
+
+    /// <summary>粘连组数量（0 表示没有分组的格子）；图例显示「粘连组：N」。</summary>
+    public int GroupCount { get; init; }
 
     /// <summary>
     /// 调色板与尺寸常量，来自 ShapeEditor.Core。
@@ -60,6 +70,27 @@ public sealed class ShapeCanvasState
         ShapeDocument document,
         GlyphLanguage language)
     {
+        return Create(document, language, adhesion: false);
+    }
+
+    /// <summary>
+    /// 按指定字形语言与粘连开关创建快照。
+    /// 开关打开时才计算组号；关闭时逐格组号为 0，渲染端不会画任何描边。
+    /// </summary>
+    public static ShapeCanvasState Create(
+        ShapeDocument document,
+        GlyphLanguage language,
+        bool adhesion)
+    {
+        int[,]? labels = null;
+
+        int groupCount = 0;
+
+        if (adhesion)
+        {
+            labels = AdhesionGroups.Label(document, out groupCount);
+        }
+
         var state = new ShapeCanvasState
         {
             Rows = document.LayerCount,
@@ -67,7 +98,9 @@ public sealed class ShapeCanvasState
             Language = DisplayLanguageCodes.ToCode(
                 language == GlyphLanguage.Chinese
                     ? DisplayLanguage.Chinese
-                    : DisplayLanguage.English)
+                    : DisplayLanguage.English),
+            Adhesion = adhesion,
+            GroupCount = groupCount
         };
 
         for (int visualRow = 0;
@@ -89,7 +122,9 @@ public sealed class ShapeCanvasState
                     {
                         Type = CellGlyph.KindName(cell.Type),
                         ColorCode = cell.ColorCode,
-                        Text = CellGlyph.For(cell.Type, language)
+                        // 顶针不画字（CellGlyph.For 对顶针返回空）。
+                        Text = CellGlyph.For(cell.Type, language),
+                        Group = labels is null ? 0 : labels[layer, part]
                     });
             }
         }
@@ -106,4 +141,7 @@ public sealed class ShapeCanvasCell
     public char? ColorCode { get; init; }
 
     public string Text { get; init; } = "";
+
+    /// <summary>粘连组号：0 = 空 / 顶针（不描边），1..N = 组号。</summary>
+    public int Group { get; init; }
 }

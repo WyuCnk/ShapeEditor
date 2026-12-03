@@ -19,8 +19,11 @@ public static class ShapeGridDrawing
     /// 构建竖式图。
     ///
     /// <paramref name="language"/> 决定单元格字形：
-    /// 中文「图 / 顶 / 晶」或 English <c>S / P / c</c>。
+    /// 中文「图 / 晶」或 English <c>S / c</c>；顶针不画字，统一白底黑条。
     /// 调用方按「竖式图」或「导出图」设置传入；默认中文与 Presentation 的默认一致。
+    ///
+    /// <paramref name="adhesion"/> 为 true 时叠加粘连组描边（只描边、不填充，
+    /// 顶针格不描边）；颜色与组号来自 Presentation 的 <see cref="AdhesionGroups"/>。
     /// </summary>
     public static DrawingGroup Build(
         ShapeDocument document,
@@ -29,9 +32,17 @@ public static class ShapeGridDrawing
         int? selectedLayer = null,
         int? selectedPart = null,
         bool drawGrid = true,
-        GlyphLanguage language = GlyphLanguage.Chinese)
+        GlyphLanguage language = GlyphLanguage.Chinese,
+        bool adhesion = false)
     {
         var group = new DrawingGroup();
+
+        int[,]? labels = null;
+
+        if (adhesion)
+        {
+            labels = AdhesionGroups.Label(document, out _);
+        }
 
         using (DrawingContext context = group.Open())
         {
@@ -76,6 +87,16 @@ public static class ShapeGridDrawing
                     context,
                     document.LayerCount,
                     document.PartCount,
+                    cellWidth,
+                    cellHeight);
+            }
+
+            if (labels is not null)
+            {
+                DrawAdhesion(
+                    context,
+                    document,
+                    labels,
                     cellWidth,
                     cellHeight);
             }
@@ -143,19 +164,13 @@ public static class ShapeGridDrawing
             context.DrawRectangle(theme.EmptyBrush, null, rect);
 
             /*
-             * 顶针在两种语言下都画字形：中文「顶」、English「P」。
-             * 与 Web 画布 / 工序卡片里的字母网格保持一致，不再单独画黑条。
+             * 顶针：白底 + 居中的黑色竖条（宽 = 格宽 × 1/3、贯穿整格高度）。
+             * 不画中文「顶」也不画 English「P」：顶针不参与中英文切换。
              */
-            FormattedText pinText = theme.GetText(
-                CellGlyph.For(cell.Type, language),
-                light: false,
-                GridMetrics.GetFontSize(width, height));
-
-            context.DrawText(
-                pinText,
-                new Point(
-                    x + (width - pinText.Width) / 2,
-                    y + (height - pinText.Height) / 2));
+            context.DrawRectangle(
+                theme.PinBrush,
+                null,
+                ShapeTheme.GetPinBar(x, y, width, height));
 
             return;
         }
@@ -186,7 +201,7 @@ public static class ShapeGridDrawing
                 bandX += bandWidth;
             }
         }
-        else if (cell.Type != CellType.Pin)
+        else
         {
             context.DrawRectangle(
                 theme.GetShapeBrush(cell.ColorCode),
@@ -224,6 +239,128 @@ public static class ShapeGridDrawing
             new Point(
                 x + (width - text.Width) / 2,
                 y + (height - text.Height) / 2));
+    }
+
+    /// <summary>
+    /// 粘连组描边：每个非空、非顶针的格子只画「组边界」的边，组内部不画、不填充。
+    /// 左右相邻按 q3 ↔ q0 环绕处理；越界、空、顶针、不同组都算边界。
+    /// </summary>
+    private static void DrawAdhesion(
+        DrawingContext context,
+        ShapeDocument document,
+        int[,] labels,
+        double cellWidth,
+        double cellHeight)
+    {
+        double thickness = Math.Max(
+            2,
+            Math.Min(
+                3.5,
+                Math.Min(cellWidth, cellHeight) * 0.025));
+
+        double half = thickness / 2;
+
+        var pens = new Dictionary<int, Pen>();
+
+        for (int layer = 0;
+             layer < document.LayerCount;
+             layer++)
+        {
+            int visualRow =
+                document.LayerCount - 1 - layer;
+
+            for (int part = 0;
+                 part < document.PartCount;
+                 part++)
+            {
+                int group = labels[layer, part];
+
+                if (group <= 0)
+                {
+                    continue;
+                }
+
+                if (!pens.TryGetValue(group, out Pen? pen))
+                {
+                    pen = ShapeTheme.CreatePen(
+                        ShapePaletteHex.ToColor(AdhesionGroups.ColorOf(group)),
+                        thickness);
+
+                    pens[group] = pen;
+                }
+
+                double x = part * cellWidth;
+                double y = visualRow * cellHeight;
+
+                // 左右邻居按环绕处理：列 0 的左边是最后一列。
+                int leftPart = part == 0
+                    ? document.PartCount - 1
+                    : part - 1;
+
+                int rightPart = (part + 1) % document.PartCount;
+
+                if (IsAdhesionBoundary(document, labels, layer, leftPart, group))
+                {
+                    context.DrawLine(
+                        pen,
+                        new Point(x + half, y),
+                        new Point(x + half, y + cellHeight));
+                }
+
+                if (IsAdhesionBoundary(document, labels, layer, rightPart, group))
+                {
+                    context.DrawLine(
+                        pen,
+                        new Point(x + cellWidth - half, y),
+                        new Point(x + cellWidth - half, y + cellHeight));
+                }
+
+                if (IsAdhesionBoundary(document, labels, layer + 1, part, group))
+                {
+                    context.DrawLine(
+                        pen,
+                        new Point(x, y + half),
+                        new Point(x + cellWidth, y + half));
+                }
+
+                if (IsAdhesionBoundary(document, labels, layer - 1, part, group))
+                {
+                    context.DrawLine(
+                        pen,
+                        new Point(x, y + cellHeight - half),
+                        new Point(x + cellWidth, y + cellHeight - half));
+                }
+            }
+        }
+    }
+
+    private static bool IsAdhesionBoundary(
+        ShapeDocument document,
+        int[,] labels,
+        int layer,
+        int part,
+        int group)
+    {
+        if (layer < 0 ||
+            layer >= document.LayerCount)
+        {
+            return true;
+        }
+
+        if (part < 0 ||
+            part >= document.PartCount)
+        {
+            return true;
+        }
+
+        ShapeCell neighbour = document[layer, part];
+
+        if (neighbour.Type is CellType.Empty or CellType.Pin)
+        {
+            return true;
+        }
+
+        return labels[layer, part] != group;
     }
 
     private static void DrawGrid(

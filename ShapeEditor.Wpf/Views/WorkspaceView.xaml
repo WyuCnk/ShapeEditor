@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:ShapeEditor.Wpf.Views"
+             xmlns:controls="clr-namespace:ShapeEditor.Wpf.Controls"
              FontFamily="Microsoft YaHei UI, Segoe UI">
 
     <UserControl.Resources>
@@ -275,6 +276,18 @@
                     ToolTip="切换竖式图、图例与说明文字的语言"
                     Click="OnToggleDiagramLanguage"
                     Margin="0,0,4,0" />
+
+            <Button Style="{StaticResource MiniButton}"
+                    Content="{Binding AdhesionButtonText}"
+                    ToolTip="显示 / 隐藏粘连组描边（只描边、不填充；顶针不描边）"
+                    Click="OnToggleAdhesion"
+                    Margin="0,0,4,0" />
+
+            <controls:AdhesionLegend Title="{Binding AdhesionLegendTitle}"
+                                     Items="{Binding AdhesionLegend}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,8,0"
+                                     Visibility="{Binding ShowAdhesion, Converter={StaticResource BoolToVis}}" />
 
             <Button Style="{StaticResource MiniButton}"
                     Content="{Binding ExportLanguageText}"

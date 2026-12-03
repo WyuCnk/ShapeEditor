@@ -15,9 +15,13 @@
     [Parameter]
     public ShapeDocument Document { get; set; } = null!;
 
-    /// <summary>竖式图字形语言：中文 图 / 顶 / 晶，English S / P / c。</summary>
+    /// <summary>竖式图字形语言：中文 图 / 晶，English S / c；顶针统一白底黑条。</summary>
     [Parameter]
     public GlyphLanguage Language { get; set; } = GlyphLanguage.Chinese;
+
+    /// <summary>是否画粘连组描边（只描边、不填充）；顶针格不描边。</summary>
+    [Parameter]
+    public bool Adhesion { get; set; }
 
     private ElementReference _canvas;
 
@@ -25,12 +29,15 @@
 
     private GlyphLanguage _renderedLanguage;
 
+    private bool _renderedAdhesion;
+
     protected override async Task OnAfterRenderAsync(
         bool firstRender)
     {
         if (Document is null ||
             (ReferenceEquals(Document, _rendered) &&
-             _renderedLanguage == Language))
+             _renderedLanguage == Language &&
+             _renderedAdhesion == Adhesion))
         {
             return;
         }
@@ -39,12 +46,14 @@
 
         _renderedLanguage = Language;
 
+        _renderedAdhesion = Adhesion;
+
         try
         {
             await JS.InvokeVoidAsync(
                 "shapeGrid.renderAnalysisFit",
                 _canvas,
-                ShapeCanvasState.Create(Document, Language),
+                ShapeCanvasState.Create(Document, Language, Adhesion),
                 30,
                 320);
         }

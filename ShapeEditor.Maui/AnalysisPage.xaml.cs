@@ -8,6 +8,7 @@ using ShapeEditor.Core.Services;
 using ShapeEditor.Maui.Cards;
 using ShapeEditor.Maui.Services;
 using ShapeEditor.Presentation.Cards;
+using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Maui;
 
@@ -118,6 +119,9 @@ public partial class AnalysisPage : ContentPage
 
         DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
 
+        AdhesionButton.Text =
+            AdhesionStore.ButtonText(AdhesionStore.Analysis);
+
         ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
 
         RegisterSection(PropertyToggleButton, PropertyBody);
@@ -152,6 +156,21 @@ public partial class AnalysisPage : ContentPage
 
         UpdatePreviewLayout();
 
+        PathGraphView.Invalidate();
+    }
+
+    /// <summary>切换粘连组描边；竖式图、制作路径与图例一起重建。</summary>
+    private void OnToggleAdhesion(
+        object? sender,
+        EventArgs e)
+    {
+        AdhesionStore.ToggleAnalysis();
+
+        AdhesionButton.Text =
+            AdhesionStore.ButtonText(AdhesionStore.Analysis);
+
+        UpdatePreviewLayout();
+        UpdateAdhesionLegend();
         PathGraphView.Invalidate();
     }
 
@@ -493,6 +512,52 @@ public partial class AnalysisPage : ContentPage
         _previewDocument = document;
 
         UpdatePreviewLayout();
+        UpdateAdhesionLegend();
+    }
+
+    /// <summary>
+    /// 图例：「粘连组：N」+ 颜色小方块（用 ■ 着色）。
+    /// 开关关闭或没有图形时隐藏整行。
+    /// </summary>
+    private void UpdateAdhesionLegend()
+    {
+        if (!AdhesionStore.Analysis ||
+            _previewDocument is not ShapeDocument document)
+        {
+            AdhesionLegendLabel.IsVisible = false;
+            AdhesionLegendLabel.FormattedText = null;
+
+            return;
+        }
+
+        AdhesionGroups.Label(document, out int groupCount);
+
+        var formatted = new FormattedString();
+
+        formatted.Spans.Add(
+            new Span
+            {
+                Text = AdhesionGroups.LegendText(groupCount) + "   "
+            });
+
+        foreach (AdhesionLegendItem item in AdhesionLegendItem.Create(groupCount))
+        {
+            formatted.Spans.Add(
+                new Span
+                {
+                    Text = "■ ",
+                    TextColor = Color.FromUint(item.Color)
+                });
+
+            formatted.Spans.Add(
+                new Span
+                {
+                    Text = item.Label + "   "
+                });
+        }
+
+        AdhesionLegendLabel.FormattedText = formatted;
+        AdhesionLegendLabel.IsVisible = true;
     }
 
     private void OnPreviewCardSizeChanged(
@@ -1081,3 +1146,6 @@ public partial class AnalysisPage : ContentPage
 
     #endregion
 }
+
+
+

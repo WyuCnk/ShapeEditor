@@ -133,6 +133,18 @@
                         TextColor="#512BD4"
                         Clicked="OnToggleDiagramLanguage" />
 
+                <Button x:Name="AdhesionButton"
+                        Text="粘连 开"
+                        FontSize="12"
+                        HeightRequest="32"
+                        CornerRadius="8"
+                        Padding="12,0"
+                        MinimumWidthRequest="0"
+                        MinimumHeightRequest="0"
+                        BackgroundColor="#EFEAF9"
+                        TextColor="#512BD4"
+                        Clicked="OnToggleAdhesion" />
+
                 <Button x:Name="ExportLanguageButton"
                         Text="导出：中"
                         FontSize="12"
@@ -211,6 +223,12 @@
 
                             <Label x:Name="DimensionLabel"
                                    Style="{StaticResource MutedText}"
+                                   HorizontalTextAlignment="Center" />
+
+                            <Label x:Name="AdhesionLegendLabel"
+                                   IsVisible="False"
+                                   FontSize="11"
+                                   LineBreakMode="WordWrap"
                                    HorizontalTextAlignment="Center" />
                         </VerticalStackLayout>
                     </Border>

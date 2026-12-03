@@ -18,7 +18,8 @@ public static class PngExporter
 {
     public static BitmapSource Render(
         ShapeDocument document,
-        GlyphLanguage language = GlyphLanguage.Chinese)
+        GlyphLanguage language = GlyphLanguage.Chinese,
+        bool adhesion = false)
     {
         double width = document.PartCount * GridMetrics.ExportCellWidth;
         double height = document.LayerCount * GridMetrics.ExportCellHeight;
@@ -34,7 +35,8 @@ public static class PngExporter
             document,
             GridMetrics.ExportCellWidth,
             GridMetrics.ExportCellHeight,
-            language: language);
+            language: language,
+            adhesion: adhesion);
 
         var visual = new DrawingVisual();
 
@@ -65,9 +67,10 @@ public static class PngExporter
     public static void Save(
         ShapeDocument document,
         string path,
-        GlyphLanguage language = GlyphLanguage.Chinese)
+        GlyphLanguage language = GlyphLanguage.Chinese,
+        bool adhesion = false)
     {
-        BitmapSource bitmap = Render(document, language);
+        BitmapSource bitmap = Render(document, language, adhesion);
 
         var encoder = new PngBitmapEncoder();
 

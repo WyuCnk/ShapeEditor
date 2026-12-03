@@ -204,6 +204,51 @@ public sealed class EditorViewModel : ObservableObject
         OnPropertyChanged(nameof(ExportLanguageText));
     }
 
+    /// <summary>编辑区是否画粘连组（默认开，与分析页共用同一个开关）。</summary>
+    public bool ShowAdhesion => AdhesionStore.Analysis;
+
+    /// <summary>「粘连 开 / 粘连 关」按钮文字。</summary>
+    public string AdhesionButtonText =>
+        AdhesionStore.ButtonText(ShowAdhesion);
+
+    /// <summary>图例标题：「粘连组：N」。</summary>
+    public string AdhesionLegendTitle =>
+        AdhesionGroups.LegendText(AdhesionLegendCount);
+
+    /// <summary>图例里的颜色小方块。</summary>
+    public IReadOnlyList<AdhesionLegendRow> AdhesionLegend =>
+        AdhesionLegendVisuals.Create(AdhesionLegendCount);
+
+    private int AdhesionLegendCount
+    {
+        get
+        {
+            AdhesionGroups.Label(Document, out int groupCount);
+
+            return groupCount;
+        }
+    }
+
+    /// <summary>切换粘连组描边并重建画布与图例。</summary>
+    public void ToggleAdhesion()
+    {
+        AdhesionStore.ToggleAnalysis();
+
+        OnPropertyChanged(nameof(ShowAdhesion));
+        OnPropertyChanged(nameof(AdhesionButtonText));
+        OnPropertyChanged(nameof(AdhesionLegendTitle));
+        OnPropertyChanged(nameof(AdhesionLegend));
+
+        GridInvalidated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>图形内容被就地修改后，让图例重新计算组数。</summary>
+    public void NotifyAdhesionLegendChanged()
+    {
+        OnPropertyChanged(nameof(AdhesionLegendTitle));
+        OnPropertyChanged(nameof(AdhesionLegend));
+    }
+
     public ObservableCollection<ShapeBrushOption> ShapeOptions { get; }
 
     public ObservableCollection<ColorBrushOption> ColorOptions { get; }
@@ -1289,7 +1334,8 @@ public sealed class EditorViewModel : ObservableObject
             PngExporter.Save(
                 Document,
                 path,
-                DisplayLanguageStore.ExportGlyphs);
+                DisplayLanguageStore.ExportGlyphs,
+                ShowAdhesion);
 
             StatusMessage = $"已导出图片：{path}";
         }
@@ -1308,7 +1354,8 @@ public sealed class EditorViewModel : ObservableObject
             Clipboard.SetImage(
                 PngExporter.Render(
                     Document,
-                    DisplayLanguageStore.ExportGlyphs));
+                    DisplayLanguageStore.ExportGlyphs,
+                    ShowAdhesion));
 
             StatusMessage = "图片已复制到剪贴板。";
         }
@@ -1472,3 +1519,4 @@ public sealed class EditorViewModel : ObservableObject
 
     #endregion
 }
+

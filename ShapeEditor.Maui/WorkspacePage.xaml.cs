@@ -3,6 +3,7 @@ using ShapeEditor.Core.Physics;
 using ShapeEditor.Core.Services;
 using ShapeEditor.Core.Workspaces;
 using ShapeEditor.Maui.Services;
+using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Maui;
 
@@ -68,6 +69,9 @@ public partial class WorkspacePage : ContentPage
 
         DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
 
+        AdhesionButton.Text =
+            AdhesionStore.ButtonText(AdhesionStore.Workspace);
+
         ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
 
         // 画布 / 滚动宿主的原生视图换过（首次显示、旋转等）就重新挂一次多指监听
@@ -84,6 +88,19 @@ public partial class WorkspacePage : ContentPage
         DisplayLanguageStore.ToggleDiagram();
 
         DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
+
+        Render();
+    }
+
+    /// <summary>切换粘连组描边；节点缩略图与图例一起重建。</summary>
+    private void OnToggleAdhesion(
+        object? sender,
+        EventArgs e)
+    {
+        AdhesionStore.ToggleWorkspace();
+
+        AdhesionButton.Text =
+            AdhesionStore.ButtonText(AdhesionStore.Workspace);
 
         Render();
     }
@@ -159,6 +176,53 @@ public partial class WorkspacePage : ContentPage
         }
     }
 
+    /// <summary>
+    /// 图例：「粘连组：N」+ 颜色小方块（用 ■ 着色）。
+    /// 取当前选中节点的图形；开关关闭或没有选中节点时隐藏。
+    /// </summary>
+    private void UpdateAdhesionLegend()
+    {
+        if (!AdhesionStore.Workspace ||
+            _store is null ||
+            _store.SelectedNode is not WorkspaceNode node ||
+            _store.GetEffectiveDocument(node) is not ShapeDocument document)
+        {
+            AdhesionLegendLabel.IsVisible = false;
+            AdhesionLegendLabel.FormattedText = null;
+
+            return;
+        }
+
+        AdhesionGroups.Label(document, out int groupCount);
+
+        var formatted = new FormattedString();
+
+        formatted.Spans.Add(
+            new Span
+            {
+                Text = AdhesionGroups.LegendText(groupCount) + "   "
+            });
+
+        foreach (AdhesionLegendItem item in AdhesionLegendItem.Create(groupCount))
+        {
+            formatted.Spans.Add(
+                new Span
+                {
+                    Text = "■ ",
+                    TextColor = Color.FromUint(item.Color)
+                });
+
+            formatted.Spans.Add(
+                new Span
+                {
+                    Text = item.Label + "   "
+                });
+        }
+
+        AdhesionLegendLabel.FormattedText = formatted;
+        AdhesionLegendLabel.IsVisible = true;
+    }
+
     private void RenderCore()
     {
 
@@ -168,6 +232,7 @@ public partial class WorkspacePage : ContentPage
         RenderTabs();
         RenderMaterials();
         RenderCanvas();
+        UpdateAdhesionLegend();
 
         CycleModeButton.Text = _store.Mode == CollapseMode.IncludeCycles
             ? "含循环支撑"
@@ -2047,3 +2112,5 @@ public partial class WorkspacePage : ContentPage
         int Layers,
         int Parts);
 }
+
+

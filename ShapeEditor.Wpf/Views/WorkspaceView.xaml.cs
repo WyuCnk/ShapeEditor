@@ -168,6 +168,14 @@ public partial class WorkspaceView : UserControl
         ViewModel?.ToggleDiagramLanguage();
     }
 
+    /// <summary>切换粘连组描边；节点缩略图与图例一起重建。</summary>
+    private void OnToggleAdhesion(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ViewModel?.ToggleAdhesion();
+    }
+
     /// <summary>切换导出图语言；只影响之后的「导出图片」。</summary>
     private void OnToggleExportLanguage(
         object sender,
@@ -696,3 +704,4 @@ public partial class WorkspaceView : UserControl
         }
     }
 }
+

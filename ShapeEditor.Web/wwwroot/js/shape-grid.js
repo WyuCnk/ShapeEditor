@@ -206,6 +206,9 @@ window.shapeGrid = {
 
         drawGrid(ctx, rows, columns, cellWidth, cellHeight, theme);
 
+        // 粘连组只描边、不填充；顶针格不描边。
+        drawAdhesion(ctx, state, 0, 0, cellWidth, cellHeight);
+
         if (state.selectedLayer !== null && state.selectedPart !== null) {
             drawSelectedCell(
                 ctx,
@@ -439,6 +442,9 @@ function createFullImageCanvas(state) {
         cellHeight,
         theme);
 
+    // 导出图同样画粘连组描边（开关随页面设置）。
+    drawAdhesion(ctx, state, 0, 0, cellWidth, cellHeight);
+
     return canvas;
 }
 
@@ -451,21 +457,13 @@ function drawCell(ctx, cell, x, y, width, height, theme, language) {
 
     if (cell.type === "pin") {
         /*
-         * 顶针在两种语言下都画字形：中文「顶」、English「P」。
-         * 与短代码 / 工序卡片里的字母网格保持一致，不再单独画黑条。
+         * 顶针：白底 + 居中的黑色竖条（宽 = 格宽 × 1/3，贯穿整格高度）。
+         * 顶针不画字、也不参与中英文切换，三端与导出图保持一致。
          */
         ctx.fillStyle = "#FFFFFF";
         ctx.fillRect(x, y, width, height);
 
-        drawCellGlyph(
-            ctx,
-            cell,
-            x,
-            y,
-            width,
-            height,
-            "#000000",
-            language);
+        drawPinBar(ctx, x, y, width, height, theme);
 
         return;
     }
@@ -519,13 +517,192 @@ function drawCell(ctx, cell, x, y, width, height, theme, language) {
 }
 
 /*
- * 单元格字形：中文 图 / 顶 / 晶，English S / P / c。
+ * 顶针黑条：白色格底上居中画一条黑色竖条，宽 = 格宽 × pinBarRatio（默认 1/3）。
+ * 与 WPF 的 ShapeTheme.GetPinBar / MAUI 的 DrawPin 同一条规则。
+ */
+function drawPinBar(ctx, x, y, width, height, theme) {
+    const ratio =
+        theme && theme.pinBarRatio > 0
+            ? theme.pinBarRatio
+            : 1 / 3;
+
+    const barWidth =
+        width * ratio;
+
+    ctx.fillStyle = "#000000";
+
+    ctx.fillRect(
+        x + (width - barWidth) / 2,
+        y,
+        barWidth,
+        height);
+}
+
+/*
+ * 粘连组调色板：10 色，组号取模。与 Presentation 的 AdhesionGroups.Palette 一致。
+ */
+const ADHESION_PALETTE = [
+    "#2F6FE0",
+    "#F08A24",
+    "#2E9E5B",
+    "#8E44D0",
+    "#D8423B",
+    "#17A2B8",
+    "#8B5A2B",
+    "#E0569B",
+    "#D4A017",
+    "#6B7280"
+];
+
+function adhesionColor(group) {
+    if (group <= 0) {
+        return null;
+    }
+
+    return ADHESION_PALETTE[(group - 1) % ADHESION_PALETTE.length];
+}
+
+/*
+ * 描边线宽：以 2px 为基准，随单元格尺寸轻微自适应（30px 格 ≈ 2px，导出格 ≈ 3px）。
+ */
+function adhesionLineWidth(width, height) {
+    return Math.max(
+        2,
+        Math.min(
+            3.5,
+            Math.min(width, height) * 0.025));
+}
+
+/*
+ * 一个邻居是否构成「组边界」：越界、空、顶针、或属于不同组都算边界。
+ */
+function isAdhesionBoundary(state, row, column, group) {
+    if (row < 0 ||
+        row >= state.rows ||
+        column < 0 ||
+        column >= state.columns) {
+        return true;
+    }
+
+    const neighbour =
+        state.cells[row * state.columns + column];
+
+    if (!neighbour ||
+        neighbour.type === "empty" ||
+        neighbour.type === "pin") {
+        return true;
+    }
+
+    return (neighbour.group || 0) !== group;
+}
+
+/*
+ * 粘连组描边：只画每个非空、非顶针格子的「组边界」边，不填充、组内部不画。
+ * 顶针所在格不描边；左右环绕（q3 ↔ q0）按同一组处理。
+ */
+function drawAdhesion(ctx, state, originX, originY, cellWidth, cellHeight) {
+    if (!state ||
+        !state.adhesion ||
+        !state.cells ||
+        state.columns <= 0 ||
+        state.rows <= 0) {
+        return;
+    }
+
+    const lineWidth =
+        adhesionLineWidth(cellWidth, cellHeight);
+
+    ctx.save();
+
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = "butt";
+
+    for (let row = 0; row < state.rows; row++) {
+        for (let column = 0; column < state.columns; column++) {
+            const cell =
+                state.cells[row * state.columns + column];
+
+            if (!cell ||
+                cell.type === "empty" ||
+                cell.type === "pin") {
+                continue;
+            }
+
+            const group = cell.group || 0;
+
+            if (group <= 0) {
+                continue;
+            }
+
+            const color = adhesionColor(group);
+
+            if (!color) {
+                continue;
+            }
+
+            const x = originX + column * cellWidth;
+            const y = originY + row * cellHeight;
+
+            const half = lineWidth / 2;
+
+            // 左右邻居按环绕处理：列 0 的左边是最后一列。
+            const leftColumn =
+                column === 0 ? state.columns - 1 : column - 1;
+
+            const rightColumn =
+                (column + 1) % state.columns;
+
+            ctx.strokeStyle = color;
+
+            if (isAdhesionBoundary(state, row, leftColumn, group)) {
+                ctx.beginPath();
+                ctx.moveTo(x + half, y);
+                ctx.lineTo(x + half, y + cellHeight);
+                ctx.stroke();
+            }
+
+            if (isAdhesionBoundary(state, row, rightColumn, group)) {
+                const rightX = x + cellWidth - half;
+
+                ctx.beginPath();
+                ctx.moveTo(rightX, y);
+                ctx.lineTo(rightX, y + cellHeight);
+                ctx.stroke();
+            }
+
+            if (isAdhesionBoundary(state, row - 1, column, group)) {
+                ctx.beginPath();
+                ctx.moveTo(x, y + half);
+                ctx.lineTo(x + cellWidth, y + half);
+                ctx.stroke();
+            }
+
+            if (isAdhesionBoundary(state, row + 1, column, group)) {
+                const bottomY = y + cellHeight - half;
+
+                ctx.beginPath();
+                ctx.moveTo(x, bottomY);
+                ctx.lineTo(x + cellWidth, bottomY);
+                ctx.stroke();
+            }
+        }
+    }
+
+    ctx.restore();
+}
+
+/*
+ * 单元格字形：中文 图 / 晶，English S / c；顶针和空格不画字。
  * 优先使用 C# 端按当前语言算好的 cell.text，旧快照没有该字段时按 language 现算。
  */
 function cellGlyph(cell, language) {
     if (cell.text &&
         cell.text.length > 0) {
         return cell.text;
+    }
+
+    if (cell.type === "pin") {
+        return "";
     }
 
     const english =
@@ -535,11 +712,11 @@ function cellGlyph(cell, language) {
         return english ? "c" : "晶";
     }
 
-    if (cell.type === "pin") {
-        return english ? "P" : "顶";
+    if (cell.type === "shape") {
+        return english ? "S" : "图";
     }
 
-    return english ? "S" : "图";
+    return "";
 }
 
 function drawCellGlyph(
@@ -1943,7 +2120,7 @@ const width = bounds.maxX - bounds.minX + PAD * 2;
             ctx.fillText(node.refText, x + 10, y + 26);
         }
 
-        // 与界面一致：按节点框实时绘制表格（c/S/P 字母 + 底色）
+        // 与界面一致：按节点框实时绘制表格（c/S 字形、顶针黑条 + 底色）
         if (node.state && node.state.cells) {
             const columns = node.state.columns;
             const rows = node.state.rows;
@@ -1960,21 +2137,37 @@ const width = bounds.maxX - bounds.minX + PAD * 2;
                     const cy = top + row * cellH;
 
                     if (cell.type && cell.type !== "empty") {
-                        ctx.fillStyle = cell.type === "crystal"
-                            ? "#FF2D55"
-                            : (cell.colorCode ? "#4A90D9" : (cell.type === "pin" ? "#1A1A1A" : "#2B2B2B"));
-
-                        ctx.fillRect(cx + cellW * 0.08, cy + cellH * 0.08, cellW * 0.84, cellH * 0.84);
-
-                        if (cellW >= 8 && cellH >= 8) {
+                        if (cell.type === "pin") {
+                            // 顶针：白底 + 居中黑条，不画字母。
                             ctx.fillStyle = "#FFFFFF";
-                            ctx.font = '700 ' + Math.round(Math.min(cellW, cellH) * 0.55) + 'px "Microsoft YaHei", sans-serif';
-                            ctx.textAlign = "center";
-                            ctx.textBaseline = "middle";
-                            ctx.fillText(
-                                cellGlyph(cell, node.state.language),
-                                cx + cellW / 2,
-                                cy + cellH / 2);
+                            ctx.fillRect(cx + cellW * 0.08, cy + cellH * 0.08, cellW * 0.84, cellH * 0.84);
+
+                            const barWidth = cellW * 0.84 / 3;
+
+                            ctx.fillStyle = "#000000";
+                            ctx.fillRect(
+                                cx + (cellW - barWidth) / 2,
+                                cy + cellH * 0.08,
+                                barWidth,
+                                cellH * 0.84);
+                        }
+                        else {
+                            ctx.fillStyle = cell.type === "crystal"
+                                ? "#FF2D55"
+                                : (cell.colorCode ? "#4A90D9" : "#2B2B2B");
+
+                            ctx.fillRect(cx + cellW * 0.08, cy + cellH * 0.08, cellW * 0.84, cellH * 0.84);
+
+                            if (cellW >= 8 && cellH >= 8) {
+                                ctx.fillStyle = "#FFFFFF";
+                                ctx.font = '700 ' + Math.round(Math.min(cellW, cellH) * 0.55) + 'px "Microsoft YaHei", sans-serif';
+                                ctx.textAlign = "center";
+                                ctx.textBaseline = "middle";
+                                ctx.fillText(
+                                    cellGlyph(cell, node.state.language),
+                                    cx + cellW / 2,
+                                    cy + cellH / 2);
+                            }
                         }
                     }
 
@@ -1983,6 +2176,9 @@ const width = bounds.maxX - bounds.minX + PAD * 2;
                     ctx.strokeRect(cx, cy, cellW, cellH);
                 }
             }
+
+            // 工作区「导出图片」也跟随粘连开关（默认关）。
+            drawAdhesion(ctx, node.state, left, top, cellW, cellH);
         }
     }
 
@@ -2901,12 +3097,14 @@ window.shapeGrid.drawAnalysisShape = function (
         cellHeight,
         theme);
 
+    drawAdhesion(ctx, state, 0, 0, cellWidth, cellHeight);
+
     ctx.restore();
 };
 
 /*
  * 制作路径节点里的固定尺寸预览：按 30px 单元格 1:1 绘制，不做缩放。
- * 复用 drawAnalysisShape 的配色与字形（c / S / P + 颜色）。
+ * 复用 drawAnalysisShape 的配色与字形（c / S / 顶针黑条 + 颜色）。
  */
 window.shapeGrid.renderAnalysisPreview = function (canvas, state, cellSize) {
     if (!canvas ||
