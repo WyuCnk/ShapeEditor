@@ -6,7 +6,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ShapeEditor.Cli;
+using ShapeEditor.Core.Collections;
 using ShapeEditor.Core.Config;
+using ShapeEditor.Core.Research.Compare;
 using ShapeEditor.Core.Research.Search;
 using ShapeEditor.Core.Research.Sets;
 using ShapeEditor.Core.Search;
@@ -60,6 +62,29 @@ internal static class SearchPerfProbe
     {
         exitCode = 0;
 
+        /*
+         * 只测位集本身（不跑搜索）：把一份已存在的 shapes bin 全量灌进
+         * HierarchicalBitset，报告精确的 visited 内存。
+         *   SHAPE_BITSET_LOAD=<path> [SHAPE_BITSET_KEYBITS=40]
+         */
+        string? bitsetLoadPath = Environment.GetEnvironmentVariable("SHAPE_BITSET_LOAD");
+
+        if (!string.IsNullOrWhiteSpace(bitsetLoadPath))
+        {
+            try
+            {
+                exitCode = RunBitsetLoad(bitsetLoadPath);
+            }
+            catch (Exception exception)
+            {
+                Console.WriteLine("位集装载探针失败：");
+                Console.WriteLine(exception);
+                exitCode = 2;
+            }
+
+            return true;
+        }
+
         string? mode = Environment.GetEnvironmentVariable("SHAPE_SEARCH_PERF");
 
         if (string.IsNullOrWhiteSpace(mode))
@@ -81,12 +106,94 @@ internal static class SearchPerfProbe
         return true;
     }
 
+    /// <summary>
+    /// 把一份 shapes bin 全量插入分层位集，测 visited 内存。
+    /// 兼容两种格式：旧项目带 SZ2SET01 头（36 字节）或纯 raw ulong 序列。
+    /// </summary>
+    private static int RunBitsetLoad(string path)
+    {
+        int keyBits = ReadInt("SHAPE_BITSET_KEYBITS", 40);
+        var bitset = new HierarchicalBitset(keyBits, stateBits: 2);
+
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 1 << 20,
+            FileOptions.SequentialScan);
+
+        var header = new byte[36];
+        int read = stream.Read(header, 0, header.Length);
+
+        bool hasHeader = read == header.Length
+                         && header[0] == (byte)'S'
+                         && header[1] == (byte)'Z'
+                         && header[2] == (byte)'2'
+                         && header[3] == (byte)'S';
+
+        if (!hasHeader)
+            stream.Position = 0;
+
+        Console.WriteLine($"[bitset] 文件：{path}");
+        Console.WriteLine($"[bitset] 头：{(hasHeader ? "SZ2SET01 (36B)" : "raw")}；keyBits={keyBits}");
+        Console.WriteLine($"[bitset] 装载前 managed={FormatBytes(GC.GetTotalMemory(false))}");
+
+        var buffer = new byte[8 * 1024 * 1024];
+        long inserted = 0;
+        var stopwatch = Stopwatch.StartNew();
+
+        while (true)
+        {
+            int bytes = stream.Read(buffer, 0, buffer.Length);
+
+            if (bytes <= 0)
+                break;
+
+            int count = bytes / sizeof(ulong);
+
+            for (int i = 0; i < count; i++)
+            {
+                bitset.TryAdd(BitConverter.ToUInt64(buffer, i * sizeof(ulong)));
+                inserted++;
+            }
+
+            if (inserted % (8L * 1024 * 1024) == 0)
+            {
+                Console.WriteLine(
+                    $"[bitset] 已读 {inserted:N0}，估算 {FormatBytes(bitset.EstimatedMemoryBytes())}，" +
+                    $"{stopwatch.Elapsed.TotalSeconds:F1}s");
+            }
+        }
+
+        stopwatch.Stop();
+
+        using Process process = Process.GetCurrentProcess();
+
+        Console.WriteLine($"[bitset] 完成：读入 {inserted:N0} 条，去重后 {bitset.Count:N0}");
+        Console.WriteLine(
+            $"[bitset] 节点：总数 {bitset.NodeCount:N0}，按层 " +
+            string.Join(",", bitset.NodeCountsSnapshot()));
+        Console.WriteLine($"[bitset] 估算内存：{FormatBytes(bitset.EstimatedMemoryBytes())}");
+        Console.WriteLine($"[bitset] 进程 Private：{FormatBytes(process.PrivateMemorySize64)}");
+        Console.WriteLine($"[bitset] 进程 WorkingSet：{FormatBytes(process.WorkingSet64)}");
+        Console.WriteLine($"[bitset] managed：{FormatBytes(GC.GetTotalMemory(false))}");
+        Console.WriteLine($"[bitset] 耗时：{stopwatch.Elapsed.TotalSeconds:F2}s");
+
+        return 0;
+    }
+
     private static int Run()
     {
         int layer = ReadInt("SHAPE_SEARCH_LAYER", 4);
         int part = ReadInt("SHAPE_SEARCH_PART", 4);
         string datasetName = Environment.GetEnvironmentVariable("SHAPE_SEARCH_DATASET") ?? "grouped";
         bool collectDiagnostics = Environment.GetEnvironmentVariable("SHAPE_SEARCH_DIAG") != "0";
+        bool useBitset = Environment.GetEnvironmentVariable("SHAPE_SEARCH_BITSET") == "1";
+        int parallelism = Math.Max(1, ReadInt("SHAPE_SEARCH_PARALLEL", 1));
+        long maxShapes = ReadLong("SHAPE_SEARCH_MAX_SHAPES", 0);
+        int orderLogCapacity = ReadInt("SHAPE_SEARCH_ORDER_LOG", 8_000_000);
+        string? compareDir = Environment.GetEnvironmentVariable("SHAPE_SEARCH_COMPARE");
         bool expectHashes = !string.Equals(
             Environment.GetEnvironmentVariable("SHAPE_SEARCH_EXPECT"),
             "none",
@@ -94,14 +201,15 @@ internal static class SearchPerfProbe
 
         /*
          * 内存上限保护：
-         * 4q5l（layer 5 × part 4 = 20 格）约 11 GB，本机禁止；
-         * 这里用 Layer * Part <= 16 作为硬闸门（4q4l 恰好 16）。
+         * 4q4l（layer 4 × part 4 = 16 格）是默认安全尺寸；
+         * 4q5l（20 格）只有在显式 --limit（SHAPE_SEARCH_MAX_SHAPES）采样时才允许，
+         * 避免误跑全量搜索。
          */
-        if (layer <= 0 || part <= 0 || layer * part > 16)
+        if (layer <= 0 || part <= 0 || layer * part > 32 || (layer * part > 16 && maxShapes <= 0))
         {
             Console.WriteLine(
-                $"拒绝执行：{layer}q{part}l 共 {layer * part} 格，超过本机安全上限 16 格；" +
-                "4q5l（20 格，约 11 GB）不允许运行。");
+                $"拒绝执行：{layer}q{part}l 共 {layer * part} 格；" +
+                "超过 16 格时必须用 SHAPE_SEARCH_MAX_SHAPES 指定小样本上限。");
 
             return 2;
         }
@@ -145,6 +253,10 @@ internal static class SearchPerfProbe
                 Dataset = dataset,
                 PerLogCount = 0,
                 CollectDiagnostics = collectDiagnostics,
+                UseBitset = useBitset,
+                Parallelism = parallelism,
+                MaxShapes = maxShapes,
+                BitsetOrderLogCapacity = orderLogCapacity,
                 Logger = message => Console.WriteLine($"[log] {message}"),
             });
 
@@ -218,6 +330,10 @@ internal static class SearchPerfProbe
             string path = Path.Combine(dataDir, fileName);
             string actual = ComputeSha256(path);
 
+            /*
+             * 并行模式现在也按串行顺序提交状态，6 个文件应当逐字节一致；
+             * 这里不再对 shapes-raw 放行（若将来顺序变化会直接暴露为 MISMATCH）。
+             */
             hashes.Add((fileName, actual, expectHashes ? expected : null));
         }
 
@@ -229,6 +345,26 @@ internal static class SearchPerfProbe
               && statistics.HalfCount == 8_148
               && statistics.UnswappableShapeCount == 2_002_457
             : true;
+
+        /*
+         * 集合比较：与参考目录的 shapes-raw.bin 做排序后归并（MergeJoin）。
+         * 并行/位集模式用这个代替 shapes-raw 的逐字节门禁。
+         */
+        ComparisonResult? comparison = null;
+
+        if (!string.IsNullOrWhiteSpace(compareDir))
+        {
+            string referencePath = Path.Combine(compareDir, "shapes-raw.bin");
+
+            if (!File.Exists(referencePath))
+                throw new FileNotFoundException("参考目录缺少 shapes-raw.bin", referencePath);
+
+            ShapeSet reference = ReadRawShapeSet(referencePath);
+
+            comparison = ShapeSetComparer.MergeJoin(
+                result.UnswappableShapes.Sort().Stream(),
+                reference.Sort().Stream());
+        }
 
         long peakPrivate = sampler.PeakPrivateBytes;
         long peakWorkingSet = sampler.PeakWorkingSetBytes;
@@ -242,6 +378,11 @@ internal static class SearchPerfProbe
             Part = part,
             Dataset = datasetName,
             DiagnosticsEnabled = collectDiagnostics,
+            UseBitset = result.Diagnostics?.Collections
+                .Any(c => c.Name == "_shapes" && c.Capacity == 0) ?? useBitset,
+            Parallelism = parallelism,
+            MaxShapes = maxShapes,
+            OrderLogComplete = orderLogCapacity > 0 && statistics.UnswappableShapeCount <= orderLogCapacity,
             ServerGC = System.Runtime.GCSettings.IsServerGC,
             ProcessorCount = Environment.ProcessorCount,
             WallClockSeconds = stopwatch.Elapsed.TotalSeconds,
@@ -257,6 +398,14 @@ internal static class SearchPerfProbe
             PeakManagedBytes = peakManaged,
             HashGatePassed = hashesOk,
             CountsGatePassed = countsOk,
+            VisitedEstimatedBytes = diagnostics is null
+                ? 0
+                : diagnostics.Collections.FirstOrDefault(c => c.Name == "_shapes").EstimatedBytes,
+            CompareOnlyA = comparison?.OnlyACount ?? -1,
+            CompareOnlyB = comparison?.OnlyBCount ?? -1,
+            CompareBoth = comparison?.BothCount ?? -1,
+            SetComparePassed = comparison is null
+                || (comparison.OnlyACount == 0 && comparison.OnlyBCount == 0),
             Hashes = hashes.Select(h => new HashRow
             {
                 FileName = h.FileName,
@@ -372,6 +521,24 @@ internal static class SearchPerfProbe
         return Convert.ToHexString(hash);
     }
 
+    /// <summary>
+    /// 读取 raw 文件（8 字节小端 ulong 序列，无头）成 ShapeSet。
+    /// </summary>
+    private static ShapeSet ReadRawShapeSet(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+
+        if (bytes.Length % sizeof(ulong) != 0)
+            throw new InvalidDataException($"{path} 长度不是 8 的倍数。");
+
+        var values = new ulong[bytes.Length / sizeof(ulong)];
+
+        for (int i = 0; i < values.Length; i++)
+            values[i] = BitConverter.ToUInt64(bytes, i * sizeof(ulong));
+
+        return new ShapeSet(values);
+    }
+
     private static void WriteReports(string outDir, PerfReport report)
     {
         var options = new JsonSerializerOptions
@@ -399,6 +566,9 @@ internal static class SearchPerfProbe
         sb.AppendLine();
         sb.AppendLine($"- 时间：{report.Timestamp:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine($"- 配置：{report.Layer}q{report.Part}l / {report.Dataset}");
+        sb.AppendLine($"- visited：{(report.UseBitset ? "分层位集" : "ULongHashSet")}；" +
+                      $"并行度 {report.Parallelism}；" +
+                      $"样本上限 {(report.MaxShapes > 0 ? report.MaxShapes.ToString("N0", CultureInfo.InvariantCulture) : "无")}");
         sb.AppendLine($"- 诊断：{(report.DiagnosticsEnabled ? "开" : "关")}；ServerGC={report.ServerGC}；" +
                       $"ProcessorCount={report.ProcessorCount}");
         sb.AppendLine($"- 墙钟：{report.WallClockSeconds:F3} s；CPU：{report.CpuSeconds:F3} s");
@@ -412,8 +582,16 @@ internal static class SearchPerfProbe
         sb.AppendLine($"| corners | {report.CornerCount:N0} |");
         sb.AppendLine($"| halves | {report.HalfCount:N0} |");
         sb.AppendLine($"| shapes | {report.ShapeCount:N0} |");
+        sb.AppendLine($"| visited 估算内存 | {FormatBytes(report.VisitedEstimatedBytes)} |");
         sb.AppendLine($"| 计数门禁 | {(report.CountsGatePassed ? "PASS" : "FAIL")} |");
         sb.AppendLine($"| 哈希门禁 | {(report.HashGatePassed ? "PASS" : "FAIL")} |");
+
+        string compareText = report.CompareOnlyA < 0
+            ? "-"
+            : $"OnlyA={report.CompareOnlyA:N0} OnlyB={report.CompareOnlyB:N0} " +
+              $"Both={report.CompareBoth:N0} {(report.SetComparePassed ? "PASS" : "FAIL")}";
+
+        sb.AppendLine($"| 集合比较（排序后 MergeJoin） | {compareText} |");
         sb.AppendLine();
 
         if (report.Stages is not null)
@@ -609,7 +787,16 @@ internal static class SearchPerfProbe
         Console.WriteLine(
             $"[perf] 内存：peakPrivate={FormatBytes(report.PeakPrivateBytes)} " +
             $"peakWorkingSet={FormatBytes(report.PeakWorkingSetBytes)} " +
-            $"peakManaged={FormatBytes(report.PeakManagedBytes)}");
+            $"peakManaged={FormatBytes(report.PeakManagedBytes)} " +
+            $"visited={FormatBytes(report.VisitedEstimatedBytes)}");
+
+        if (report.CompareOnlyA >= 0)
+        {
+            Console.WriteLine(
+                $"[perf] 集合比较：OnlyA={report.CompareOnlyA:N0} " +
+                $"OnlyB={report.CompareOnlyB:N0} Both={report.CompareBoth:N0} " +
+                $"{(report.SetComparePassed ? "PASS" : "FAIL")}");
+        }
 
         if (report.Collections.Count > 0)
         {
@@ -635,6 +822,15 @@ internal static class SearchPerfProbe
         string? text = Environment.GetEnvironmentVariable(name);
 
         return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? value
+            : fallback;
+    }
+
+    private static long ReadLong(string name, long fallback)
+    {
+        string? text = Environment.GetEnvironmentVariable(name);
+
+        return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long value)
             ? value
             : fallback;
     }
@@ -765,6 +961,24 @@ internal static class SearchPerfProbe
         public string Dataset { get; set; } = string.Empty;
 
         public bool DiagnosticsEnabled { get; set; }
+
+        public bool UseBitset { get; set; }
+
+        public int Parallelism { get; set; }
+
+        public long MaxShapes { get; set; }
+
+        public bool OrderLogComplete { get; set; }
+
+        public long VisitedEstimatedBytes { get; set; }
+
+        public long CompareOnlyA { get; set; } = -1;
+
+        public long CompareOnlyB { get; set; } = -1;
+
+        public long CompareBoth { get; set; } = -1;
+
+        public bool SetComparePassed { get; set; } = true;
 
         public bool ServerGC { get; set; }
 

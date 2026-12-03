@@ -32,7 +32,19 @@ public sealed class UnswappableShapeSearcher
     private readonly CancellationToken _cancellationToken;
     private readonly bool _canCancel;
 
-    private readonly ULongHashSet _shapes;
+    private readonly ULongHashSet? _shapes;
+    private readonly HierarchicalBitset? _shapesBitset;
+    private readonly ShapeOrderLog? _shapeOrderLog;
+    private readonly bool _useBitset;
+    private readonly int _parallelism;
+    private readonly long _maxShapes;
+    private bool _stoppedByLimit;
+
+    /*
+     * 并行提交阶段仍可能补半边：纯计算在后台线程跑，状态写入（含 _halves）
+     * 全部回到主线程串行执行，因此不需要额外的并发容器。
+     */
+
     private readonly List<ulong> _halves = [];
     private readonly ULongLongMap _halvesIdx;
     private readonly ULongHashSet _quarters;
@@ -70,10 +82,15 @@ public sealed class UnswappableShapeSearcher
     /*
      * 诊断开关与计数器。
      *
-     * 全部只在 CollectDiagnostics = true 时写入；
+     * 全部只在 CollectDiagnostics = true 且串行时写入；
      * 关闭时热路径只多一个「未命中」分支，不改变任何搜索决策与输出顺序。
      */
     private readonly bool _collectDiagnostics;
+
+    /// <summary>
+    /// 热路径计数是否开启：并行模式下关闭内部调用计数，避免原子操作拖慢热路径。
+    /// </summary>
+    private readonly bool _diagEnabled;
 
     private long _tickCornerSearch;
     private long _tickHalfPrecompute;
@@ -132,13 +149,47 @@ public sealed class UnswappableShapeSearcher
         _canCancel = cancellationToken.CanBeCanceled;
         _collectDiagnostics = _options.CollectDiagnostics;
 
+        _parallelism = Math.Max(1, _options.Parallelism);
+        _maxShapes = _options.MaxShapes > 0 ? _options.MaxShapes : 0;
+
+        /*
+         * 并行必须用位集：ULongHashSet 不是线程安全的。
+         * UseBitset 打开时按 Part * Layer * 2 得到键空间：
+         * 4q4l=32bit、4q5l=40bit、4q6l=48bit、4q8l=64bit。
+         */
+        _useBitset = _options.UseBitset || _parallelism > 1;
+
+        if (_parallelism > 1 && engine.Config.Part != 4)
+        {
+            throw new NotSupportedException(
+                "并行搜索目前只支持 Part == 4（半边在预计算阶段已闭合）。");
+        }
+
+        if (_useBitset)
+        {
+            int keyBits = engine.Config.Part * engine.Config.Layer * 2;
+
+            _shapesBitset = new HierarchicalBitset(
+                keyBits,
+                _options.BitsetBitsPerLevel,
+                stateBits: 2);
+
+            _shapeOrderLog = new ShapeOrderLog(
+                _options.BitsetOrderLogCapacity,
+                keyBits);
+        }
+
+        _diagEnabled = _collectDiagnostics && _parallelism <= 1;
+
         _nextLogCount = _options.PerLogCount > 0
             ? _options.PerLogCount
             : long.MaxValue;
 
         _singleLayerShapes = CreateTopLayerPieces();
 
-        _shapes = new ULongHashSet(_options.ShapeSetInitialCapacity);
+        if (!_useBitset)
+            _shapes = new ULongHashSet(_options.ShapeSetInitialCapacity);
+
         _halvesIdx = new ULongLongMap(_options.HalfIndexInitialCapacity);
         _quarters = new ULongHashSet(_options.QuarterSetInitialCapacity);
         _queue = new ULongQueue(_options.QueueInitialCapacity);
@@ -152,6 +203,12 @@ public sealed class UnswappableShapeSearcher
         _processedCombinedLimit = _engine.Config.Part == 4
             ? _options.CombinedDedupCapacity
             : 0;
+
+        if (_parallelism > 1 && _processedCombinedLimit > 0)
+        {
+            throw new NotSupportedException(
+                "并行搜索不支持 CombinedDedupCapacity（会改变遍历计数），请关闭该选项。");
+        }
 
         if (_processedCombinedLimit > 0)
         {
@@ -202,17 +259,84 @@ public sealed class UnswappableShapeSearcher
             _count,
             _quarters.Count,
             _halves.Count,
-            _shapes.Count,
+            (int)ShapesCount,
             _queue.Count);
 
         Span<ulong> variants = stackalloc ulong[2];
 
+        if (_parallelism > 1)
+            RunParallelMainLoop();
+        else
+            RunSerialMainLoop(variants);
+
+        _queue.Clear();
+
+        if (_stoppedByLimit)
+        {
+            Log(
+                $"{DateTime.Now}: 已达到 MaxShapes={_maxShapes:N0} 的采样上限，提前停止；" +
+                "结果集合不完整，仅用于内存/速度评估。");
+        }
+
+        DateTime end = DateTime.Now;
+
+        ReportProgress(
+            SearchPhase.Completed,
+            _count,
+            _quarters.Count,
+            _halves.Count,
+            (int)ShapesCount,
+            _queue.Count);
+
+        Log($"{DateTime.Now}: 搜索完成！");
+        Log($"遍历图形数量：{_count}");
+        Log($"半边数量：{_halves.Count}");
+        Log($"半边不稳定图形数量：{ShapesCount}");
+        Log($"角数量：{_quarters.Count}");
+
+        Log(
+            $"结构估算内存：_shapes={FormatBytes(ShapesEstimatedMemoryBytes())}, " +
+            $"_quarters={FormatBytes(_quarters.EstimatedMemoryBytes())}, " +
+            $"_queue={FormatBytes(_queue.EstimatedMemoryBytes())}, " +
+            $"_halvesIdx={FormatBytes(_halvesIdx.EstimatedMemoryBytes())}, " +
+            $"_temp={FormatBytes(_temp.EstimatedMemoryBytes())}");
+
+        return new SearchResult
+        {
+            Corners = ShapeSet.FromOwnedHashSet(_quarters),
+            Halves = ShapeSet.FromOrderedValues(_halves, isSorted: false),
+            UnswappableShapes = BuildUnswappableShapeSet(),
+            Statistics = new SearchStatistics
+            {
+                TraversedCount = _count,
+                CornerCount = _quarters.Count,
+                HalfCount = _halves.Count,
+                UnswappableShapeCount = (int)ShapesCount,
+                Elapsed = end - _begin
+            },
+            Diagnostics = _collectDiagnostics
+                ? BuildDiagnostics(runStartTicks)
+                : null
+        };
+    }
+
+    /// <summary>
+    /// 串行主循环：原有实现，逐字节保持不变（只把 _shapes 访问换成 helper）。
+    /// </summary>
+    private void RunSerialMainLoop(Span<ulong> variants)
+    {
         while (_queue.Count > 0 || _nextHalf < _halves.Count)
         {
             if (_canCancel)
                 _cancellationToken.ThrowIfCancellationRequested();
 
-            long iterationStart = _collectDiagnostics ? Stopwatch.GetTimestamp() : 0;
+            if (_maxShapes > 0 && ShapesCount >= _maxShapes)
+            {
+                _stoppedByLimit = true;
+                break;
+            }
+
+            long iterationStart = _diagEnabled ? Stopwatch.GetTimestamp() : 0;
 
             if (_nextHalf < _halves.Count)
             {
@@ -245,10 +369,10 @@ public sealed class UnswappableShapeSearcher
                     {
                         ulong combinedValue = variants[vi] | other;
 
-                        if (_collectDiagnostics)
+                        if (_diagEnabled)
                             _diagHalfPairCandidates++;
 
-                        bool samplePair = _collectDiagnostics
+                        bool samplePair = _diagEnabled
                             && (_diagHalfPairCandidates & 0x3F) == 0;
 
                         long pairStart = samplePair ? Stopwatch.GetTimestamp() : 0;
@@ -274,17 +398,17 @@ public sealed class UnswappableShapeSearcher
                         if (samplePair)
                             _tickDiagHalfCanonical += Stopwatch.GetTimestamp() - canonicalStart;
 
-                        if (_collectDiagnostics)
+                        if (_diagEnabled)
                             _diagCanonicalizeCalls++;
 
                         if (_temp.Add(eq))
                         {
-                            if (_shapes.TryClearQueued(eq))
+                            if (ShapesTryClearQueued(eq))
                             {
-                                _shapes.Remove(eq);
+                                ShapesRemove(eq);
                                 ProcessShape(eq, fromHalfLoop: true);
                             }
-                            else if (!_shapes.Remove(eq))
+                            else if (!ShapesRemove(eq))
                             {
                                 ProcessShape(eq, fromHalfLoop: true);
                             }
@@ -294,7 +418,7 @@ public sealed class UnswappableShapeSearcher
 
                 _nextHalf++;
 
-                if (_collectDiagnostics)
+                if (_diagEnabled)
                 {
                     _tickHalfCombinationLoop += Stopwatch.GetTimestamp() - iterationStart;
 
@@ -306,19 +430,19 @@ public sealed class UnswappableShapeSearcher
             {
                 ulong value = _queue.Dequeue();
 
-                if (_collectDiagnostics)
+                if (_diagEnabled)
                     _diagQueueDequeues++;
 
-                if (_shapes.TryClearQueued(value))
+                if (ShapesTryClearQueued(value))
                 {
                     ProcessShape(value, fromHalfLoop: false);
                 }
 
-                if (_collectDiagnostics)
+                if (_diagEnabled)
                     _tickQueueDrainLoop += Stopwatch.GetTimestamp() - iterationStart;
             }
 
-            if (_collectDiagnostics)
+            if (_diagEnabled)
             {
                 if (_queue.Count > _maxQueueCount)
                     _maxQueueCount = _queue.Count;
@@ -326,53 +450,10 @@ public sealed class UnswappableShapeSearcher
                 if (_halves.Count > _maxHalvesCount)
                     _maxHalvesCount = _halves.Count;
 
-                if (_shapes.Count > _maxShapesCount)
-                    _maxShapesCount = _shapes.Count;
+                if (ShapesCount > _maxShapesCount)
+                    _maxShapesCount = ShapesCount;
             }
         }
-
-        _queue.Clear();
-
-        DateTime end = DateTime.Now;
-
-        ReportProgress(
-            SearchPhase.Completed,
-            _count,
-            _quarters.Count,
-            _halves.Count,
-            _shapes.Count,
-            _queue.Count);
-
-        Log($"{DateTime.Now}: 搜索完成！");
-        Log($"遍历图形数量：{_count}");
-        Log($"半边数量：{_halves.Count}");
-        Log($"半边不稳定图形数量：{_shapes.Count}");
-        Log($"角数量：{_quarters.Count}");
-
-        Log(
-            $"结构估算内存：_shapes={FormatBytes(_shapes.EstimatedMemoryBytes())}, " +
-            $"_quarters={FormatBytes(_quarters.EstimatedMemoryBytes())}, " +
-            $"_queue={FormatBytes(_queue.EstimatedMemoryBytes())}, " +
-            $"_halvesIdx={FormatBytes(_halvesIdx.EstimatedMemoryBytes())}, " +
-            $"_temp={FormatBytes(_temp.EstimatedMemoryBytes())}");
-
-        return new SearchResult
-        {
-            Corners = ShapeSet.FromOwnedHashSet(_quarters),
-            Halves = ShapeSet.FromOrderedValues(_halves, isSorted: false),
-            UnswappableShapes = ShapeSet.FromOwnedHashSet(_shapes),
-            Statistics = new SearchStatistics
-            {
-                TraversedCount = _count,
-                CornerCount = _quarters.Count,
-                HalfCount = _halves.Count,
-                UnswappableShapeCount = _shapes.Count,
-                Elapsed = end - _begin
-            },
-            Diagnostics = _collectDiagnostics
-                ? BuildDiagnostics(runStartTicks)
-                : null
-        };
     }
 
     /// <summary>
@@ -458,7 +539,14 @@ public sealed class UnswappableShapeSearcher
 
             Collections =
             [
-                SnapshotHashSet("_shapes", _shapes),
+                _shapes is not null
+                    ? SnapshotHashSet("_shapes", _shapes)
+                    : new SearchCollectionSnapshot(
+                        "_shapes",
+                        (int)ShapesCount,
+                        0,
+                        _shapesBitset!.EstimatedMemoryBytes(),
+                        -1),
                 SnapshotHashSet("_quarters", _quarters),
                 SnapshotHashSet("_temp", _temp),
                 _processedCombined is null
@@ -522,58 +610,31 @@ public sealed class UnswappableShapeSearcher
     /// </summary>
     private void InitializeCornersAndHalves()
     {
-        long cornerStartTicks = _collectDiagnostics ? Stopwatch.GetTimestamp() : 0;
+        long cornerStartTicks = _diagEnabled ? Stopwatch.GetTimestamp() : 0;
 
         HashSet<ulong> foundQuads = SearchCorners();
 
-        if (_collectDiagnostics)
+        if (_diagEnabled)
             _tickCornerSearch = Stopwatch.GetTimestamp() - cornerStartTicks;
 
         Log($"{DateTime.Now}: 找到角数量为{foundQuads.Count}");
+
+        List<ulong> halfQuads = foundQuads.ToList();
+        List<ulong> precomputedHalves = BuildHalves(halfQuads);
 
         foreach (ulong q in foundQuads)
         {
             _quarters.Add(q);
         }
 
-        long halfStartTicks = _collectDiagnostics ? Stopwatch.GetTimestamp() : 0;
+        long halfStartTicks = _diagEnabled ? Stopwatch.GetTimestamp() : 0;
 
         if (_engine.Config.Part == 4)
         {
-            List<ulong> quads = foundQuads.ToList();
-            int numQuads = quads.Count;
-
-            int total = 1;
-
-            for (int i = 0; i < _engine.Config.Part / 2; i++)
+            foreach (ulong half in precomputedHalves)
             {
-                total *= numQuads;
-            }
-
-            for (int i = 0; i < total; i++)
-            {
-                int idx = i;
-                ulong halfValue = 0UL;
-
-                for (int part = 0; part < _engine.Config.Part / 2; part++)
-                {
-                    int quad = idx % numQuads;
-                    idx /= numQuads;
-
-                    halfValue |= quads[quad] << (2 * part);
-                }
-
-                ulong collapsed = _engine.CollapseValue(halfValue);
-
-                ulong half = ShapeValueOps.EquivalentHalveValue(
-                    collapsed,
-                    _engine.Config,
-                    _engine.Masks);
-
                 if (_halvesIdx.TryAdd(half, _halves.Count))
-                {
                     _halves.Add(half);
-                }
             }
         }
         else
@@ -582,8 +643,52 @@ public sealed class UnswappableShapeSearcher
             _halves.Add(0UL);
         }
 
-        if (_collectDiagnostics)
+        if (_diagEnabled)
             _tickHalfPrecompute = Stopwatch.GetTimestamp() - halfStartTicks;
+    }
+
+    /// <summary>
+    /// 由角集合两两组合出半边（Part == 4：每半边取 2 个角）。
+    /// 与旧项目完全相同的 Collapse + EquivalentHalveValue 顺序。
+    /// </summary>
+    private List<ulong> BuildHalves(List<ulong> quads)
+    {
+        var halves = new List<ulong>();
+        var seen = new HashSet<ulong>();
+
+        int numQuads = quads.Count;
+        int total = 1;
+
+        for (int i = 0; i < _engine.Config.Part / 2; i++)
+        {
+            total *= numQuads;
+        }
+
+        for (int i = 0; i < total; i++)
+        {
+            int idx = i;
+            ulong halfValue = 0UL;
+
+            for (int part = 0; part < _engine.Config.Part / 2; part++)
+            {
+                int quad = idx % numQuads;
+                idx /= numQuads;
+
+                halfValue |= quads[quad] << (2 * part);
+            }
+
+            ulong collapsed = _engine.CollapseValue(halfValue);
+
+            ulong half = ShapeValueOps.EquivalentHalveValue(
+                collapsed,
+                _engine.Config,
+                _engine.Masks);
+
+            if (seen.Add(half))
+                halves.Add(half);
+        }
+
+        return halves;
     }
 
     /// <summary>
@@ -719,7 +824,7 @@ public sealed class UnswappableShapeSearcher
     /// </summary>
     private bool Combinable(ulong value, long? lastHalf = null, int startAngle = 0)
     {
-        if (_collectDiagnostics)
+        if (_diagEnabled)
             _diagCombinableCalls++;
 
         ShapeConfig config = _engine.Config;
@@ -777,10 +882,10 @@ public sealed class UnswappableShapeSearcher
     /// </summary>
     private void ProcessShape(ulong value, bool fromHalfLoop = false)
     {
-        if (_canCancel && (++_cancelCheckCounter & 0xFFF) == 0)
+        if (_canCancel && _parallelism <= 1 && (++_cancelCheckCounter & 0xFFF) == 0)
             _cancellationToken.ThrowIfCancellationRequested();
 
-        if (_collectDiagnostics)
+        if (_diagEnabled)
         {
             _diagProcessShapeCalls++;
 
@@ -799,17 +904,17 @@ public sealed class UnswappableShapeSearcher
          *   要么该值后来变成可交换、会被 Combinable 提前挡掉；
          * 唯一不可省的副作用是遍历计数，所以重复时只补计数。
          */
-        if (fromHalfLoop && _processedCombined is not null)
+        if (fromHalfLoop && _parallelism <= 1 && _processedCombined is not null)
         {
             if (!_processedCombined.Add(value))
             {
-                if (_collectDiagnostics)
+                if (_diagEnabled)
                     _diagDedupHits++;
 
-                _count += ShapeValueOps.CountEquivalentShapesFast(
+                AddTraversed(ShapeValueOps.CountEquivalentShapesFast(
                     value,
                     _engine.Config,
-                    _engine.Masks);
+                    _engine.Masks));
 
                 ReportTraversalProgressIfDue();
 
@@ -827,7 +932,7 @@ public sealed class UnswappableShapeSearcher
         ShapeConfig config = _engine.Config;
         ShapeMasks masks = _engine.Masks;
 
-        bool sample = _collectDiagnostics && (_diagProcessShapeCalls & 0x7F) == 0;
+        bool sample = _diagEnabled && (_diagProcessShapeCalls & 0x7F) == 0;
         long sampleStart = sample ? Stopwatch.GetTimestamp() : 0;
 
         if (sample)
@@ -849,11 +954,11 @@ public sealed class UnswappableShapeSearcher
             rotations[angle] = ShapeValueOps.RotateValue(value, angle, config, masks);
         }
 
-        _count += ShapeValueOps.CountEquivalentShapesFromRotations(
+        AddTraversed(ShapeValueOps.CountEquivalentShapesFromRotations(
             rotations,
             value,
             config,
-            masks);
+            masks));
 
         ReportTraversalProgressIfDue();
 
@@ -866,7 +971,7 @@ public sealed class UnswappableShapeSearcher
         // quarter 收集。
         for (int angle = 0; angle < config.Part; angle++)
         {
-            _quarters.Add(rotations[angle] & masks.MaskCorner);
+            AddQuarter(rotations[angle] & masks.MaskCorner);
         }
 
         if (sample)
@@ -880,7 +985,7 @@ public sealed class UnswappableShapeSearcher
         {
             ulong cut = _engine.CutValue(rotations[angle]);
 
-            if (_collectDiagnostics)
+            if (_diagEnabled)
                 _diagCutCalls++;
 
             ulong half = ShapeValueOps.EquivalentHalveValue(
@@ -888,7 +993,7 @@ public sealed class UnswappableShapeSearcher
                 config,
                 masks);
 
-            if (_halvesIdx.TryAdd(half, _halves.Count))
+            if (AddHalf(half))
             {
                 _halves.Add(half);
             }
@@ -938,12 +1043,12 @@ public sealed class UnswappableShapeSearcher
                 if (sample)
                     _tickDiagStack += Stopwatch.GetTimestamp() - stackStart;
 
-                if (_collectDiagnostics)
+                if (_diagEnabled)
                     _diagStackCalls++;
 
                 if (stack == value)
                 {
-                    if (_collectDiagnostics)
+                    if (_diagEnabled)
                         _diagStackSameValue++;
 
                     if (!selfCombinableByConstruction && !selfEnqueued)
@@ -965,7 +1070,7 @@ public sealed class UnswappableShapeSearcher
         if (sample)
             _tickDiagPin += Stopwatch.GetTimestamp() - pinStart;
 
-        if (_collectDiagnostics)
+        if (_diagEnabled)
             _diagPinCalls++;
 
         if (pin == value)
@@ -987,7 +1092,7 @@ public sealed class UnswappableShapeSearcher
         if (sample)
             _tickDiagCrystal += Stopwatch.GetTimestamp() - crystalStart;
 
-        if (_collectDiagnostics)
+        if (_diagEnabled)
             _diagCrystallizeCalls++;
 
         if (crystal == value)
@@ -1003,6 +1108,573 @@ public sealed class UnswappableShapeSearcher
         _diagSamplingProcess = false;
     }
 
+    // =========================
+    // visited（_shapes）的统一访问
+    // =========================
+
+    private long ShapesCount => _shapes is not null ? _shapes.Count : _shapesBitset!.Count;
+
+    private long ShapesQueuedCount =>
+        _shapes is not null ? _shapes.QueuedCount : _shapesBitset!.QueuedCount;
+
+    private long ShapesEstimatedMemoryBytes() =>
+        _shapes is not null ? _shapes.EstimatedMemoryBytes() : _shapesBitset!.EstimatedMemoryBytes();
+
+    private bool ShapesAddQueued(ulong value)
+    {
+        if (_shapes is not null)
+            return _shapes.AddQueued(value);
+
+        bool added = _shapesBitset!.TryAddQueued(value);
+
+        if (added)
+            _shapeOrderLog?.Add(value);
+
+        return added;
+    }
+
+    private bool ShapesTryClearQueued(ulong value)
+    {
+        return _shapes is not null
+            ? _shapes.TryClearQueued(value)
+            : _shapesBitset!.TryClearQueued(value);
+    }
+
+    private bool ShapesRemove(ulong value)
+    {
+        if (_shapes is not null)
+            return _shapes.Remove(value);
+
+        bool removed = _shapesBitset!.TryRemove(value);
+
+        if (removed)
+            _shapeOrderLog?.Remove(value);
+
+        return removed;
+    }
+
+    private void AddTraversed(long delta)
+    {
+        _count += delta;
+    }
+
+    /// <summary>
+    /// quarter 收集（提交阶段串行执行，无并发）。
+    /// </summary>
+    private void AddQuarter(ulong quarter)
+    {
+        _quarters.Add(quarter);
+    }
+
+    /// <summary>
+    /// 半边收集（提交阶段串行执行，无并发）。
+    /// </summary>
+    private bool AddHalf(ulong half)
+    {
+        return _halvesIdx.TryAdd(half, _halves.Count);
+    }
+
+    /// <summary>
+    /// 结果集合：
+    /// - 哈希模式直接接管 _shapes；
+    /// - 位集模式优先按「操作顺序日志」重放旧哈希布局（保证 shapes-raw 逐字节一致）；
+    /// - 日志超预算时退化为升序插入（raw 顺序不同，但集合相同）。
+    /// </summary>
+    private ShapeSet BuildUnswappableShapeSet()
+    {
+        if (_shapes is not null)
+            return ShapeSet.FromOwnedHashSet(_shapes);
+
+        ULongHashSet? replayed = _shapeOrderLog?.Replay(_options.ShapeSetInitialCapacity);
+
+        if (replayed is not null)
+        {
+            if (replayed.Count != ShapesCount)
+            {
+                Log(
+                    $"{DateTime.Now}: 警告：位集顺序重放计数不一致（{replayed.Count} != {ShapesCount}），" +
+                    "shapes-raw 可能无法逐字节复现。");
+            }
+
+            return ShapeSet.FromOwnedHashSet(replayed);
+        }
+
+        if (_shapeOrderLog is not null && !_shapeOrderLog.IsComplete)
+        {
+            Log(
+                $"{DateTime.Now}: 提示：位集操作顺序日志超过预算，shapes-raw 将按升序写出" +
+                "（集合与正确性不受影响）。");
+        }
+
+        var set = new ULongHashSet(
+            (int)Math.Min(int.MaxValue, Math.Max(16, ShapesCount)));
+
+        foreach (ulong value in _shapesBitset!.EnumerateValues())
+            set.Add(value);
+
+        return ShapeSet.FromOwnedHashSet(set);
+    }
+
+    /// <summary>
+    /// 串行+位集模式使用的操作顺序日志。
+    ///
+    /// 只记录会改变旧哈希表布局的操作：
+    /// - 成功插入（AddQueued 返回 true）；
+    /// - 成功删除（Remove 返回 true）。
+    /// TryClearQueued 只翻 queued 标记，不影响槽位，不记录。
+    ///
+    /// 编码：
+    /// - keyBits &lt;= 32 时插入值用 uint 存（4q4l 约 8 MB）；
+    /// - 其它规格用 ulong；
+    /// - 删除很少（4q4l 只有 1 次），单独记「删前已插入多少个」+ 值。
+    ///
+    /// 超预算时整体丢弃并标记 incomplete，避免为了顺序把 4q5l 的内存又吃回去。
+    /// </summary>
+    private sealed class ShapeOrderLog
+    {
+        private readonly List<uint>? _adds32;
+        private readonly List<ulong>? _adds64;
+        private readonly List<(int Position, ulong Value)> _removals = [];
+        private readonly int _capacity;
+        private int _opCount;
+        private bool _complete = true;
+
+        public ShapeOrderLog(int capacity, int keyBits)
+        {
+            _capacity = capacity;
+
+            if (capacity <= 0 || keyBits > 63)
+            {
+                _complete = false;
+                return;
+            }
+
+            int initial = Math.Min(capacity, 1 << 20);
+
+            if (keyBits <= 32)
+                _adds32 = new List<uint>(initial);
+            else
+                _adds64 = new List<ulong>(initial);
+        }
+
+        public bool IsComplete => _complete;
+
+        public void Add(ulong value)
+        {
+            if (!_complete)
+                return;
+
+            if (_opCount >= _capacity)
+            {
+                Overflow();
+                return;
+            }
+
+            if (_adds32 is not null)
+                _adds32.Add((uint)value);
+            else
+                _adds64!.Add(value);
+
+            _opCount++;
+        }
+
+        public void Remove(ulong value)
+        {
+            if (!_complete)
+                return;
+
+            if (_opCount >= _capacity)
+            {
+                Overflow();
+                return;
+            }
+
+            int position = _adds32?.Count ?? _adds64!.Count;
+
+            _removals.Add((position, value));
+            _opCount++;
+        }
+
+        private void Overflow()
+        {
+            _complete = false;
+            _adds32?.Clear();
+            _adds64?.Clear();
+            _removals.Clear();
+        }
+
+        public ULongHashSet? Replay(int initialCapacity)
+        {
+            if (!_complete)
+                return null;
+
+            var set = new ULongHashSet(initialCapacity);
+
+            int removalIndex = 0;
+            int position = 0;
+
+            ApplyRemovalsAt(set, position, ref removalIndex);
+
+            if (_adds32 is not null)
+            {
+                foreach (uint value in _adds32)
+                {
+                    set.Add(value);
+                    position++;
+                    ApplyRemovalsAt(set, position, ref removalIndex);
+                }
+            }
+            else if (_adds64 is not null)
+            {
+                foreach (ulong value in _adds64)
+                {
+                    set.Add(value);
+                    position++;
+                    ApplyRemovalsAt(set, position, ref removalIndex);
+                }
+            }
+
+            ApplyRemovalsAt(set, position, ref removalIndex);
+
+            return set;
+        }
+
+        private void ApplyRemovalsAt(
+            ULongHashSet set,
+            int position,
+            ref int removalIndex)
+        {
+            while (removalIndex < _removals.Count
+                   && _removals[removalIndex].Position == position)
+            {
+                set.Remove(_removals[removalIndex].Value);
+                removalIndex++;
+            }
+        }
+    }
+
+    // =========================
+    // 并行主循环（Part == 4）
+    // =========================
+
+    /// <summary>
+    /// 并行 BFS（精确版）：
+    /// 逐 i 处理，保证与串行完全相同的判定顺序与半边发现顺序。
+    ///
+    /// 关键观察：
+    /// - `Combinable(value, lastHalf: i)` 只接受两个半边下标都 &lt; i 的分解；
+    ///   处理 i 期间新发现的半边下标一定 &gt;= i + 1，因此**不会**影响当前 i 的判定；
+    /// - ProcessShape 的「纯计算」（旋转 / 等价计数 / Cut / Stack / Pin / Crystallize）
+    ///   只依赖 value 本身，可以提前并行算好；
+    /// - 「状态写入」（_count / quarter / half / Enqueue）必须严格按 j 顺序串行执行，
+    ///   否则 Enqueue 看到的半边集合与串行不同，会多入队/少入队。
+    ///
+    /// 因此每个 i：
+    /// 1. 并行算所有 (i, j, variant) 的 Combinable + canonical；
+    /// 2. 并行算每个候选的 ShapeWork；
+    /// 3. 串行按 j 顺序做 _temp / _shapes 判定并立刻 Apply ShapeWork（保持原顺序）。
+    ///
+    /// 结果：集合、遍历计数、半边顺序、甚至 shapes-raw 顺序都与串行一致。
+    /// </summary>
+    private void RunParallelMainLoop()
+    {
+        while (_queue.Count > 0 || _nextHalf < _halves.Count)
+        {
+            if (_canCancel)
+                _cancellationToken.ThrowIfCancellationRequested();
+
+            if (_maxShapes > 0 && ShapesCount >= _maxShapes)
+            {
+                _stoppedByLimit = true;
+                break;
+            }
+
+            if (_nextHalf < _halves.Count)
+            {
+                ProcessHalfIndex(_nextHalf);
+                _nextHalf++;
+            }
+            else
+            {
+                // 队列阶段保持串行：与串行实现完全相同的出队 / 判定。
+                ulong value = _queue.Dequeue();
+
+                if (ShapesTryClearQueued(value))
+                    ProcessShape(value, fromHalfLoop: false);
+            }
+
+            ReportTraversalProgressIfDue();
+        }
+    }
+
+    /// <summary>
+    /// 处理一个 i：先并行做纯计算，再按 j 顺序串行提交状态。
+    /// </summary>
+    private void ProcessHalfIndex(int index)
+    {
+        ulong half = _halves[index];
+
+        Span<ulong> variants = stackalloc ulong[2];
+
+        int variantCount = ShapeValueOps.GetEquivalentHalfVariantsRotated(
+            half,
+            _engine.Config,
+            _engine.Masks,
+            variants);
+
+        ulong cutMask = _engine.Masks.MaskCut;
+        ulong variantBits = variants[0] | (variantCount > 1 ? variants[1] : 0UL);
+        int startAngle = (variantBits & cutMask) == 0 ? 1 : 0;
+
+        int slots = (index + 1) * variantCount;
+
+        ulong[] combinedBuffer = System.Buffers.ArrayPool<ulong>.Shared.Rent(slots);
+        bool[] combinableFlags = System.Buffers.ArrayPool<bool>.Shared.Rent(slots);
+
+        ulong variant0 = variants[0];
+        ulong variant1 = variantCount > 1 ? variants[1] : 0UL;
+
+        void Generate(int start, int end)
+        {
+            for (int j = start; j < end; j++)
+            {
+                ulong other = _halves[j];
+                int offset = j * variantCount;
+
+                for (int vi = 0; vi < variantCount; vi++)
+                {
+                    ulong variant = vi == 0 ? variant0 : variant1;
+                    ulong combined = variant | other;
+                    bool combinable = Combinable(combined, index, startAngle);
+
+                    combinableFlags[offset + vi] = combinable;
+
+                    if (!combinable)
+                    {
+                        combinedBuffer[offset + vi] = ShapeValueOps.EquivalentShapeValue(
+                            combined,
+                            _engine.Config,
+                            _engine.Masks);
+
+                        if (_diagEnabled)
+                            _diagCanonicalizeCalls++;
+                    }
+                }
+            }
+        }
+
+        const int parallelThreshold = 512;
+
+        if (index + 1 >= parallelThreshold)
+        {
+            Parallel.For(0, index + 1, j => Generate(j, j + 1));
+        }
+        else
+        {
+            Generate(0, index + 1);
+        }
+
+        if (_diagEnabled)
+            _diagHalfPairCandidates += (long)(index + 1) * variantCount;
+
+        /*
+         * 纯计算：为所有「组合后不可交换」的候选提前算好 ShapeWork。
+         * 这里会多算一部分随后被 _temp 去重掉的候选（约 15%），换取并行度。
+         */
+        int part = _engine.Config.Part;
+        int maxEnqueues = _singleLayerShapes.Count + 2;
+
+        long[] workCounts = System.Buffers.ArrayPool<long>.Shared.Rent(slots);
+        ulong[] workQuarters = System.Buffers.ArrayPool<ulong>.Shared.Rent(slots * part);
+        ulong[] workCuts = System.Buffers.ArrayPool<ulong>.Shared.Rent(slots * part);
+        ulong[] workEnqueues = System.Buffers.ArrayPool<ulong>.Shared.Rent(slots * maxEnqueues);
+        int[] workEnqueueCounts = System.Buffers.ArrayPool<int>.Shared.Rent(slots);
+
+        void ComputeRange(int start, int end)
+        {
+            for (int k = start; k < end; k++)
+            {
+                if (combinableFlags[k])
+                    continue;
+
+                ComputeShapeWork(
+                    combinedBuffer[k],
+                    k,
+                    part,
+                    maxEnqueues,
+                    workCounts,
+                    workQuarters,
+                    workCuts,
+                    workEnqueues,
+                    workEnqueueCounts);
+            }
+        }
+
+        if (slots >= parallelThreshold)
+        {
+            Parallel.For(0, slots, k => ComputeRange(k, k + 1));
+        }
+        else
+        {
+            ComputeRange(0, slots);
+        }
+
+        // 串行提交：顺序与串行算法逐条一致。
+        _temp.Clear();
+
+        for (int k = 0; k < slots; k++)
+        {
+            if (combinableFlags[k])
+                continue;
+
+            ulong eq = combinedBuffer[k];
+
+            if (!_temp.Add(eq))
+                continue;
+
+            if (ShapesTryClearQueued(eq))
+            {
+                ShapesRemove(eq);
+                ApplyShapeWork(k, part, workCounts, workQuarters, workCuts, workEnqueues, workEnqueueCounts);
+            }
+            else if (!ShapesRemove(eq))
+            {
+                ApplyShapeWork(k, part, workCounts, workQuarters, workCuts, workEnqueues, workEnqueueCounts);
+            }
+        }
+
+        if (_diagEnabled && _temp.Count > _maxTempCount)
+            _maxTempCount = _temp.Count;
+
+        System.Buffers.ArrayPool<ulong>.Shared.Return(combinedBuffer);
+        System.Buffers.ArrayPool<bool>.Shared.Return(combinableFlags);
+        System.Buffers.ArrayPool<long>.Shared.Return(workCounts);
+        System.Buffers.ArrayPool<ulong>.Shared.Return(workQuarters);
+        System.Buffers.ArrayPool<ulong>.Shared.Return(workCuts);
+        System.Buffers.ArrayPool<ulong>.Shared.Return(workEnqueues);
+        System.Buffers.ArrayPool<int>.Shared.Return(workEnqueueCounts);
+    }
+
+    /// <summary>
+    /// 计算 ProcessShape 的纯部分（不写任何共享状态）。
+    /// 与 ProcessShape(fromHalfLoop: true) 的计算顺序逐项对应。
+    /// </summary>
+    private void ComputeShapeWork(
+        ulong value,
+        int slot,
+        int part,
+        int maxEnqueues,
+        long[] workCounts,
+        ulong[] workQuarters,
+        ulong[] workCuts,
+        ulong[] workEnqueues,
+        int[] workEnqueueCounts)
+    {
+        ShapeConfig config = _engine.Config;
+        ShapeMasks masks = _engine.Masks;
+
+        Span<ulong> rotations = stackalloc ulong[part];
+
+        rotations[0] = value;
+
+        for (int angle = 1; angle < part; angle++)
+            rotations[angle] = ShapeValueOps.RotateValue(value, angle, config, masks);
+
+        workCounts[slot] = ShapeValueOps.CountEquivalentShapesFromRotations(
+            rotations,
+            value,
+            config,
+            masks);
+
+        int quarterBase = slot * part;
+
+        for (int angle = 0; angle < part; angle++)
+            workQuarters[quarterBase + angle] = rotations[angle] & masks.MaskCorner;
+
+        for (int angle = 0; angle < part; angle++)
+        {
+            ulong cut = _engine.CutValue(rotations[angle]);
+
+            workCuts[quarterBase + angle] = ShapeValueOps.EquivalentHalveValue(
+                cut,
+                config,
+                masks);
+        }
+
+        ulong emptyMask = BitShapeOps.Find(value, ShapeType.Empty, config, masks);
+
+        int enqueueBase = slot * maxEnqueues;
+        int enqueueCount = 0;
+
+        bool topLayerHasEmpty = (emptyMask & masks.MaskBottomLayerTop) != 0;
+
+        if (topLayerHasEmpty)
+        {
+            foreach (ulong pieceValue in _singleLayerShapes)
+            {
+                ulong stack = _engine.QuickStackWithEmptyValue(value, pieceValue, emptyMask);
+
+                // fromHalfLoop == true：selfCombinableByConstruction，stack == value 时直接跳过。
+                if (stack != value)
+                    workEnqueues[enqueueBase + enqueueCount++] = stack;
+            }
+        }
+
+        ulong pin = _engine.PinValue(value);
+
+        if (pin != value)
+            workEnqueues[enqueueBase + enqueueCount++] = pin;
+
+        ulong crystal = _engine.CrystallizeValue(value);
+
+        if (crystal != value)
+            workEnqueues[enqueueBase + enqueueCount++] = crystal;
+
+        workEnqueueCounts[slot] = enqueueCount;
+    }
+
+    /// <summary>
+    /// 串行提交一个 ShapeWork：顺序与 ProcessShape(fromHalfLoop: true) 完全一致。
+    /// </summary>
+    private void ApplyShapeWork(
+        int slot,
+        int part,
+        long[] workCounts,
+        ulong[] workQuarters,
+        ulong[] workCuts,
+        ulong[] workEnqueues,
+        int[] workEnqueueCounts)
+    {
+        AddTraversed(workCounts[slot]);
+
+        if (_diagEnabled)
+        {
+            _diagProcessShapeCalls++;
+            _diagProcessShapeFromHalfLoop++;
+        }
+
+        ReportTraversalProgressIfDue();
+
+        int baseIndex = slot * part;
+
+        for (int angle = 0; angle < part; angle++)
+            AddQuarter(workQuarters[baseIndex + angle]);
+
+        for (int angle = 0; angle < part; angle++)
+        {
+            ulong half = workCuts[baseIndex + angle];
+
+            if (AddHalf(half))
+                _halves.Add(half);
+        }
+
+        int enqueueBase = slot * (_singleLayerShapes.Count + 2);
+        int enqueueCount = workEnqueueCounts[slot];
+
+        for (int i = 0; i < enqueueCount; i++)
+            Enqueue(workEnqueues[enqueueBase + i]);
+    }
+
     /// <summary>
     /// 按 PerLogCount 上报进度；与原实现完全相同的触发条件。
     /// </summary>
@@ -1015,14 +1687,14 @@ public sealed class UnswappableShapeSearcher
 
         Log(
             $"{DateTime.Now}: 当前已遍历{_count}个图形，{_quarters.Count}个角，{_nextHalf}/{_halves.Count}个半边，" +
-            $"{_shapes.QueuedCount}/{_queue.Count}/{_shapes.Count}个图形");
+            $"{ShapesQueuedCount}/{_queue.Count}/{ShapesCount}个图形");
 
         ReportProgress(
             SearchPhase.ShapeSearch,
             _count,
             _quarters.Count,
             _halves.Count,
-            _shapes.Count,
+            (int)ShapesCount,
             _queue.Count);
     }
 
@@ -1041,7 +1713,7 @@ public sealed class UnswappableShapeSearcher
 
     private void EnqueueCore(ulong value)
     {
-        if (_collectDiagnostics)
+        if (_diagEnabled)
             _diagEnqueueCalls++;
 
         /*
@@ -1054,13 +1726,13 @@ public sealed class UnswappableShapeSearcher
 
             if (_combinableCache[slot] == ((value << 1) | 1UL))
             {
-                if (_collectDiagnostics)
+                if (_diagEnabled)
                     _diagCombinableCacheHits++;
 
                 return;
             }
 
-            if (_collectDiagnostics)
+            if (_diagEnabled)
                 _diagCombinableCacheMisses++;
         }
 
@@ -1075,13 +1747,11 @@ public sealed class UnswappableShapeSearcher
             _engine.Config,
             _engine.Masks);
 
-        if (_collectDiagnostics)
+        if (_diagEnabled)
             _diagCanonicalizeCalls++;
 
-        if (_shapes.AddQueued(eq))
-        {
+        if (ShapesAddQueued(eq))
             _queue.Enqueue(eq);
-        }
     }
 
     /// <summary>

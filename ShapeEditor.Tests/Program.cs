@@ -211,6 +211,16 @@ internal static class Program
             ("迁移P1:搜索服务 Simplified", MigrationP1Tests.SearchServiceSimplifiedDatasetRuns),
             ("迁移P1:搜索服务取消令牌", MigrationP1Tests.SearchServicePreCanceledThrows),
 
+            // 分层位集 visited（docs/search-optimization-plan.md）。
+            ("位集:随机百万与 HashSet 一致", HierarchicalBitsetTests.RandomMillionMatchesHashSet),
+            ("位集:枚举升序且完整", HierarchicalBitsetTests.EnumerationIsAscendingAndComplete),
+            ("位集:越界高位掩码", HierarchicalBitsetTests.OutOfRangeBitsAreMasked),
+            ("位集:层数可配置", HierarchicalBitsetTests.CustomLayerConfigurationsAgree),
+            ("位集:8 线程并发插入不重不漏", HierarchicalBitsetTests.ConcurrentInsertsAreExact),
+            ("位集:2bit 状态机与模型一致", HierarchicalBitsetTests.TwoStateOperationsMatchModel),
+            ("位集:键空间随尺寸", HierarchicalBitsetTests.KeySpaceFollowsShapeDimensions),
+            ("搜索:哈希/位集/并行三模式 4q2l 一致", HierarchicalBitsetTests.SearchModesAgreeOnTinyConfig),
+
             // P2 迁移：CLI 命令级测试（外壳，不重复服务层用例）。
             ("CLI:4q5l 未加 --allow-huge 被拒绝", CliCommandTests.SearchRejects4q5lWithoutAllowHuge),
             ("CLI:4q5l dry-run 放行且不写文件", CliCommandTests.Search4q5lDryRunIsAllowedWithoutWriting),
@@ -578,6 +588,9 @@ internal static class Program
 
                     Console.WriteLine($"  FAIL  {name}");
                     Console.WriteLine($"        {exception.Message}");
+
+                    if (Environment.GetEnvironmentVariable("SHAPE_TEST_STACK") == "1")
+                        Console.WriteLine(exception);
                 }
             }
         }

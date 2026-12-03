@@ -222,12 +222,13 @@ public sealed class ULongLongMap : IEnumerable<KeyValuePair<ulong, long>>
 
         while (true)
         {
-            byte state = _states[index];
+            // Volatile 读保证在混合读写场景下也能看到完整发布（与位集并行路径配合）。
+            byte state = Volatile.Read(ref _states[index]);
 
             if (state == Empty)
                 return -1;
 
-            if (state == Occupied && _keys[index] == key)
+            if (state == Occupied && Volatile.Read(ref _keys[index]) == key)
                 return index;
 
             index++;
