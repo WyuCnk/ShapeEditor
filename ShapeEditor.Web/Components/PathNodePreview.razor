@@ -18,25 +18,34 @@
     [Parameter]
     public ShapeDocument Document { get; set; } = null!;
 
+    /// <summary>竖式图字形语言：中文 图 / 顶 / 晶，English S / P / c。</summary>
+    [Parameter]
+    public GlyphLanguage Language { get; set; } = GlyphLanguage.Chinese;
+
     private ElementReference _canvas;
 
     private ShapeDocument? _rendered;
+
+    private GlyphLanguage _renderedLanguage;
 
     protected override async Task OnAfterRenderAsync(
         bool firstRender)
     {
         if (Document is null ||
-            ReferenceEquals(Document, _rendered))
+            (ReferenceEquals(Document, _rendered) &&
+             _renderedLanguage == Language))
         {
             return;
         }
 
         _rendered = Document;
 
+        _renderedLanguage = Language;
+
         await JS.InvokeVoidAsync(
             "shapeGrid.renderAnalysisPreview",
             _canvas,
-            ShapeCanvasState.Create(Document),
+            ShapeCanvasState.Create(Document, Language),
             CardMetrics.CellSize);
     }
 }

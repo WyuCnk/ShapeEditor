@@ -17,20 +17,32 @@
     [Parameter]
     public string? CssClass { get; set; }
 
+    /// <summary>
+    /// 竖式图字形语言：中文「图 / 顶 / 晶」或 English「S / P / c」。
+    /// 由页面按「竖式图」语言设置传入，默认中文。
+    /// </summary>
+    [Parameter]
+    public GlyphLanguage Language { get; set; } = GlyphLanguage.Chinese;
+
     private ElementReference _canvas;
 
     private ShapeDocument? _rendered;
+
+    private GlyphLanguage _renderedLanguage;
 
     protected override async Task OnAfterRenderAsync(
         bool firstRender)
     {
         if (Document is null ||
-            ReferenceEquals(Document, _rendered))
+            (ReferenceEquals(Document, _rendered) &&
+             _renderedLanguage == Language))
         {
             return;
         }
 
         _rendered = Document;
+
+        _renderedLanguage = Language;
 
         /*
          * 画布刚插入 DOM 时可能还没有尺寸，
@@ -39,7 +51,7 @@
         await JS.InvokeVoidAsync(
             "shapeGrid.renderWhenSized",
             _canvas,
-            ShapeCanvasState.Create(Document));
+            ShapeCanvasState.Create(Document, Language));
     }
 
     private string GetCanvasClass()

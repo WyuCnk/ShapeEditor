@@ -1,5 +1,6 @@
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Theme;
+using ShapeEditor.Presentation.Localization;
 using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Presentation.Export;
@@ -30,6 +31,12 @@ public sealed class ShapeCanvasState
     public float PanY { get; init; }
 
     /// <summary>
+    /// 单元格字形语言：<c>zh</c>（图 / 顶 / 晶）或 <c>en</c>（S / P / c）。
+    /// 与 <see cref="DisplayLanguageCodes"/> 保持一致，shape-grid.js 直接读这个字段。
+    /// </summary>
+    public string Language { get; init; } = DisplayLanguageCodes.Chinese;
+
+    /// <summary>
     /// 调色板与尺寸常量，来自 ShapeEditor.Core。
     /// </summary>
     public ShapeThemeData Theme { get; init; } = ShapeThemeData.Default;
@@ -38,14 +45,29 @@ public sealed class ShapeCanvasState
 
     /// <summary>
     /// 竖式图的第一行是最高层，因此行号需要反向映射。
+    /// 字形默认中文（与 <see cref="DisplayLanguageSettings"/> 的默认值一致）。
     /// </summary>
     public static ShapeCanvasState Create(
         ShapeDocument document)
     {
+        return Create(document, GlyphLanguage.Chinese);
+    }
+
+    /// <summary>
+    /// 按指定字形语言创建快照；页面与导出图各自传自己的语言。
+    /// </summary>
+    public static ShapeCanvasState Create(
+        ShapeDocument document,
+        GlyphLanguage language)
+    {
         var state = new ShapeCanvasState
         {
             Rows = document.LayerCount,
-            Columns = document.PartCount
+            Columns = document.PartCount,
+            Language = DisplayLanguageCodes.ToCode(
+                language == GlyphLanguage.Chinese
+                    ? DisplayLanguage.Chinese
+                    : DisplayLanguage.English)
         };
 
         for (int visualRow = 0;
@@ -67,7 +89,7 @@ public sealed class ShapeCanvasState
                     {
                         Type = CellGlyph.KindName(cell.Type),
                         ColorCode = cell.ColorCode,
-                        Text = cell.ToDisplayText()
+                        Text = CellGlyph.For(cell.Type, language)
                     });
             }
         }

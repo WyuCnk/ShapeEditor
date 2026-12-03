@@ -153,6 +153,20 @@
                    Keyboard="Numeric"
                    Completed="OnMaxLayersChanged" />
 
+            <Button x:Name="DiagramLanguageButton"
+                    Text="图：中"
+                    FontSize="12"
+                    HeightRequest="32"
+                    CornerRadius="8"
+                    Clicked="OnToggleDiagramLanguage" />
+
+            <Button x:Name="ExportLanguageButton"
+                    Text="导出：中"
+                    FontSize="12"
+                    HeightRequest="32"
+                    CornerRadius="8"
+                    Clicked="OnToggleExportLanguage" />
+
             <Button Text="导出图片"
                     FontSize="12"
                     HeightRequest="32"

@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Theme;
+using ShapeEditor.Presentation.Styling;
 using ShapeEditor.Wpf.Rendering;
 
 namespace ShapeEditor.Wpf.Controls;
@@ -95,6 +96,19 @@ public sealed class ShapeGridView : FrameworkElement
                 null,
                 FrameworkPropertyMetadataOptions.AffectsRender,
                 OnSelectionChanged));
+
+    /// <summary>
+    /// 单元格字形语言；变化时丢弃缓存并重绘。
+    /// </summary>
+    public static readonly DependencyProperty CellLanguageProperty =
+        DependencyProperty.Register(
+            nameof(CellLanguage),
+            typeof(GlyphLanguage),
+            typeof(ShapeGridView),
+            new FrameworkPropertyMetadata(
+                GlyphLanguage.Chinese,
+                FrameworkPropertyMetadataOptions.AffectsRender,
+                OnLanguageChanged));
 
     public static readonly DependencyProperty IsInteractiveProperty =
         DependencyProperty.Register(
@@ -199,6 +213,15 @@ public sealed class ShapeGridView : FrameworkElement
     }
 
     /// <summary>
+    /// 单元格字形语言：中文 图 / 顶 / 晶，English S / P / c。
+    /// </summary>
+    public GlyphLanguage CellLanguage
+    {
+        get => (GlyphLanguage)GetValue(CellLanguageProperty);
+        set => SetValue(CellLanguageProperty, value);
+    }
+
+    /// <summary>
     /// 为 false 时只显示，不响应鼠标。
     /// </summary>
     public bool IsInteractive
@@ -271,7 +294,8 @@ public sealed class ShapeGridView : FrameworkElement
             GridMetrics.CellHeight,
             SelectedLayer,
             SelectedPart,
-            ShowGrid);
+            ShowGrid,
+            CellLanguage);
 
         (double originX, double originY, double scale) = GetLayout(document);
 
@@ -600,6 +624,15 @@ public sealed class ShapeGridView : FrameworkElement
     }
 
     private static void OnSelectionChanged(
+        DependencyObject d,
+        DependencyPropertyChangedEventArgs e)
+    {
+        ((ShapeGridView)d)._drawing = null;
+
+        ((ShapeGridView)d).InvalidateVisual();
+    }
+
+    private static void OnLanguageChanged(
         DependencyObject d,
         DependencyPropertyChangedEventArgs e)
     {

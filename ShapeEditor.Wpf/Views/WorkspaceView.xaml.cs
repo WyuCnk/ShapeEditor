@@ -160,6 +160,22 @@ public partial class WorkspaceView : UserControl
         ViewModel?.SetMode(Core.Physics.CollapseMode.FloorOnly);
     }
 
+    /// <summary>切换竖式图语言；缩略图与文本行立即重建。</summary>
+    private void OnToggleDiagramLanguage(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ViewModel?.ToggleDiagramLanguage();
+    }
+
+    /// <summary>切换导出图语言；只影响之后的「导出图片」。</summary>
+    private void OnToggleExportLanguage(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ViewModel?.ToggleExportLanguage();
+    }
+
     /// <summary>
     /// 分析选中节点或选中素材：把短代码与原始尺寸交给同一个分析窗口。
     /// </summary>

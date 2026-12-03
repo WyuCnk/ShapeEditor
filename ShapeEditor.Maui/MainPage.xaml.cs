@@ -3,6 +3,7 @@ using Microsoft.Maui.Graphics;
 using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Services;
+using ShapeEditor.Maui.Services;
 
 namespace ShapeEditor.Maui;
 
@@ -241,6 +242,10 @@ public partial class MainPage : ContentPage
     {
         InitializeComponent();
 
+        DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
+
+        ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
+
         ShapeGraphicsView.Drawable =
             _shapeDrawable;
 
@@ -255,6 +260,28 @@ public partial class MainPage : ContentPage
     }
 
     #endregion
+
+    /// <summary>切换竖式图语言；编辑器画布与说明文字立即按新字形重绘。</summary>
+    private void OnToggleDiagramLanguage(
+        object? sender,
+        EventArgs e)
+    {
+        DisplayLanguageStore.ToggleDiagram();
+
+        DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
+
+        RefreshShapeGrid();
+    }
+
+    /// <summary>切换导出图语言；只影响之后的导出 / 分享图片。</summary>
+    private void OnToggleExportLanguage(
+        object? sender,
+        EventArgs e)
+    {
+        DisplayLanguageStore.ToggleExport();
+
+        ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
+    }
 
     #region 输入校验
 

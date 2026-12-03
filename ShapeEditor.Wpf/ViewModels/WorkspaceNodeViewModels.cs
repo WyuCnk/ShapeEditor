@@ -3,6 +3,7 @@ using System.Windows.Media;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Workspaces;
 using ShapeEditor.Wpf.Rendering;
+using ShapeEditor.Wpf.Services;
 
 namespace ShapeEditor.Wpf.ViewModels;
 
@@ -51,7 +52,8 @@ public sealed class WorkspaceNodeViewModel : ObservableObject
                 ShapeGridDrawing.Build(
                     document,
                     WorkspaceLayout.CellSize,
-                    WorkspaceLayout.CellSize));
+                    WorkspaceLayout.CellSize,
+                    language: DisplayLanguageStore.DiagramGlyphs));
 
         _isSelected = isSelected;
     }

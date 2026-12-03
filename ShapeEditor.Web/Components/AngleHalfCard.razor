@@ -26,7 +26,8 @@
         <AngleWorkNodeChain Nodes="Half.Nodes"
                             Edges="Half.Edges"
                             Width="Half.GraphWidth"
-                            Height="Half.GraphHeight" />
+                            Height="Half.GraphHeight"
+                            Language="Language" />
     }
 
     @* Note 步骤只作为文字说明，不画节点。 *@
@@ -76,4 +77,8 @@
     /// <summary>当前角（0 起），只用于 DOM 的 data 属性。</summary>
     [Parameter]
     public int Column { get; set; }
+
+    /// <summary>节点预览的字形语言（跟随「竖式图」设置）。</summary>
+    [Parameter]
+    public GlyphLanguage Language { get; set; } = GlyphLanguage.Chinese;
 }

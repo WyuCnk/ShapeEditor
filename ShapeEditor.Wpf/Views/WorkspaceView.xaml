@@ -271,6 +271,18 @@
 
 
             <Button Style="{StaticResource MiniButton}"
+                    Content="{Binding DiagramLanguageText}"
+                    ToolTip="切换竖式图、图例与说明文字的语言"
+                    Click="OnToggleDiagramLanguage"
+                    Margin="0,0,4,0" />
+
+            <Button Style="{StaticResource MiniButton}"
+                    Content="{Binding ExportLanguageText}"
+                    ToolTip="切换导出图片的语言"
+                    Click="OnToggleExportLanguage"
+                    Margin="0,0,4,0" />
+
+            <Button Style="{StaticResource MiniButton}"
                     Content="导出图片"
                     Command="{Binding ExportImageCommand}"
                     Margin="0,0,4,0" />

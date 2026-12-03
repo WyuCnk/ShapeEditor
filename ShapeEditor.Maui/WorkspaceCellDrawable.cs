@@ -1,4 +1,5 @@
 using ShapeEditor.Core.Models;
+using ShapeEditor.Maui.Services;
 using ShapeEditor.Presentation.Styling;
 using GraphicsFont = Microsoft.Maui.Graphics.Font;
 
@@ -118,12 +119,9 @@ public sealed class WorkspaceCellDrawable : IDrawable
     private static string LetterOf(
         ShapeCell shape)
     {
-        return shape.Type switch
-        {
-            CellType.Crystal => "c",
-            CellType.Pin => "P",
-            _ => "S"
-        };
+        return CellGlyph.For(
+            shape.Type,
+            DisplayLanguageStore.DiagramGlyphs);
     }
 
     private static Color ColorFor(

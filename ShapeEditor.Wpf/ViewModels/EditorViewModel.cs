@@ -8,6 +8,7 @@ using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Services;
 using ShapeEditor.Core.Theme;
+using ShapeEditor.Presentation.Styling;
 using ShapeEditor.Wpf.Rendering;
 using ShapeEditor.Wpf.Services;
 
@@ -171,6 +172,37 @@ public sealed class EditorViewModel : ObservableObject
     /// 内容被就地修改，需要重建画布缓存。
     /// </summary>
     public event EventHandler? GridInvalidated;
+
+    /// <summary>编辑器画布使用的字形语言（跟随「竖式图」设置）。</summary>
+    public GlyphLanguage DiagramLanguage =>
+        DisplayLanguageStore.DiagramGlyphs;
+
+    /// <summary>「图：中 / 图：EN」按钮文字。</summary>
+    public string DiagramLanguageText =>
+        DisplayLanguageStore.DiagramButtonText;
+
+    /// <summary>「导出：中 / 导出：EN」按钮文字。</summary>
+    public string ExportLanguageText =>
+        DisplayLanguageStore.ExportButtonText;
+
+    /// <summary>切换竖式图语言并重建画布；导出语言不受影响。</summary>
+    public void ToggleDiagramLanguage()
+    {
+        DisplayLanguageStore.ToggleDiagram();
+
+        OnPropertyChanged(nameof(DiagramLanguage));
+        OnPropertyChanged(nameof(DiagramLanguageText));
+
+        GridInvalidated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>切换导出图语言；当前画布字形不受影响。</summary>
+    public void ToggleExportLanguage()
+    {
+        DisplayLanguageStore.ToggleExport();
+
+        OnPropertyChanged(nameof(ExportLanguageText));
+    }
 
     public ObservableCollection<ShapeBrushOption> ShapeOptions { get; }
 
@@ -486,9 +518,9 @@ public sealed class EditorViewModel : ObservableObject
             return mode switch
             {
                 BrushMode.Shape => $"画笔模式：{GetShapeName(BrushShape)}",
-                BrushMode.Color => $"画笔模式：{ShapePalette.GetShortName(BrushColor)}",
+                BrushMode.Color => $"画笔模式：{ShapeEditor.Core.Theme.ShapePalette.GetShortName(BrushColor)}",
                 BrushMode.Combined =>
-                    $"画笔模式：{GetShapeName(BrushShape)} + {ShapePalette.GetShortName(BrushColor)}",
+                    $"画笔模式：{GetShapeName(BrushShape)} + {ShapeEditor.Core.Theme.ShapePalette.GetShortName(BrushColor)}",
                 _ => "画笔模式：未选画笔"
             };
         }
@@ -1254,7 +1286,10 @@ public sealed class EditorViewModel : ObservableObject
 
         try
         {
-            PngExporter.Save(Document, path);
+            PngExporter.Save(
+                Document,
+                path,
+                DisplayLanguageStore.ExportGlyphs);
 
             StatusMessage = $"已导出图片：{path}";
         }
@@ -1270,7 +1305,10 @@ public sealed class EditorViewModel : ObservableObject
 
         try
         {
-            Clipboard.SetImage(PngExporter.Render(Document));
+            Clipboard.SetImage(
+                PngExporter.Render(
+                    Document,
+                    DisplayLanguageStore.ExportGlyphs));
 
             StatusMessage = "图片已复制到剪贴板。";
         }

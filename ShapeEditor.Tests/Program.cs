@@ -523,6 +523,9 @@ internal static class Program
             ("展示:角工序节点尺寸", PresentationTests.AngleWorkNodesUseCardMetrics),
             ("展示:样式常量与 Core 一致", PresentationTests.StylingConstantsMatchCore),
             ("展示:无卡片返回 null", PresentationTests.EmptyCardSetReturnsNull),
+            ("展示:中英字形映射", PresentationTests.GlyphMappingSwitchesWithLanguage),
+            ("展示:默认语言为中文", PresentationTests.DefaultDisplayLanguageIsChinese),
+            ("展示:竖式图与导出图语言独立", PresentationTests.DiagramAndExportLanguagesAreIndependent),
 
             // Web 分析页的「TMAM 判定（严格版，无查表）」卡片：服务层文案投影。
             ("TMAM:4 层可做 rank 0", TmamVerdictTests.FourLayerSolvedShowsRankZero),

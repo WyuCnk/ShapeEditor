@@ -136,7 +136,8 @@ public sealed class ProductionPathGraph
     /// 按 Core 的图结构生成排布与箭头几何；没有节点时返回 null。
     /// </summary>
     public static ProductionPathGraph? Create(
-        ProductionPath path)
+        ProductionPath path,
+        GlyphLanguage language = GlyphLanguage.Chinese)
     {
         if (path.Nodes.Count == 0)
         {
@@ -167,7 +168,7 @@ public sealed class ProductionPathGraph
                             node.Shape,
                             CellSize,
                             CellSize,
-                            shortCodeGlyphs: true))
+                            language: language))
             });
         }
 

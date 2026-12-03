@@ -2,6 +2,7 @@ using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Physics;
 using ShapeEditor.Core.Services;
 using ShapeEditor.Core.Workspaces;
+using ShapeEditor.Maui.Services;
 
 namespace ShapeEditor.Maui;
 
@@ -65,10 +66,36 @@ public partial class WorkspacePage : ContentPage
     {
         InitializeComponent();
 
+        DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
+
+        ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
+
         // 画布 / 滚动宿主的原生视图换过（首次显示、旋转等）就重新挂一次多指监听
         Canvas.HandlerChanged += (_, _) => AttachCanvasTouchSuppression();
 
         ScaledHost.HandlerChanged += (_, _) => AttachCanvasTouchSuppression();
+    }
+
+    /// <summary>切换竖式图语言；工作区缩略图与节点预览按新字形重建。</summary>
+    private void OnToggleDiagramLanguage(
+        object? sender,
+        EventArgs e)
+    {
+        DisplayLanguageStore.ToggleDiagram();
+
+        DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
+
+        Render();
+    }
+
+    /// <summary>切换导出图语言；只影响之后的「导出图片」。</summary>
+    private void OnToggleExportLanguage(
+        object? sender,
+        EventArgs e)
+    {
+        DisplayLanguageStore.ToggleExport();
+
+        ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
     }
 
     protected override void OnAppearing()
@@ -76,7 +103,6 @@ public partial class WorkspacePage : ContentPage
         base.OnAppearing();
 
         _store ??= AppServices.Workspace;
-
         _store.Changed -= Render;
         _store.Changed += Render;
 

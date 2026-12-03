@@ -8,6 +8,7 @@ using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Physics;
 using ShapeEditor.Core.Services;
 using ShapeEditor.Core.Workspaces;
+using ShapeEditor.Presentation.Styling;
 using ShapeEditor.Wpf.Rendering;
 using ShapeEditor.Wpf.Services;
 
@@ -21,6 +22,31 @@ namespace ShapeEditor.Wpf.ViewModels;
 /// </summary>
 public sealed class WorkspaceViewModel : ObservableObject
 {
+    /// <summary>「图：中 / 图：EN」按钮文字。</summary>
+    public string DiagramLanguageText =>
+        DisplayLanguageStore.DiagramButtonText;
+
+    /// <summary>「导出：中 / 导出：EN」按钮文字。</summary>
+    public string ExportLanguageText =>
+        DisplayLanguageStore.ExportButtonText;
+
+    /// <summary>切换竖式图语言；节点缩略图、素材缩略图与文本行一起重建。</summary>
+    public void ToggleDiagramLanguage()
+    {
+        DisplayLanguageStore.ToggleDiagram();
+
+        OnPropertyChanged(nameof(DiagramLanguageText));
+
+        Refresh();
+    }
+
+    /// <summary>切换导出图语言；只影响之后的「导出图片」。</summary>
+    public void ToggleExportLanguage()
+    {
+        DisplayLanguageStore.ToggleExport();
+
+        OnPropertyChanged(nameof(ExportLanguageText));
+    }
     private const string DefaultHint =
         "提示：选中节点后使用工具条操作；双击素材或把素材拖到画布可加入。数据目录：";
 
@@ -453,7 +479,11 @@ public sealed class WorkspaceViewModel : ObservableObject
             {
                 CodeText = document is null
                     ? ""
-                    : string.Join(Environment.NewLine, ShapeText.Lines(document)),
+                    : string.Join(
+                        Environment.NewLine,
+                        ShapeTextGlyphs.Lines(
+                            document,
+                            DisplayLanguageStore.DiagramGlyphs)),
                 CodeSummary = document is null
                     ? ""
                     : ShapeText.Summary(document)
@@ -519,7 +549,12 @@ public sealed class WorkspaceViewModel : ObservableObject
         ParseResult result = new ShortCodeParser().Parse(code, layers, parts, format);
 
         return result.Success && result.Document is not null
-            ? new DrawingImage(ShapeGridDrawing.Build(result.Document, 100, 76))
+            ? new DrawingImage(
+                ShapeGridDrawing.Build(
+                    result.Document,
+                    100,
+                    76,
+                    language: DisplayLanguageStore.DiagramGlyphs))
             : null;
     }
 
@@ -1759,7 +1794,8 @@ public sealed class WorkspaceViewModel : ObservableObject
                 _store.Nodes,
                 _store.Edges,
                 _store.GetEffectiveDocument,
-                FallbackParts);
+                FallbackParts,
+                DisplayLanguageStore.ExportGlyphs);
 
             MessageBox.Show($"已导出：{dialog.FileName}", "导出图片", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -1787,7 +1823,8 @@ public sealed class WorkspaceViewModel : ObservableObject
                     _store.Nodes,
                     _store.Edges,
                     _store.GetEffectiveDocument,
-                    FallbackParts);
+                    FallbackParts,
+                    DisplayLanguageStore.ExportGlyphs);
 
                 MessageBox.Show($"已导出：{fallback}", "导出图片", MessageBoxButton.OK, MessageBoxImage.Information);
             }

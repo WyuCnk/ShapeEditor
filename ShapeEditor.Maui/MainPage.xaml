@@ -329,6 +329,18 @@
             Text="超短代码"
             Style="{StaticResource CompactButtonStyle}"
             Clicked="CodeFormatButton_Clicked"/>
+
+                <Button
+            x:Name="DiagramLanguageButton"
+            Text="图：中"
+            Style="{StaticResource CompactButtonStyle}"
+            Clicked="OnToggleDiagramLanguage"/>
+
+                <Button
+            x:Name="ExportLanguageButton"
+            Text="导出：中"
+            Style="{StaticResource CompactButtonStyle}"
+            Clicked="OnToggleExportLanguage"/>
             </HorizontalStackLayout>
 
             <Entry

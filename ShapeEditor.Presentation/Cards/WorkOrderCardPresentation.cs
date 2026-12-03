@@ -1,6 +1,7 @@
 using ShapeEditor.Core.Analysis;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Presentation.Export;
+using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Presentation.Cards;
 
@@ -220,8 +221,13 @@ public sealed class WorkOrderCardPresentation
     /// 标题 / 种类 / 模式 / 验证 / Note / 输入 / 前态 / 可见步骤 / 输出 / 角卡小字。
     /// 未验证卡的输入链在 <see cref="ToItem"/> 里已经清空，因此导出同样不会画出未验证的输入。
     /// </para>
+    /// <para>
+    /// <paramref name="language"/> 只影响每块竖式图的字形（图 / 顶 / 晶 或 S / P / c），
+    /// 导出图因此可以与页面竖式图使用不同语言。
+    /// </para>
     /// </summary>
-    public IReadOnlyList<WorkOrderCardExportLayer> ToExportLayers()
+    public IReadOnlyList<WorkOrderCardExportLayer> ToExportLayers(
+        GlyphLanguage language = GlyphLanguage.Chinese)
     {
         var layers = new List<WorkOrderCardExportLayer>(Layers.Count);
 
@@ -249,8 +255,8 @@ public sealed class WorkOrderCardPresentation
                     PreStateTitle = card.PreStateTitle,
                     PreState = card.PreState is null
                         ? null
-                        : ShapeCanvasState.Create(card.PreState),
-                    Output = ShapeCanvasState.Create(card.Output)
+                        : ShapeCanvasState.Create(card.PreState, language),
+                    Output = ShapeCanvasState.Create(card.Output, language)
                 };
 
                 foreach (WorkOrderCardInput input in card.Inputs)
@@ -258,7 +264,7 @@ public sealed class WorkOrderCardPresentation
                     exportCard.Inputs.Add(new WorkOrderCardExportInput
                     {
                         Title = input.Title,
-                        State = ShapeCanvasState.Create(input.Shape)
+                        State = ShapeCanvasState.Create(input.Shape, language)
                     });
                 }
 
@@ -267,7 +273,7 @@ public sealed class WorkOrderCardPresentation
                     exportCard.Steps.Add(new WorkOrderCardExportStep
                     {
                         Operation = step.Operation,
-                        State = ShapeCanvasState.Create(step.Shape)
+                        State = ShapeCanvasState.Create(step.Shape, language)
                     });
                 }
 

@@ -59,7 +59,7 @@
                 <div class="path-node-head" title="@node.Title">@node.Title</div>
 
                 <div class="graph-node-body path-node-body">
-                    <PathNodePreview Document="node.Shape" />
+                    <PathNodePreview Document="node.Shape" Language="Language" />
                 </div>
             </div>
         }
@@ -84,6 +84,10 @@
     /// <summary>画布高度（最高节点加内边距）。</summary>
     [Parameter]
     public double Height { get; set; }
+
+    /// <summary>节点预览的字形语言（跟随「竖式图」设置）。</summary>
+    [Parameter]
+    public GlyphLanguage Language { get; set; } = GlyphLanguage.Chinese;
 
     /// <summary>
     /// 节点链容器的可视高度：节点少时按内容自适应，节点多时固定高度并滚动，

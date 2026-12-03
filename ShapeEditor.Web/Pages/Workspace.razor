@@ -26,11 +26,11 @@
         <h1>制作路径</h1>
 
                 <div class="graph-legend">
-            <span>图例：</span>
-            <span class="legend-item"><b>c</b> 晶体</span>
-            <span class="legend-item"><b>S</b> 普通形状</span>
-            <span class="legend-item"><span class="legend-pin"></span> 顶针</span>
-            <span class="legend-item"><span class="legend-empty"></span> 空位</span>
+            <span>@LegendTitle</span>
+            <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Shape, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Shape, DiagramGlyphs)</span>
+            <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Pin, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Pin, DiagramGlyphs)</span>
+            <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Crystal, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Crystal, DiagramGlyphs)</span>
+            <span class="legend-item"><b>@DisplayLanguageText.Glyph(CellType.Empty, DiagramGlyphs)</b> @DisplayLanguageText.GlyphName(CellType.Empty, DiagramGlyphs)</span>
         </div>
         <div class="ws-tools">
             <button class="mini-button" disabled="@(Store.SelectedNode is null)"
@@ -148,6 +148,18 @@
             </label>
 
             <button class="secondary-button"
+                    title="切换竖式图、图例与说明文字的语言"
+                    @onclick="ToggleDiagramLanguage">
+                @DiagramButtonText
+            </button>
+
+            <button class="secondary-button"
+                    title="切换导出图片的语言"
+                    @onclick="ToggleExportLanguage">
+                @ExportButtonText
+            </button>
+
+            <button class="secondary-button"
                     disabled="@(Store.Nodes.Count == 0)"
                     @onclick="ExportGraph">
                 导出图片
@@ -185,7 +197,9 @@
                     <div class="ws-thumb">
                         @if (Store.GetDocument(item, out _) is ShapeDocument document)
                         {
-                            <ShapePreview Document="document" CssClass="ws-preview" />
+                            <ShapePreview Document="document"
+                                          CssClass="ws-preview"
+                                          Language="DiagramGlyphs" />
                         }
                     </div>
 
@@ -263,7 +277,9 @@
                                      style="height:@(document.LayerCount * CellSize + 4)px;width:@(document.PartCount * CellSize)px;margin:0 auto">
                                     <div class="ws-preview-inner"
                                          style="height:@(document.LayerCount * CellSize + 4)px;width:@(document.PartCount * CellSize)px;margin:0 auto">
-                                        <ShapePreview Document="document" CssClass="graph-preview" />
+                                        <ShapePreview Document="document"
+                                                      CssClass="graph-preview"
+                                                      Language="DiagramGlyphs" />
                                     </div>
                                 </div>
                             }
@@ -316,6 +332,37 @@
 </div>
 
 @code {
+    /// <summary>
+    /// 竖式图语言：工作区画布 / 素材缩略图 / 图例与说明文字。
+    /// 与导出图语言互相独立。
+    /// </summary>
+    private DisplayLanguage _diagramLanguage = DisplayLanguage.Chinese;
+
+    /// <summary>导出图语言：工作区分享图 / 路径图。</summary>
+    private DisplayLanguage _exportLanguage = DisplayLanguage.Chinese;
+
+    /// <summary>竖式图 / 图例使用的字形语言。</summary>
+    private GlyphLanguage DiagramGlyphs =>
+        DisplayLanguageSettings.ToGlyphs(_diagramLanguage);
+
+    /// <summary>导出图使用的字形语言。</summary>
+    private GlyphLanguage ExportGlyphs =>
+        DisplayLanguageSettings.ToGlyphs(_exportLanguage);
+
+    /// <summary>「图：中 / 图：EN」按钮文字。</summary>
+    private string DiagramButtonText =>
+        DisplayLanguageText.ButtonText("图", _diagramLanguage);
+
+    /// <summary>「导出：中 / 导出：EN」按钮文字。</summary>
+    private string ExportButtonText =>
+        DisplayLanguageText.ButtonText("导出", _exportLanguage);
+
+    /// <summary>图例标题跟随竖式图语言。</summary>
+    private string LegendTitle =>
+        _diagramLanguage == DisplayLanguage.English
+            ? "Legend:"
+            : "图例：";
+
     private const int CellWidth = 250;
     private const int CellHeight = 400;
     private const int NodeHeight = 280;
@@ -342,8 +389,38 @@
     {
         Store.Changed += OnStoreChanged;
 
+        DisplayLanguageSettings settings =
+            await DisplayLanguageStorage.LoadAsync(JS);
+
+        _diagramLanguage = settings.Diagram;
+        _exportLanguage = settings.Export;
+
         await Store.EnsureLoadedAsync();
         await Store.EnsureGraphLoadedAsync();
+    }
+
+    /// <summary>切换竖式图语言；画布与图例立即重绘，并写入 localStorage。</summary>
+    private void ToggleDiagramLanguage()
+    {
+        _diagramLanguage = _diagramLanguage == DisplayLanguage.Chinese
+            ? DisplayLanguage.English
+            : DisplayLanguage.Chinese;
+
+        _ = DisplayLanguageStorage.SaveDiagramAsync(JS, _diagramLanguage);
+
+        StateHasChanged();
+    }
+
+    /// <summary>切换导出图语言；只影响下一次导出，画布竖式图保持不变。</summary>
+    private void ToggleExportLanguage()
+    {
+        _exportLanguage = _exportLanguage == DisplayLanguage.Chinese
+            ? DisplayLanguage.English
+            : DisplayLanguage.Chinese;
+
+        _ = DisplayLanguageStorage.SaveExportAsync(JS, _exportLanguage);
+
+        StateHasChanged();
     }
 
     private void OnStoreChanged()
@@ -1334,7 +1411,7 @@
                     ? $"引用 #{reference.Seq}"
                     : "",
                 State = NodeDocument(node) is ShapeDocument document
-                    ? ShapeCanvasState.Create(document)
+                    ? ShapeCanvasState.Create(document, ExportGlyphs)
                     : null
             });
         }

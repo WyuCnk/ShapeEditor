@@ -7,6 +7,7 @@
 @inject WorkspaceStore Workspace
 @inject AnalysisRequest Analysis
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <PageTitle>批量查看竖式图</PageTitle>
 
@@ -145,7 +146,8 @@
                     }
                     else
                     {
-                        <ShapePreview Document="CurrentItem.Document" />
+                        <ShapePreview Document="CurrentItem.Document"
+                                      Language="_diagramGlyphs" />
                     }
                 </div>
 
@@ -189,6 +191,7 @@
                             else
                             {
                                 <ShapePreview Document="item.Document"
+                                              Language="_diagramGlyphs"
                                               CssClass="batch-thumb-canvas" />
                             }
                         </button>
@@ -224,6 +227,17 @@
     private const int PageSize = 12;
 
     private const int MaxEntryCount = 10_000;
+
+    /// <summary>批量页只显示竖式图，跟随「竖式图」语言设置。</summary>
+    private GlyphLanguage _diagramGlyphs = GlyphLanguage.Chinese;
+
+    protected override async Task OnInitializedAsync()
+    {
+        DisplayLanguageSettings settings =
+            await DisplayLanguageStorage.LoadAsync(JS);
+
+        _diagramGlyphs = settings.DiagramGlyphs;
+    }
 
     private readonly ShortCodeParser Parser = new();
 

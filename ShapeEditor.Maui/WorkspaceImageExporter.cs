@@ -1,6 +1,7 @@
 using SkiaSharp;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Workspaces;
+using ShapeEditor.Maui.Services;
 using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Maui;
@@ -439,12 +440,9 @@ public sealed class WorkspaceImageExporter
     private static string LetterOf(
         ShapeCell shape)
     {
-        return shape.Type switch
-        {
-            CellType.Crystal => "c",
-            CellType.Pin => "P",
-            _ => "S"
-        };
+        return CellGlyph.For(
+            shape.Type,
+            DisplayLanguageStore.ExportGlyphs);
     }
 
     private static SKColor ColorOf(

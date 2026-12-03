@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Media;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Theme;
+using ShapeEditor.Presentation.Styling;
+using PresentationPalette = ShapeEditor.Presentation.Styling.ShapePalette;
 
 namespace ShapeEditor.Wpf.Rendering;
 
@@ -16,9 +18,9 @@ public static class ShapeGridDrawing
     /// <summary>
     /// 构建竖式图。
     ///
-    /// <paramref name="shortCodeGlyphs"/> 为 true 时使用短代码字形
-    /// （c 晶体、S 普通形状、P 顶针），用于制作路径节点预览；
-    /// 默认的字形是编辑者习惯的「图 / 晶」。
+    /// <paramref name="language"/> 决定单元格字形：
+    /// 中文「图 / 顶 / 晶」或 English <c>S / P / c</c>。
+    /// 调用方按「竖式图」或「导出图」设置传入；默认中文与 Presentation 的默认一致。
     /// </summary>
     public static DrawingGroup Build(
         ShapeDocument document,
@@ -27,7 +29,7 @@ public static class ShapeGridDrawing
         int? selectedLayer = null,
         int? selectedPart = null,
         bool drawGrid = true,
-        bool shortCodeGlyphs = false)
+        GlyphLanguage language = GlyphLanguage.Chinese)
     {
         var group = new DrawingGroup();
 
@@ -64,7 +66,7 @@ public static class ShapeGridDrawing
                         cellWidth,
                         cellHeight,
                         borderPen,
-                        shortCodeGlyphs);
+                        language);
                 }
             }
 
@@ -123,7 +125,7 @@ public static class ShapeGridDrawing
         double width,
         double height,
         Pen borderPen,
-        bool shortCodeGlyphs)
+        GlyphLanguage language)
     {
         ShapeTheme theme = ShapeTheme.Instance;
 
@@ -141,18 +143,21 @@ public static class ShapeGridDrawing
             context.DrawRectangle(theme.EmptyBrush, null, rect);
 
             /*
-             * 默认预览沿用「白底 + 中央黑条」的顶针画法；
-             * 短代码字形模式则只画字母 P，与其他格子保持一致的字母网格。
+             * 顶针在两种语言下都画字形：中文「顶」、English「P」。
+             * 与 Web 画布 / 工序卡片里的字母网格保持一致，不再单独画黑条。
              */
-            if (!shortCodeGlyphs)
-            {
-                context.DrawRectangle(
-                    theme.PinBrush,
-                    null,
-                    ShapeTheme.GetPinBar(x, y, width, height));
+            FormattedText pinText = theme.GetText(
+                CellGlyph.For(cell.Type, language),
+                light: false,
+                GridMetrics.GetFontSize(width, height));
 
-                return;
-            }
+            context.DrawText(
+                pinText,
+                new Point(
+                    x + (width - pinText.Width) / 2,
+                    y + (height - pinText.Height) / 2));
+
+            return;
         }
 
         if (cell.Type == CellType.Crystal)
@@ -200,21 +205,18 @@ public static class ShapeGridDrawing
                 Math.Max(0, width - inset * 2),
                 Math.Max(0, height - inset * 2)));
 
-        if (!shortCodeGlyphs &&
-            !ShapeTheme.HasText(cell.Type))
+        if (!ShapeTheme.HasText(cell.Type, language))
         {
             return;
         }
 
         double fontSize = GridMetrics.GetFontSize(width, height);
 
-        string glyph = shortCodeGlyphs
-            ? ShapeText.LetterOf(cell).ToString()
-            : ShapeTheme.GetCellText(cell.Type);
+        string glyph = ShapeTheme.GetCellText(cell.Type, language);
 
         FormattedText text = theme.GetText(
             glyph,
-            ShapePalette.NeedsLightText(cell.ColorCode),
+            PresentationPalette.NeedsLightText(cell.ColorCode),
             fontSize);
 
         context.DrawText(

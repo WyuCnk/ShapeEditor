@@ -48,11 +48,26 @@ public partial class EditorView : UserControl
     /// 把当前 Document 导出成完整短代码，连同尺寸一起交给分析窗口。
     /// 不省略顶部空层，保证分析时的层数与编辑器一致。
     /// </summary>
-    private void OnAnalysisClick(
+    /// <summary>切换竖式图语言；画布与节点预览会按新字形重建。</summary>
+    private void OnToggleDiagramLanguage(
         object sender,
         RoutedEventArgs e)
     {
-        if (_viewModel is null)
+        _viewModel?.ToggleDiagramLanguage();
+    }
+
+    /// <summary>切换导出图语言；只影响之后的 PNG 导出与复制。</summary>
+    private void OnToggleExportLanguage(
+        object sender,
+        RoutedEventArgs e)
+    {
+        _viewModel?.ToggleExportLanguage();
+    }
+
+    private void OnAnalysisClick(
+        object sender,
+        RoutedEventArgs e)
+    {        if (_viewModel is null)
         {
             return;
         }

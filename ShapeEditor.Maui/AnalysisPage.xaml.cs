@@ -6,6 +6,7 @@ using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Physics;
 using ShapeEditor.Core.Services;
 using ShapeEditor.Maui.Cards;
+using ShapeEditor.Maui.Services;
 using ShapeEditor.Presentation.Cards;
 
 namespace ShapeEditor.Maui;
@@ -115,6 +116,10 @@ public partial class AnalysisPage : ContentPage
     {
         InitializeComponent();
 
+        DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
+
+        ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
+
         RegisterSection(PropertyToggleButton, PropertyBody);
 
         RegisterSection(AngleToggleButton, AngleBody);
@@ -134,6 +139,30 @@ public partial class AnalysisPage : ContentPage
         RegisterSection(RulesToggleButton, RulesBody);
 
         UpdateModeButtons();
+    }
+
+    /// <summary>切换竖式图语言；顶部预览与制作路径节点按新字形重绘。</summary>
+    private void OnToggleDiagramLanguage(
+        object? sender,
+        EventArgs e)
+    {
+        DisplayLanguageStore.ToggleDiagram();
+
+        DiagramLanguageButton.Text = DisplayLanguageStore.DiagramButtonText;
+
+        UpdatePreviewLayout();
+
+        PathGraphView.Invalidate();
+    }
+
+    /// <summary>切换导出图语言；只影响之后的「导出图」。</summary>
+    private void OnToggleExportLanguage(
+        object? sender,
+        EventArgs e)
+    {
+        DisplayLanguageStore.ToggleExport();
+
+        ExportLanguageButton.Text = DisplayLanguageStore.ExportButtonText;
     }
 
     protected override void OnAppearing()

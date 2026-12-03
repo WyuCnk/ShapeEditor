@@ -65,7 +65,7 @@
                         <figcaption>@input.Title</figcaption>
 
                         <div class="work-order-shape-box">
-                            <PathNodePreview Document="input.Shape" />
+                            <PathNodePreview Document="input.Shape" Language="Language" />
                         </div>
                     </figure>
                 }
@@ -85,7 +85,7 @@
                     <div class="work-order-section-title">@PreStateSectionTitle</div>
 
                     <div class="work-order-prestate-box">
-                        <PathNodePreview Document="Card.PreState" />
+                        <PathNodePreview Document="Card.PreState" Language="Language" />
                     </div>
                 </section>
             }
@@ -110,7 +110,7 @@
                                 <div class="path-node-head" title="@step.Operation">@step.Operation</div>
 
                                 <div class="graph-node-body path-node-body">
-                                    <PathNodePreview Document="step.Shape" />
+                                    <PathNodePreview Document="step.Shape" Language="Language" />
                                 </div>
                             </div>
                         }
@@ -138,7 +138,7 @@
         </div>
 
         <div class="work-order-output-box">
-            <PathNodePreview Document="Card.Output" />
+            <PathNodePreview Document="Card.Output" Language="Language" />
         </div>
 
         @if (!string.IsNullOrEmpty(Card.ColumnCaption))
@@ -153,6 +153,10 @@
     /// <summary>页面与导出共用的卡片投影。</summary>
     [Parameter]
     public WorkOrderCardItem Card { get; set; } = null!;
+
+    /// <summary>卡片里所有 1:1 竖式图的字形语言（跟随「竖式图」设置）。</summary>
+    [Parameter]
+    public GlyphLanguage Language { get; set; } = GlyphLanguage.Chinese;
 
     /// <summary>按种类给卡片加样式类：work-order-card-corner / half / exchange。</summary>
     private string KindClass =>

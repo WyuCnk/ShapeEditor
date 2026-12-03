@@ -1956,7 +1956,7 @@ button {
 
 .graph-legend b {
     color: #2B2B2B;
-    font-family: Consolas, monospace;
+    font-family: "Microsoft YaHei", "Noto Sans CJK SC", Consolas, monospace;
 }
 
 .legend-pin {

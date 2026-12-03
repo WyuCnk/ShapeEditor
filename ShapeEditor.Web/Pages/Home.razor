@@ -147,6 +147,18 @@
         </button>
 
         <button class="secondary-button"
+                title="切换竖式图、图例与说明文字的语言"
+                @onclick="ToggleDiagramLanguage">
+            @DiagramButtonText
+        </button>
+
+        <button class="secondary-button"
+                title="切换导出图片的语言"
+                @onclick="ToggleExportLanguage">
+            @ExportLanguageButtonText
+        </button>
+
+        <button class="secondary-button"
                 @onclick="ExportSaveFile">
             导出存档
         </button>
@@ -363,6 +375,31 @@
 
     private bool _canvasNeedsRender = true;
 
+    /// <summary>
+    /// 页面竖式图（编辑器画布）的语言；默认中文，从 localStorage 读取。
+    /// 导出图使用独立的 <see cref="_exportLanguage"/>。
+    /// </summary>
+    private DisplayLanguage _diagramLanguage = DisplayLanguage.Chinese;
+
+    /// <summary>导出图语言：单张竖式图下载 / 分享。</summary>
+    private DisplayLanguage _exportLanguage = DisplayLanguage.Chinese;
+
+    /// <summary>竖式图 / 编辑器画布使用的字形语言。</summary>
+    private GlyphLanguage DiagramGlyphs =>
+        DisplayLanguageSettings.ToGlyphs(_diagramLanguage);
+
+    /// <summary>导出图使用的字形语言。</summary>
+    private GlyphLanguage ExportGlyphs =>
+        DisplayLanguageSettings.ToGlyphs(_exportLanguage);
+
+    /// <summary>「图：中 / 图：EN」按钮文字。</summary>
+    private string DiagramButtonText =>
+        DisplayLanguageText.ButtonText("图", _diagramLanguage);
+
+    /// <summary>「导出：中 / 导出：EN」按钮文字。</summary>
+    private string ExportLanguageButtonText =>
+        DisplayLanguageText.ButtonText("导出", _exportLanguage);
+
     private enum CanvasMode
     {
         Paint,
@@ -452,6 +489,9 @@
         public float PanY { get; init; }
 
         public float Zoom { get; init; }
+
+        /// <summary>字形语言：<c>zh</c>（图 / 顶 / 晶）或 <c>en</c>（S / P / c）。</summary>
+        public string Language { get; init; } = DisplayLanguageCodes.Chinese;
 
         /// <summary>
         /// 调色板与尺寸常量，来自 ShapeEditor.Core。
@@ -1272,7 +1312,7 @@
         {
             await JS.InvokeVoidAsync(
                 "shapeGrid.downloadFullPng",
-                CreateCanvasState(),
+                CreateCanvasState(ExportGlyphs),
                 $"shape-editor-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         }
         catch (JSException ex)
@@ -1290,7 +1330,7 @@
         {
             await JS.InvokeVoidAsync(
                 "shapeGrid.shareFullPng",
-                CreateCanvasState(),
+                CreateCanvasState(ExportGlyphs),
                 $"shape-editor-{DateTime.Now:yyyyMMdd-HHmmss}.png",
                 "竖式图编辑器");
         }
@@ -1306,6 +1346,27 @@
         }
     }
 
+    /// <summary>切换竖式图语言；立即重绘画布并写入 localStorage。</summary>
+    private void ToggleDiagramLanguage()
+    {
+        _diagramLanguage = _diagramLanguage == DisplayLanguage.Chinese
+            ? DisplayLanguage.English
+            : DisplayLanguage.Chinese;
+
+        _ = DisplayLanguageStorage.SaveDiagramAsync(JS, _diagramLanguage);
+        _ = RequestCanvasRender();
+    }
+
+    /// <summary>切换导出图语言；只影响下一次导出，画布保持不变。</summary>
+    private void ToggleExportLanguage()
+    {
+        _exportLanguage = _exportLanguage == DisplayLanguage.Chinese
+            ? DisplayLanguage.English
+            : DisplayLanguage.Chinese;
+
+        _ = DisplayLanguageStorage.SaveExportAsync(JS, _exportLanguage);
+    }
+
     #endregion
 
     private bool _documentRestored;
@@ -1316,6 +1377,12 @@
         {
             _dotNetReference =
                 DotNetObjectReference.Create(this);
+
+            DisplayLanguageSettings languageSettings =
+                await DisplayLanguageStorage.LoadAsync(JS);
+
+            _diagramLanguage = languageSettings.Diagram;
+            _exportLanguage = languageSettings.Export;
 
             await JS.InvokeVoidAsync(
                 "shapeGrid.init",
@@ -1336,7 +1403,7 @@
         await JS.InvokeVoidAsync(
             "shapeGrid.render",
             _canvas,
-            CreateCanvasState());
+            CreateCanvasState(DiagramGlyphs));
 
         /*
          * 版本检查只影响更新提示，
@@ -1350,7 +1417,8 @@
         }
     }
 
-    private CanvasState CreateCanvasState()
+    private CanvasState CreateCanvasState(
+        GlyphLanguage language)
     {
         var state = new CanvasState
         {
@@ -1360,7 +1428,11 @@
             SelectedPart = _selectedPart,
             Zoom = _zoom,
             PanX = _panX,
-            PanY = _panY
+            PanY = _panY,
+            Language = DisplayLanguageCodes.ToCode(
+                language == GlyphLanguage.Chinese
+                    ? DisplayLanguage.Chinese
+                    : DisplayLanguage.English)
         };
 
         for (int visualRow = 0;
@@ -1382,7 +1454,7 @@
                     {
                         Type = GetCanvasType(cell),
                         ColorCode = cell.ColorCode,
-                        Text = GetDisplayText(cell)
+                        Text = GetDisplayText(cell, language)
                     });
             }
         }
@@ -1564,10 +1636,11 @@
     }
 
     private static string GetDisplayText(
-        ShapeCell cell)
+        ShapeCell cell,
+        GlyphLanguage language)
     {
-        // 形状「图」、晶体「晶」，空格与顶针不画字：字形来自 Presentation 的 CellGlyph。
-        return CellGlyph.For(cell.Type);
+        // 中文 图 / 顶 / 晶，English S / P / c；空格不画字。字形来自 Presentation。
+        return CellGlyph.For(cell.Type, language);
     }
 
     private Task ResetView()

@@ -668,6 +668,20 @@
                              Margin="0,0,12,0"
                              IsChecked="{Binding IsFloorMode, Mode=TwoWay}" />
 
+                <Button Content="{Binding DiagramLanguageText}"
+                        Style="{StaticResource Button.Secondary}"
+                        Padding="14,7"
+                        Margin="0,0,6,0"
+                        Click="OnToggleDiagramLanguage"
+                        ToolTip="切换竖式图、图例与说明文字的语言" />
+
+                <Button Content="{Binding ExportLanguageText}"
+                        Style="{StaticResource Button.Secondary}"
+                        Padding="14,7"
+                        Margin="0,0,10,0"
+                        Click="OnToggleExportLanguage"
+                        ToolTip="切换导出图片的语言" />
+
                 <Button Content="导出图片"
                         Style="{StaticResource Button.Primary}"
                         Padding="14,7"

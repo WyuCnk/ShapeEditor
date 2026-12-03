@@ -198,7 +198,8 @@ window.shapeGrid = {
                     row * cellHeight,
                     cellWidth,
                     cellHeight,
-                    theme
+                    theme,
+                    state.language
                 );
             }
         }
@@ -425,7 +426,8 @@ function createFullImageCanvas(state) {
                 row * cellHeight,
                 cellWidth,
                 cellHeight,
-                theme);
+                theme,
+                state.language);
         }
     }
 
@@ -440,7 +442,7 @@ function createFullImageCanvas(state) {
     return canvas;
 }
 
-function drawCell(ctx, cell, x, y, width, height, theme) {
+function drawCell(ctx, cell, x, y, width, height, theme, language) {
     if (cell.type === "empty") {
         ctx.fillStyle = "#FFFFFF";
         ctx.fillRect(x, y, width, height);
@@ -448,19 +450,22 @@ function drawCell(ctx, cell, x, y, width, height, theme) {
     }
 
     if (cell.type === "pin") {
+        /*
+         * 顶针在两种语言下都画字形：中文「顶」、English「P」。
+         * 与短代码 / 工序卡片里的字母网格保持一致，不再单独画黑条。
+         */
         ctx.fillStyle = "#FFFFFF";
         ctx.fillRect(x, y, width, height);
 
-        ctx.fillStyle = "#000000";
-
-        const barWidth =
-            width * theme.pinBarRatio;
-
-        ctx.fillRect(
-            x + (width - barWidth) / 2,
+        drawCellGlyph(
+            ctx,
+            cell,
+            x,
             y,
-            barWidth,
-            height);
+            width,
+            height,
+            "#000000",
+            language);
 
         return;
     }
@@ -500,6 +505,59 @@ function drawCell(ctx, cell, x, y, width, height, theme) {
             theme);
     }
 
+    drawCellGlyph(
+        ctx,
+        cell,
+        x,
+        y,
+        width,
+        height,
+        cell.colorCode === "k"
+            ? "#FFFFFF"
+            : "#000000",
+        language);
+}
+
+/*
+ * 单元格字形：中文 图 / 顶 / 晶，English S / P / c。
+ * 优先使用 C# 端按当前语言算好的 cell.text，旧快照没有该字段时按 language 现算。
+ */
+function cellGlyph(cell, language) {
+    if (cell.text &&
+        cell.text.length > 0) {
+        return cell.text;
+    }
+
+    const english =
+        language === "en";
+
+    if (cell.type === "crystal") {
+        return english ? "c" : "晶";
+    }
+
+    if (cell.type === "pin") {
+        return english ? "P" : "顶";
+    }
+
+    return english ? "S" : "图";
+}
+
+function drawCellGlyph(
+    ctx,
+    cell,
+    x,
+    y,
+    width,
+    height,
+    color,
+    language) {
+    const glyph =
+        cellGlyph(cell, language);
+
+    if (!glyph) {
+        return;
+    }
+
     const fontSize =
         Math.max(
             14,
@@ -509,18 +567,13 @@ function drawCell(ctx, cell, x, y, width, height, theme) {
 
     ctx.font = `bold ${fontSize}px "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif`;
 
-    ctx.fillStyle =
-        cell.colorCode === "k"
-            ? "#FFFFFF"
-            : "#000000";
+    ctx.fillStyle = color;
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     ctx.fillText(
-        cell.type === "crystal"
-            ? "c"
-            : "S",
+        glyph,
         x + width / 2,
         y + height / 2);
 }
@@ -1919,7 +1972,7 @@ const width = bounds.maxX - bounds.minX + PAD * 2;
                             ctx.textAlign = "center";
                             ctx.textBaseline = "middle";
                             ctx.fillText(
-                                cell.type === "crystal" ? "c" : (cell.type === "pin" ? "P" : "S"),
+                                cellGlyph(cell, node.state.language),
                                 cx + cellW / 2,
                                 cy + cellH / 2);
                         }
@@ -2835,7 +2888,8 @@ window.shapeGrid.drawAnalysisShape = function (
                 row * cellHeight,
                 cellWidth,
                 cellHeight,
-                theme);
+                theme,
+                state.language);
         }
     }
 

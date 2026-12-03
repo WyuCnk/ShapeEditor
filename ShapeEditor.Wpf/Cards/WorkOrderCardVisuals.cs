@@ -295,7 +295,8 @@ public sealed class WorkOrderCardVisualSet
     /// 同一块图形（例如半边输出同时是交换输入）只构建一次预览。
     /// </summary>
     public static WorkOrderCardVisualSet Create(
-        WorkOrderCardPresentation presentation)
+        WorkOrderCardPresentation presentation,
+        GlyphLanguage language = GlyphLanguage.Chinese)
     {
         ArgumentNullException.ThrowIfNull(presentation);
 
@@ -313,14 +314,14 @@ public sealed class WorkOrderCardVisualSet
                 var inputs = item.Inputs
                     .Select(input => new WorkOrderInputViewModel(
                         input.Title,
-                        GetPreview(previews, input.Shape)))
+                        GetPreview(previews, input.Shape, language)))
                     .ToArray();
 
                 var steps = item.Steps
                     .Select((step, index) => new WorkOrderStepViewModel(
                         step.Operation,
                         step.CssClass,
-                        GetPreview(previews, step.Shape),
+                        GetPreview(previews, step.Shape, language),
                         showArrow: index < item.Steps.Count - 1))
                     .ToArray();
 
@@ -330,8 +331,8 @@ public sealed class WorkOrderCardVisualSet
                     steps,
                     item.PreState is null
                         ? null
-                        : GetPreview(previews, item.PreState),
-                    GetPreview(previews, item.Output)));
+                        : GetPreview(previews, item.PreState, language),
+                    GetPreview(previews, item.Output, language)));
             }
 
             layers.Add(new WorkOrderCardLayerViewModel(layer, cards));
@@ -346,7 +347,8 @@ public sealed class WorkOrderCardVisualSet
 
     private static ShapePreviewViewModel GetPreview(
         Dictionary<ShapeDocument, ShapePreviewViewModel> previews,
-        ShapeDocument shape)
+        ShapeDocument shape,
+        GlyphLanguage language)
     {
         if (previews.TryGetValue(shape, out ShapePreviewViewModel? preview))
         {
@@ -358,7 +360,7 @@ public sealed class WorkOrderCardVisualSet
                 shape,
                 CardMetrics.CellSize,
                 CardMetrics.CellSize,
-                shortCodeGlyphs: true));
+                language: language));
 
         image.Freeze();
 

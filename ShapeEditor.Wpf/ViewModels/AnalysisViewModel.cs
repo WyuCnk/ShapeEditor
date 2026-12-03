@@ -6,8 +6,10 @@ using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Physics;
 using ShapeEditor.Core.Services;
 using ShapeEditor.Presentation.Cards;
+using ShapeEditor.Presentation.Styling;
 using ShapeEditor.Wpf.Cards;
 using ShapeEditor.Wpf.Rendering;
+using ShapeEditor.Wpf.Services;
 
 namespace ShapeEditor.Wpf.ViewModels;
 
@@ -140,6 +142,104 @@ public sealed class AnalysisViewModel : ObservableObject
 
     /// <summary>顶部显示的短代码，过长时由界面截断。</summary>
     public string Code => _code;
+
+    /// <summary>竖式图字形语言（跟随「竖式图」设置）。</summary>
+    public GlyphLanguage DiagramLanguage =>
+        DisplayLanguageStore.DiagramGlyphs;
+
+    /// <summary>导出图字形语言（跟随独立的「导出图」设置）。</summary>
+    public GlyphLanguage ExportLanguage =>
+        DisplayLanguageStore.ExportGlyphs;
+
+    /// <summary>「图：中 / 图：EN」按钮文字。</summary>
+    public string DiagramLanguageText =>
+        DisplayLanguageStore.DiagramButtonText;
+
+    /// <summary>「导出：中 / 导出：EN」按钮文字。</summary>
+    public string ExportLanguageText =>
+        DisplayLanguageStore.ExportButtonText;
+
+    /// <summary>切换竖式图语言；窗口预览、节点图与卡片预览一起重建。</summary>
+    public void ToggleDiagramLanguage()
+    {
+        DisplayLanguageStore.ToggleDiagram();
+
+        RefreshDiagramVisuals();
+
+        OnPropertyChanged(nameof(DiagramLanguage));
+        OnPropertyChanged(nameof(DiagramLanguageText));
+    }
+
+    /// <summary>切换导出图语言；只影响导出，窗口预览保持不变。</summary>
+    public void ToggleExportLanguage()
+    {
+        DisplayLanguageStore.ToggleExport();
+
+        OnPropertyChanged(nameof(ExportLanguage));
+        OnPropertyChanged(nameof(ExportLanguageText));
+    }
+
+    /// <summary>
+    /// 导出图使用独立语言：按当前卡片数据重建一份导出专用的预览，
+    /// 不改变窗口绑定的 <see cref="CardVisuals"/>。
+    /// </summary>
+    public WorkOrderCardVisualSet? CreateExportCardVisuals()
+    {
+        return _cards is null
+            ? null
+            : WorkOrderCardVisualSet.Create(_cards, ExportLanguage);
+    }
+
+    /// <summary>
+    /// 导出图使用独立语言：重建成品路径节点图，
+    /// 不改变窗口绑定的 <see cref="PathGraph"/>。
+    /// </summary>
+    public ProductionPathGraph? CreateExportPathGraph()
+    {
+        return _pathResult?.Path is ProductionPath path
+            ? ProductionPathGraph.Create(path, ExportLanguage)
+            : null;
+    }
+
+    /// <summary>
+    /// 竖式图语言切换后重建所有缓存的 <see cref="DrawingImage"/>。
+    /// 不重跑分析或 <see cref="CardBuilder"/>，只重新画字形。
+    /// </summary>
+    private void RefreshDiagramVisuals()
+    {
+        if (_document is not null)
+        {
+            _previewImage = new DrawingImage(
+                ShapeGridDrawing.Build(
+                    _document,
+                    30,
+                    30,
+                    language: DiagramLanguage));
+
+            OnPropertyChanged(nameof(PreviewImage));
+        }
+
+        if (_cards is not null)
+        {
+            _cardVisuals = WorkOrderCardVisualSet.Create(
+                _cards,
+                DiagramLanguage);
+
+            OnPropertyChanged(nameof(CardVisuals));
+            OnPropertyChanged(nameof(HasWorkOrderCards));
+            OnPropertyChanged(nameof(CardsSummary));
+        }
+
+        if (_pathResult?.Path is ProductionPath path)
+        {
+            _pathGraph = ProductionPathGraph.Create(
+                path,
+                DiagramLanguage);
+
+            OnPropertyChanged(nameof(PathGraph));
+            OnPropertyChanged(nameof(HasPathGraph));
+        }
+    }
 
     public string ErrorMessage
     {
@@ -430,7 +530,11 @@ public sealed class AnalysisViewModel : ObservableObject
         _document = result.Document;
 
         _previewImage = new DrawingImage(
-            ShapeGridDrawing.Build(_document, 30, 30));
+            ShapeGridDrawing.Build(
+                _document,
+                30,
+                30,
+                language: DiagramLanguage));
 
         ErrorMessage = "";
 
@@ -635,7 +739,9 @@ public sealed class AnalysisViewModel : ObservableObject
 
             _cardVisuals = _cards is null
                 ? null
-                : WorkOrderCardVisualSet.Create(_cards);
+                : WorkOrderCardVisualSet.Create(
+                    _cards,
+                    DiagramLanguage);
         }
         catch
         {
@@ -727,7 +833,9 @@ public sealed class AnalysisViewModel : ObservableObject
          * 节点尺寸与工作区一致，预览固定 30px 单元格不缩放。
          * 行数由 Core 决定（顶针 / 堆叠 / 块会追加新层）。
          */
-        _pathGraph = ProductionPathGraph.Create(path);
+        _pathGraph = ProductionPathGraph.Create(
+            path,
+            DiagramLanguage);
     }
 
     /// <summary>

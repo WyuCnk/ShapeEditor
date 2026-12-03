@@ -214,6 +214,7 @@ public sealed class ShapeTheme
 
     /// <summary>
     /// 单元格类型对应的文字：字形常量来自 Presentation 的 <see cref="CellGlyph"/>。
+    /// 默认 English 字母，与 <see cref="CellGlyph.For(CellType)"/> 保持一致。
     /// </summary>
     public static string GetCellText(
         CellType type)
@@ -221,12 +222,29 @@ public sealed class ShapeTheme
         return CellGlyph.For(type);
     }
 
+    /// <summary>指定语言下的单元格文字。</summary>
+    public static string GetCellText(
+        CellType type,
+        GlyphLanguage language)
+    {
+        return CellGlyph.For(type, language);
+    }
+
     /// <summary>
-    /// 只有图形和晶体需要画字。
+    /// 只有图形、顶针和晶体需要画字；空格不画字。
+    /// 默认 English 规则，与 <see cref="CellGlyph.HasText(CellType)"/> 一致。
     /// </summary>
     public static bool HasText(
         CellType type)
     {
         return CellGlyph.HasText(type);
+    }
+
+    /// <summary>指定语言下是否需要画字（两种语言规则相同）。</summary>
+    public static bool HasText(
+        CellType type,
+        GlyphLanguage language)
+    {
+        return CellGlyph.HasText(type, language);
     }
 }

@@ -1,6 +1,7 @@
 using SkiaSharp;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Maui.Cards;
+using ShapeEditor.Maui.Services;
 using ShapeEditor.Presentation.Cards;
 using ShapeEditor.Presentation.Styling;
 
@@ -1465,9 +1466,20 @@ public sealed class ShapeImageExporter
                 break;
 
             case CellType.Pin:
-                DrawPinCell(
+                /*
+                 * 顶针在两种语言下都画字形：中文「顶」、English「P」。
+                 * 与 Web / WPF 的画布保持一致，不再画黑条。
+                 */
+                DrawEmptyCell(
                     canvas,
                     rect);
+
+                DrawCenteredGlyph(
+                    canvas,
+                    rect,
+                    LetterOf(cell),
+                    SKColors.Black,
+                    typeface);
 
                 break;
 
@@ -1476,9 +1488,7 @@ public sealed class ShapeImageExporter
                     canvas,
                     cell,
                     rect,
-                    shortCodeGlyphs
-                        ? LetterOf(cell)
-                        : CellGlyph.CrystalText,
+                    LetterOf(cell),
                     typeface);
 
                 break;
@@ -1488,9 +1498,7 @@ public sealed class ShapeImageExporter
                     canvas,
                     cell,
                     rect,
-                    shortCodeGlyphs
-                        ? LetterOf(cell)
-                        : CellGlyph.ShapeText,
+                    LetterOf(cell),
                     typeface);
 
                 break;
@@ -1570,16 +1578,47 @@ public sealed class ShapeImageExporter
             textPaint);
     }
 
-    /// <summary>短代码字形：c 晶体 / S 形状 / P 顶针。</summary>
+    /// <summary>
+    /// 当前导出语言下的单元格字形（中文 图 / 顶 / 晶，English S / P / c）。
+    /// 卡片预览与整图导出共用，保证导出图字形一致。
+    /// </summary>
     private static string LetterOf(
         ShapeCell cell) =>
-        cell.Type switch
+        CellGlyph.For(
+            cell.Type,
+            DisplayLanguageStore.ExportGlyphs);
+
+    /// <summary>在白底上居中画一个字形（顶针用）。</summary>
+    private static void DrawCenteredGlyph(
+        SKCanvas canvas,
+        SKRect rect,
+        string glyph,
+        SKColor color,
+        SKTypeface typeface)
+    {
+        if (string.IsNullOrEmpty(glyph))
         {
-            CellType.Crystal => "c",
-            CellType.Pin => "P",
-            CellType.Shape => "S",
-            _ => ""
-        };
+            return;
+        }
+
+        using var paint = CreateTextPaint(color);
+
+        using var font = CreateTextFont(
+            typeface,
+            Math.Clamp(rect.Height * 0.42f, 4f, 32f));
+
+        float width = font.MeasureText(glyph, paint);
+
+        SKFontMetrics metrics = font.Metrics;
+
+        DrawText(
+            canvas,
+            glyph,
+            rect.MidX - width / 2f,
+            rect.MidY - (metrics.Ascent + metrics.Descent) / 2f,
+            font,
+            paint);
+    }
 
     private static void DrawEmptyCell(
         SKCanvas canvas,

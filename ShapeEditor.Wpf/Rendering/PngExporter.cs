@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Theme;
+using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Wpf.Rendering;
 
@@ -16,7 +17,8 @@ namespace ShapeEditor.Wpf.Rendering;
 public static class PngExporter
 {
     public static BitmapSource Render(
-        ShapeDocument document)
+        ShapeDocument document,
+        GlyphLanguage language = GlyphLanguage.Chinese)
     {
         double width = document.PartCount * GridMetrics.ExportCellWidth;
         double height = document.LayerCount * GridMetrics.ExportCellHeight;
@@ -31,7 +33,8 @@ public static class PngExporter
         DrawingGroup drawing = ShapeGridDrawing.Build(
             document,
             GridMetrics.ExportCellWidth,
-            GridMetrics.ExportCellHeight);
+            GridMetrics.ExportCellHeight,
+            language: language);
 
         var visual = new DrawingVisual();
 
@@ -61,9 +64,10 @@ public static class PngExporter
 
     public static void Save(
         ShapeDocument document,
-        string path)
+        string path,
+        GlyphLanguage language = GlyphLanguage.Chinese)
     {
-        BitmapSource bitmap = Render(document);
+        BitmapSource bitmap = Render(document, language);
 
         var encoder = new PngBitmapEncoder();
 

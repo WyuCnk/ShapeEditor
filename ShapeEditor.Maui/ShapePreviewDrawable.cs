@@ -1,4 +1,5 @@
 using ShapeEditor.Core.Models;
+using ShapeEditor.Maui.Services;
 using ShapeEditor.Presentation.Styling;
 
 namespace ShapeEditor.Maui;
@@ -61,7 +62,7 @@ public sealed class ShapePreviewDrawable : IDrawable
                         cell * 0.84f,
                         cell * 0.84f);
 
-                    // 格子够大时用字母标注：C 晶体 / S 形状 / P 顶针
+                    // 格子够大时用字形标注：中文 图 / 顶 / 晶，English S / P / c。
                     if (cell >= 11)
                     {
                         canvas.FontColor = Colors.White;
@@ -89,12 +90,9 @@ public sealed class ShapePreviewDrawable : IDrawable
     private static string LetterOf(
         ShapeCell shape)
     {
-        return shape.Type switch
-        {
-            CellType.Crystal => "c",
-            CellType.Pin => "P",
-            _ => "S"
-        };
+        return CellGlyph.For(
+            shape.Type,
+            DisplayLanguageStore.DiagramGlyphs);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using Microsoft.Maui.Graphics;
 using ShapeEditor.Core.Models;
+using ShapeEditor.Maui.Services;
 using ShapeEditor.Presentation.Styling;
 using CoreGridMetrics = ShapeEditor.Core.Theme.GridMetrics;
 
@@ -322,9 +323,13 @@ public sealed class ShapeGridDrawable : IDrawable
                 break;
 
             case CellType.Pin:
-                DrawPin(
+                DrawGlyphCell(
                     canvas,
-                    rect);
+                    cell,
+                    rect,
+                    CellGlyph.For(
+                        CellType.Pin,
+                        DisplayLanguageStore.DiagramGlyphs));
 
                 break;
 
@@ -333,7 +338,9 @@ public sealed class ShapeGridDrawable : IDrawable
                     canvas,
                     cell,
                     rect,
-                    CellGlyph.CrystalText);
+                    CellGlyph.For(
+                        CellType.Crystal,
+                        DisplayLanguageStore.DiagramGlyphs));
 
                 break;
 
@@ -342,7 +349,9 @@ public sealed class ShapeGridDrawable : IDrawable
                     canvas,
                     cell,
                     rect,
-                    CellGlyph.ShapeText);
+                    CellGlyph.For(
+                        CellType.Shape,
+                        DisplayLanguageStore.DiagramGlyphs));
 
                 break;
         }
@@ -370,7 +379,50 @@ public sealed class ShapeGridDrawable : IDrawable
     }
 
     /// <summary>
-    /// 绘制顶针。
+    /// 顶针（以及任何需要白底字形的格子）：白底 + 居中字形。
+    /// 中文「顶」、English「P」。
+    /// </summary>
+    private static void DrawGlyphCell(
+        ICanvas canvas,
+        ShapeCell cell,
+        RectF rect,
+        string glyph)
+    {
+        DrawEmpty(
+            canvas,
+            rect);
+
+        if (string.IsNullOrEmpty(glyph))
+        {
+            return;
+        }
+
+        canvas.SaveState();
+
+        bool isDark =
+            Application.Current?.RequestedTheme == AppTheme.Dark;
+
+        canvas.FontColor = isDark ? Colors.White : Colors.Black;
+
+        canvas.FontSize = Math.Max(12f, rect.Height * 0.42f);
+
+        canvas.Font = Microsoft.Maui.Graphics.Font.DefaultBold;
+
+        canvas.DrawString(
+            glyph,
+            rect.X,
+            rect.Y,
+            rect.Width,
+            rect.Height,
+            HorizontalAlignment.Center,
+            VerticalAlignment.Center,
+            TextFlow.ClipBounds);
+
+        canvas.RestoreState();
+    }
+
+    /// <summary>
+    /// 绘制顶针（旧版白底黑条画法，保留给需要条形图标的调用方）。
     ///
     /// 单元格从左到右均分为三列：
     ///

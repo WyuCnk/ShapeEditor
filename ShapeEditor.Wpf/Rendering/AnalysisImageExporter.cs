@@ -5,8 +5,10 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ShapeEditor.Core.Analysis;
 using ShapeEditor.Core.Models;
+using ShapeEditor.Presentation.Localization;
 using ShapeEditor.Presentation.Styling;
 using ShapeEditor.Wpf.Cards;
+using ShapeEditor.Wpf.Services;
 using ShapeEditor.Wpf.ViewModels;
 
 namespace ShapeEditor.Wpf.Rendering;
@@ -282,6 +284,8 @@ public static class AnalysisImageExporter
             viewModel.IsPathExchangeExpanded &&
             viewModel.PathGraph is ProductionPathGraph graph)
         {
+            graph = viewModel.CreateExportPathGraph() ?? graph;
+
             contentWidth = Math.Max(contentWidth, graph.Width);
         }
 
@@ -292,7 +296,7 @@ public static class AnalysisImageExporter
          */
         if (viewModel.HasWorkOrderCards &&
             viewModel.IsCardsExpanded &&
-            viewModel.CardVisuals is WorkOrderCardVisualSet cards)
+            viewModel.CreateExportCardVisuals() is WorkOrderCardVisualSet cards)
         {
             contentWidth = Math.Max(
                 contentWidth,
@@ -440,7 +444,9 @@ public static class AnalysisImageExporter
         double y)
     {
         FormattedText title = CreateText(
-            "图形分析",
+            DisplayLanguageStore.Export == DisplayLanguage.English
+                ? "Shape Analysis"
+                : "图形分析",
             28,
             TextBrush,
             bold: true);
@@ -536,7 +542,8 @@ public static class AnalysisImageExporter
         DrawingGroup drawing = ShapeGridDrawing.Build(
             document,
             baseCell,
-            baseCell);
+            baseCell,
+            language: DisplayLanguageStore.ExportGlyphs);
 
         double left = cardLeft + (cardWidth - gridWidth) / 2;
 
@@ -556,7 +563,9 @@ public static class AnalysisImageExporter
         y += cardHeight + 8;
 
         FormattedText dimension = CreateText(
-            $"{document.LayerCount} 层 × {document.PartCount} 象限",
+            DisplayLanguageStore.Export == DisplayLanguage.English
+                ? $"{document.LayerCount} layers × {document.PartCount} parts"
+                : $"{document.LayerCount} 层 × {document.PartCount} 象限",
             12,
             MutedBrush);
 
@@ -890,7 +899,7 @@ public static class AnalysisImageExporter
                 MutedBrush);
         }
 
-        ProductionPathGraph? graph = viewModel.PathGraph;
+        ProductionPathGraph? graph = viewModel.CreateExportPathGraph();
 
         if (graph is null)
         {
@@ -1060,7 +1069,7 @@ public static class AnalysisImageExporter
 
         y += 4;
 
-        WorkOrderCardVisualSet? cards = viewModel.CardVisuals;
+        WorkOrderCardVisualSet? cards = viewModel.CreateExportCardVisuals();
 
         if (cards is not null && viewModel.IsCardsExpanded)
         {

@@ -31,6 +31,16 @@
                     仅地面
                 </button>
             </div>
+            <button class="secondary-button"
+                    title="切换竖式图、图例与说明文字的语言"
+                    @onclick="ToggleDiagramLanguage">
+                @DiagramButtonText
+            </button>
+            <button class="secondary-button"
+                    title="切换导出图片的语言"
+                    @onclick="ToggleExportLanguage">
+                @ExportButtonText
+            </button>
             <button class="primary-button"
                     disabled="@(_document is null || _analyzing || _angleWorkBusy)"
                     @onclick="ExportImageAsync">
@@ -73,12 +83,36 @@
                 @if (_document is not null)
                 {
                     <div class="analysis-preview-box">
-                        <AnalysisShapePreview Document="_document" />
+                        <AnalysisShapePreview Document="_document"
+                                             Language="DiagramGlyphs" />
+                    </div>
+
+                    <div class="graph-legend analysis-legend">
+                        <span>@LegendTitle</span>
+                        <span class="legend-item">
+                            <b>@DisplayLanguageText.Glyph(CellType.Shape, DiagramGlyphs)</b>
+                            @DisplayLanguageText.GlyphName(CellType.Shape, DiagramGlyphs)
+                        </span>
+                        <span class="legend-item">
+                            <b>@DisplayLanguageText.Glyph(CellType.Pin, DiagramGlyphs)</b>
+                            @DisplayLanguageText.GlyphName(CellType.Pin, DiagramGlyphs)
+                        </span>
+                        <span class="legend-item">
+                            <b>@DisplayLanguageText.Glyph(CellType.Crystal, DiagramGlyphs)</b>
+                            @DisplayLanguageText.GlyphName(CellType.Crystal, DiagramGlyphs)
+                        </span>
+                        <span class="legend-item">
+                            <b>@DisplayLanguageText.Glyph(CellType.Empty, DiagramGlyphs)</b>
+                            @DisplayLanguageText.GlyphName(CellType.Empty, DiagramGlyphs)
+                        </span>
                     </div>
                 }
 
                 <div class="analysis-meta">
-                    @_document!.LayerCount 层 × @_document.PartCount 象限
+                    @DisplayLanguageText.Dimension(
+                        _document!.LayerCount,
+                        _document.PartCount,
+                        DiagramGlyphs)
                 </div>
 
                 <section class="analysis-rules analysis-rules-left">
@@ -407,7 +441,7 @@
                                         <div class="work-order-card-list">
                                             @foreach (WorkOrderCardItem card in layer.Cards)
                                             {
-                                                <WorkOrderCard Card="card" />
+                                                <WorkOrderCard Card="card" Language="DiagramGlyphs" />
                                             }
                                         </div>
                                     </section>
@@ -501,7 +535,7 @@
                                                                 <div class="graph-node-body path-node-body">
                                                                     @if (node.Shape is not null)
                                                                     {
-                                                                        <PathNodePreview Document="node.Shape" />
+                                                                        <PathNodePreview Document="node.Shape" Language="DiagramGlyphs" />
                                                                     }
                                                                     else
                                                                     {
@@ -580,7 +614,7 @@
                                             @if (work.Half is not null)
                                             {
                                                 @* 半边工序：只画一张「角1+角2」合并卡片，不再画单列链 / 子配方。 *@
-                                                <AngleHalfCard Half="work.Half" Column="work.Column" />
+                                                <AngleHalfCard Half="work.Half" Column="work.Column" Language="DiagramGlyphs" />
                                             }
                                             else
                                             {
@@ -627,7 +661,8 @@
                                                         <AngleWorkNodeChain Nodes="work.Nodes"
                                                                             Edges="work.Edges"
                                                                             Width="work.GraphWidth"
-                                                                            Height="work.GraphHeight" />
+                                                                            Height="work.GraphHeight"
+                                                                            Language="DiagramGlyphs" />
                                                     }
 
                                                     @* Note 步骤只作为一行小字说明，不画节点、也不参与节点链排版。 *@
@@ -691,7 +726,7 @@
 
                                                                         @if (item.Shape is not null)
                                                                         {
-                                                                            <PathNodePreview Document="item.Shape" />
+                                                                            <PathNodePreview Document="item.Shape" Language="DiagramGlyphs" />
                                                                         }
                                                                     </div>
                                                                 }
@@ -719,6 +754,68 @@
 
 @code {
     private string _code = "";
+
+    /// <summary>
+    /// 竖式图语言：只影响页面里的竖式图、图例与说明文字。
+    /// 与导出图语言互相独立。
+    /// </summary>
+    private DisplayLanguage _diagramLanguage = DisplayLanguage.Chinese;
+
+    /// <summary>
+    /// 导出图语言：只影响「导出图片」生成的 PNG。
+    /// </summary>
+    private DisplayLanguage _exportLanguage = DisplayLanguage.Chinese;
+
+    /// <summary>竖式图 / 图例 / 说明文字使用的字形语言。</summary>
+    private GlyphLanguage DiagramGlyphs =>
+        DisplayLanguageSettings.ToGlyphs(_diagramLanguage);
+
+    /// <summary>导出图使用的字形语言。</summary>
+    private GlyphLanguage ExportGlyphs =>
+        DisplayLanguageSettings.ToGlyphs(_exportLanguage);
+
+    /// <summary>「图：中 / 图：EN」按钮文字。</summary>
+    private string DiagramButtonText =>
+        DisplayLanguageText.ButtonText("图", _diagramLanguage);
+
+    /// <summary>「导出：中 / 导出：EN」按钮文字。</summary>
+    private string ExportButtonText =>
+        DisplayLanguageText.ButtonText("导出", _exportLanguage);
+
+    /// <summary>图例标题跟随竖式图语言。</summary>
+    private string LegendTitle =>
+        _diagramLanguage == DisplayLanguage.English
+            ? "Legend:"
+            : "图例：";
+
+    protected override async Task OnInitializedAsync()
+    {
+        DisplayLanguageSettings settings =
+            await DisplayLanguageStorage.LoadAsync(JS);
+
+        _diagramLanguage = settings.Diagram;
+        _exportLanguage = settings.Export;
+    }
+
+    /// <summary>切换竖式图语言；立即重绘预览与图例，并写入 localStorage。</summary>
+    private void ToggleDiagramLanguage()
+    {
+        _diagramLanguage = _diagramLanguage == DisplayLanguage.Chinese
+            ? DisplayLanguage.English
+            : DisplayLanguage.Chinese;
+
+        _ = DisplayLanguageStorage.SaveDiagramAsync(JS, _diagramLanguage);
+    }
+
+    /// <summary>切换导出图语言；只影响下一次导出，页面竖式图保持不变。</summary>
+    private void ToggleExportLanguage()
+    {
+        _exportLanguage = _exportLanguage == DisplayLanguage.Chinese
+            ? DisplayLanguage.English
+            : DisplayLanguage.Chinese;
+
+        _ = DisplayLanguageStorage.SaveExportAsync(JS, _exportLanguage);
+    }
 
     /// <summary>当前分析阶段文字，显示在页面顶部进度条下方。</summary>
     private string _stage = "解析短代码";
@@ -1378,11 +1475,18 @@
 
         var payload = new AnalysisExportPayload
         {
-            Title = "图形分析",
+            Title = _exportLanguage == DisplayLanguage.English
+                ? "Shape Analysis"
+                : "图形分析",
             Code = _code,
-            State = ShapeCanvasState.Create(document),
-            Meta = $"{document.LayerCount} 层 × {document.PartCount} 象限",
-            GeneratedAt = $"生成时间：{DateTime.Now:yyyy-MM-dd HH:mm}"
+            State = ShapeCanvasState.Create(document, ExportGlyphs),
+            Meta = DisplayLanguageText.Dimension(
+                document.LayerCount,
+                document.PartCount,
+                ExportGlyphs),
+            GeneratedAt = _exportLanguage == DisplayLanguage.English
+                ? $"Generated: {DateTime.Now:yyyy-MM-dd HH:mm}"
+                : $"生成时间：{DateTime.Now:yyyy-MM-dd HH:mm}"
         };
 
         // TMAM 判定放在最前面：与页面顺序一致，导出图先给结论。
@@ -1484,7 +1588,7 @@
         }
 
         // 卡片的输入 / 前态 / 步骤 / 输出都在这里一次性投影，页面与导出共用同一份数据。
-        section.WorkOrderLayers.AddRange(_cards.ToExportLayers());
+        section.WorkOrderLayers.AddRange(_cards.ToExportLayers(ExportGlyphs));
 
         return section;
     }
@@ -1538,7 +1642,7 @@
                 Height = node.Height,
                 State = node.Shape is null
                     ? null
-                    : ShapeCanvasState.Create(node.Shape),
+                    : ShapeCanvasState.Create(node.Shape, ExportGlyphs),
                 IsResult = node.IsResult,
                 IsWaste = node.IsWaste,
                 IsPending = node.IsPending,
@@ -1697,7 +1801,7 @@
     /// 把一条步骤节点链（主链或半边链）转成导出图。
     /// 预览仍是 30px 单元格 1:1，导出图宽度由 JS 按节点链实际宽度撑开。
     /// </summary>
-    private static AnalysisExportGraph CreateExportGraph(
+    private AnalysisExportGraph CreateExportGraph(
         IReadOnlyList<AngleWorkNode> nodes,
         IReadOnlyList<AngleWorkEdge> edges,
         double width,
@@ -1720,7 +1824,7 @@
                 Width = node.Width,
                 Height = node.Height,
                 // 节点链里的都是带图形快照的操作步（Note 已单独收集为文字）。
-                State = ShapeCanvasState.Create(node.Shape),
+                State = ShapeCanvasState.Create(node.Shape, ExportGlyphs),
                 Kind = node.KindName,
                 KindTag = node.KindTag
             });

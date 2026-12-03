@@ -43,7 +43,8 @@ public static class WorkspaceImageExporter
         IReadOnlyList<WorkspaceNode> nodes,
         IReadOnlyList<WorkspaceEdge> edges,
         Func<WorkspaceNode, ShapeDocument?> documentOf,
-        int fallbackParts = 4)
+        int fallbackParts = 4,
+        GlyphLanguage language = GlyphLanguage.Chinese)
     {
         if (nodes.Count == 0)
         {
@@ -122,7 +123,8 @@ public static class WorkspaceImageExporter
                     context,
                     node,
                     shifted[node.Id],
-                    documents[node.Id]);
+                    documents[node.Id],
+                    language);
             }
 
             // 箭头在节点之后，尖端贴住目标边框，不会被卡片遮住。
@@ -258,7 +260,8 @@ public static class WorkspaceImageExporter
         DrawingContext context,
         WorkspaceNode node,
         Rect rect,
-        ShapeDocument? document)
+        ShapeDocument? document,
+        GlyphLanguage language)
     {
         var borderColor = node.IsResult
             ? Color.FromRgb(0x51, 0x2B, 0xD4)
@@ -334,19 +337,20 @@ public static class WorkspaceImageExporter
             summary,
             new Point(rect.Left + 10, rect.Top + 28));
 
-        DrawPreview(context, document, rect);
+        DrawPreview(context, document, rect, language);
     }
 
     /// <summary>
     /// 固定 30×30 单元格，水平居中。先按图形文档给单元格铺底色，
-    /// 再画类型字母：c 晶体、S 普通形状；顶针只画白底黑条，
+    /// 再画类型字形：中文 图 / 顶 / 晶，English S / P / c；
     /// 空位只画格线。
     /// 竖式图第一行是最高层，取单元格时要做层号换算。
     /// </summary>
     private static void DrawPreview(
         DrawingContext context,
         ShapeDocument document,
-        Rect nodeRect)
+        Rect nodeRect,
+        GlyphLanguage language)
     {
         ShapeTheme theme = ShapeTheme.Instance;
 
@@ -358,7 +362,7 @@ public static class WorkspaceImageExporter
 
         double gridTop = nodeRect.Top + HeaderHeight;
 
-        IReadOnlyList<string> lines = ShapeText.Lines(document);
+        IReadOnlyList<string> lines = ShapeTextGlyphs.Lines(document, language);
 
         for (int visualRow = 0; visualRow < document.LayerCount; visualRow++)
         {
@@ -395,7 +399,8 @@ public static class WorkspaceImageExporter
                     cellRect);
 
                 /*
-                 * 顶针不画字母，只保留白底与中央黑条，与界面一致。
+                 * 顶针现在也画字形（顶 / P），与 Web 画布一致；
+                 * DrawCellBackground 返回黑字画刷。
                  */
                 if (letterBrush is null)
                 {
@@ -407,7 +412,9 @@ public static class WorkspaceImageExporter
                     16,
                     letterBrush,
                     bold: true,
-                    family: "Consolas, Microsoft YaHei UI");
+                    family: language == GlyphLanguage.Chinese
+                        ? "Microsoft YaHei UI, Consolas"
+                        : "Consolas, Microsoft YaHei UI");
 
                 context.DrawText(
                     text,
@@ -430,8 +437,7 @@ public static class WorkspaceImageExporter
     /// <summary>
     /// 给非空单元格铺底色，并返回与底色对比度足够的字母画刷。
     /// 晶体用主题的七段条带，普通形状用调色板颜色；
-    /// 顶针沿用界面的白底 + 中央黑条，不画字母，返回 null；
-    /// 空位不填充，只保留格线。
+    /// 顶针用白底黑字（顶 / P）；空位不填充，只保留格线。
     /// </summary>
     private static Brush? DrawCellBackground(
         DrawingContext context,
@@ -448,28 +454,7 @@ public static class WorkspaceImageExporter
         {
             context.DrawRectangle(theme.EmptyBrush, null, rect);
 
-            /*
-             * 与界面观感一致：白底上居中一条黑色竖条。
-             * 宽度约 22%，高度约 70%，上下居中。
-             */
-            const double barWidthRatio = 0.22;
-
-            const double barHeightRatio = 0.70;
-
-            double barWidth = rect.Width * barWidthRatio;
-
-            double barHeight = rect.Height * barHeightRatio;
-
-            context.DrawRectangle(
-                theme.PinBrush,
-                null,
-                new Rect(
-                    rect.Left + (rect.Width - barWidth) / 2,
-                    rect.Top + (rect.Height - barHeight) / 2,
-                    barWidth,
-                    barHeight));
-
-            return null;
+            return theme.DarkTextBrush;
         }
 
         if (cell.Type == CellType.Crystal)

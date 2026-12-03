@@ -121,6 +121,30 @@
                         Style="{StaticResource ModeButton}"
                         Clicked="OnModeClicked" />
 
+                <Button x:Name="DiagramLanguageButton"
+                        Text="图：中"
+                        FontSize="12"
+                        HeightRequest="32"
+                        CornerRadius="8"
+                        Padding="12,0"
+                        MinimumWidthRequest="0"
+                        MinimumHeightRequest="0"
+                        BackgroundColor="#EFEAF9"
+                        TextColor="#512BD4"
+                        Clicked="OnToggleDiagramLanguage" />
+
+                <Button x:Name="ExportLanguageButton"
+                        Text="导出：中"
+                        FontSize="12"
+                        HeightRequest="32"
+                        CornerRadius="8"
+                        Padding="12,0"
+                        MinimumWidthRequest="0"
+                        MinimumHeightRequest="0"
+                        BackgroundColor="#EFEAF9"
+                        TextColor="#512BD4"
+                        Clicked="OnToggleExportLanguage" />
+
                 <Button x:Name="ExportImageButton"
                         Text="导出图"
                         FontSize="12"

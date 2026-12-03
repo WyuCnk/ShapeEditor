@@ -9,4 +9,5 @@ global using ShapeEditor.Presentation.Angles;
 global using ShapeEditor.Presentation.Cards;
 global using ShapeEditor.Presentation.Exchange;
 global using ShapeEditor.Presentation.Export;
+global using ShapeEditor.Presentation.Localization;
 global using ShapeEditor.Presentation.Styling;

@@ -76,6 +76,20 @@ public partial class AnalysisWindow : Window
         Close();
     }
 
+    private void OnToggleDiagramLanguage(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ViewModel?.ToggleDiagramLanguage();
+    }
+
+    private void OnToggleExportLanguage(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ViewModel?.ToggleExportLanguage();
+    }
+
     /// <summary>
     /// 导出分析图：与工作区导出图片一样走 SaveFileDialog，
     /// 再把当前分析结果画成单栏 PNG。

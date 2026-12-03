@@ -6,6 +6,7 @@ using ShapeEditor.Presentation.Angles;
 using ShapeEditor.Presentation.Cards;
 using ShapeEditor.Presentation.Exchange;
 using ShapeEditor.Presentation.Export;
+using ShapeEditor.Presentation.Localization;
 using ShapeEditor.Presentation.Styling;
 using PresentationPalette = ShapeEditor.Presentation.Styling.ShapePalette;
 
@@ -276,12 +277,12 @@ internal static class PresentationTests
             PresentationPalette.NeedsLightText('k'),
             "黑色需要白色文字");
 
-        Assert.Equal("图", CellGlyph.For(CellType.Shape));
-        Assert.Equal("晶", CellGlyph.For(CellType.Crystal));
-        Assert.Equal("", CellGlyph.For(CellType.Pin));
+        Assert.Equal("S", CellGlyph.For(CellType.Shape));
+        Assert.Equal("P", CellGlyph.For(CellType.Pin));
+        Assert.Equal("c", CellGlyph.For(CellType.Crystal));
         Assert.Equal("", CellGlyph.For(CellType.Empty));
         Assert.True(CellGlyph.HasText(CellType.Crystal));
-        Assert.False(CellGlyph.HasText(CellType.Pin));
+        Assert.True(CellGlyph.HasText(CellType.Pin));
         Assert.Equal("crystal", CellGlyph.KindName(CellType.Crystal));
         Assert.Equal("shape", CellGlyph.KindName(CellType.Shape));
         Assert.Equal("empty", CellGlyph.KindName(CellType.Empty));
@@ -297,6 +298,127 @@ internal static class PresentationTests
     public static void EmptyCardSetReturnsNull()
     {
         Assert.True(WorkOrderCardPresentation.Create(null) is null);
+    }
+
+    /// <summary>
+    /// 中文 / English 字形映射：图 / 顶 / 晶 与 S / P / c；
+    /// 空格两种语言都不画字（文字行用 <c>-</c>）。
+    /// </summary>
+    public static void GlyphMappingSwitchesWithLanguage()
+    {
+        Assert.Equal("图", CellGlyph.For(CellType.Shape, GlyphLanguage.Chinese));
+        Assert.Equal("顶", CellGlyph.For(CellType.Pin, GlyphLanguage.Chinese));
+        Assert.Equal("晶", CellGlyph.For(CellType.Crystal, GlyphLanguage.Chinese));
+        Assert.Equal("", CellGlyph.For(CellType.Empty, GlyphLanguage.Chinese));
+
+        Assert.Equal("S", CellGlyph.For(CellType.Shape, GlyphLanguage.English));
+        Assert.Equal("P", CellGlyph.For(CellType.Pin, GlyphLanguage.English));
+        Assert.Equal("c", CellGlyph.For(CellType.Crystal, GlyphLanguage.English));
+        Assert.Equal("", CellGlyph.For(CellType.Empty, GlyphLanguage.English));
+
+        Assert.True(CellGlyph.HasText(CellType.Shape, GlyphLanguage.Chinese));
+        Assert.True(CellGlyph.HasText(CellType.Pin, GlyphLanguage.English));
+        Assert.False(CellGlyph.HasText(CellType.Empty, GlyphLanguage.Chinese));
+        Assert.False(CellGlyph.HasText(CellType.Empty, GlyphLanguage.English));
+
+        Assert.Equal("普通形状", CellGlyph.DisplayName(CellType.Shape, GlyphLanguage.Chinese));
+        Assert.Equal("顶针", CellGlyph.DisplayName(CellType.Pin, GlyphLanguage.Chinese));
+        Assert.Equal("晶体", CellGlyph.DisplayName(CellType.Crystal, GlyphLanguage.Chinese));
+        Assert.Equal("空位", CellGlyph.DisplayName(CellType.Empty, GlyphLanguage.Chinese));
+        Assert.Equal("Shape", CellGlyph.DisplayName(CellType.Shape, GlyphLanguage.English));
+        Assert.Equal("Pin", CellGlyph.DisplayName(CellType.Pin, GlyphLanguage.English));
+        Assert.Equal("Crystal", CellGlyph.DisplayName(CellType.Crystal, GlyphLanguage.English));
+        Assert.Equal("Empty", CellGlyph.DisplayName(CellType.Empty, GlyphLanguage.English));
+
+        Assert.Equal('图', ShapeTextGlyphs.Letter('-', CellType.Shape, GlyphLanguage.Chinese));
+        Assert.Equal('顶', ShapeTextGlyphs.Letter('-', CellType.Pin, GlyphLanguage.Chinese));
+        Assert.Equal('晶', ShapeTextGlyphs.Letter('-', CellType.Crystal, GlyphLanguage.Chinese));
+        Assert.Equal('-', ShapeTextGlyphs.Letter('-', CellType.Empty, GlyphLanguage.Chinese));
+
+        Assert.Equal('S', ShapeTextGlyphs.Letter('-', CellType.Shape, GlyphLanguage.English));
+        Assert.Equal('P', ShapeTextGlyphs.Letter('-', CellType.Pin, GlyphLanguage.English));
+        Assert.Equal('c', ShapeTextGlyphs.Letter('-', CellType.Crystal, GlyphLanguage.English));
+        Assert.Equal('-', ShapeTextGlyphs.Letter('-', CellType.Empty, GlyphLanguage.English));
+
+        ShapeDocument document = Parse("SrckP---");
+
+        IReadOnlyList<string> chinese = ShapeTextGlyphs.Lines(
+            document,
+            GlyphLanguage.Chinese);
+
+        IReadOnlyList<string> english = ShapeTextGlyphs.Lines(
+            document,
+            GlyphLanguage.English);
+
+        Assert.Equal("图晶顶-", chinese[0]);
+        Assert.Equal("ScP-", english[0]);
+    }
+
+    /// <summary>两个语言设置默认都是中文；未知系统语言也回退中文。</summary>
+    public static void DefaultDisplayLanguageIsChinese()
+    {
+        var settings = new DisplayLanguageSettings();
+
+        Assert.Equal(DisplayLanguage.Chinese, settings.Diagram);
+        Assert.Equal(DisplayLanguage.Chinese, settings.Export);
+        Assert.Equal(DisplayLanguage.Chinese, DisplayLanguageSettings.DefaultLanguage);
+        Assert.Equal(DisplayLanguage.Chinese, DisplayLanguageSettings.Default.Diagram);
+        Assert.Equal(DisplayLanguage.Chinese, DisplayLanguageCodes.FromCulture(null));
+        Assert.Equal(
+            DisplayLanguage.Chinese,
+            DisplayLanguageCodes.FromCulture(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(
+            DisplayLanguage.English,
+            DisplayLanguageCodes.FromCulture(
+                System.Globalization.CultureInfo.GetCultureInfo("en-US")));
+        Assert.Equal(
+            DisplayLanguage.Chinese,
+            DisplayLanguageCodes.FromCulture(
+                System.Globalization.CultureInfo.GetCultureInfo("zh-CN")));
+
+        Assert.Equal("zh", DisplayLanguageCodes.ToCode(DisplayLanguage.Chinese));
+        Assert.Equal("en", DisplayLanguageCodes.ToCode(DisplayLanguage.English));
+
+        Assert.True(
+            DisplayLanguageCodes.TryParse("en", out DisplayLanguage parsedEnglish));
+
+        Assert.Equal(DisplayLanguage.English, parsedEnglish);
+
+        Assert.False(
+            DisplayLanguageCodes.TryParse("fr", out DisplayLanguage parsedUnknown));
+
+        Assert.Equal(DisplayLanguage.Chinese, parsedUnknown);
+    }
+
+    /// <summary>两个设置互不影响：改 Diagram 不动 Export，反之亦然。</summary>
+    public static void DiagramAndExportLanguagesAreIndependent()
+    {
+        var settings = new DisplayLanguageSettings
+        {
+            Diagram = DisplayLanguage.English
+        };
+
+        Assert.Equal(DisplayLanguage.English, settings.Diagram);
+        Assert.Equal(DisplayLanguage.Chinese, settings.Export);
+        Assert.Equal(GlyphLanguage.English, settings.DiagramGlyphs);
+        Assert.Equal(GlyphLanguage.Chinese, settings.ExportGlyphs);
+
+        settings.Export = DisplayLanguage.English;
+        settings.Diagram = DisplayLanguage.Chinese;
+
+        Assert.Equal(DisplayLanguage.Chinese, settings.Diagram);
+        Assert.Equal(DisplayLanguage.English, settings.Export);
+        Assert.Equal(GlyphLanguage.Chinese, settings.DiagramGlyphs);
+        Assert.Equal(GlyphLanguage.English, settings.ExportGlyphs);
+
+        // Web localStorage 的两个键必须不同，避免两个开关写同一个位置。
+        Assert.True(
+            DisplayLanguageCodes.DiagramStorageKey !=
+            DisplayLanguageCodes.ExportStorageKey,
+            "竖式图与导出图的语言必须存两个不同的 key");
+
+        Assert.Equal("shape.diagram-lang", DisplayLanguageCodes.DiagramStorageKey);
+        Assert.Equal("shape.export-lang", DisplayLanguageCodes.ExportStorageKey);
     }
 
     /// <summary>按短代码解析出目标图形（与 <c>--cards</c> 的入口一致）。</summary>
