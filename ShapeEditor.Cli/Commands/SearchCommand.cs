@@ -33,6 +33,8 @@ public sealed class SearchCommand : ICommand
         new("memory-log", true, "每 30 秒追加一行内存/进度日志（UTF-8 无 BOM）", "PATH"),
         new("verify-against", true, "可选：写完后与目标目录的 6 个同名文件比较 SHA256", "DIR"),
         new("dry-run", false, "只打印将要执行的动作；不搜索、不建目录、不写文件"),
+        new("bitset", false, "用分层位集替换哈希 visited（4q5l 约 765 MB，哈希约 3 GB）"),
+        new("parallel", true, "并行度（默认 1 = 串行；>1 走精确并行流水线）", "N"),
     ];
 
     public string Name => "search";
@@ -41,7 +43,7 @@ public sealed class SearchCommand : ICommand
 
     public string Usage =>
         "search --layer 4 --part 4 --dataset grouped --out data/p4_l4 " +
-        "[--allow-huge] [--memory-log mem.log] [--verify-against DIR] [--dry-run]";
+        "[--allow-huge] [--memory-log mem.log] [--verify-against DIR] [--dry-run] [--bitset] [--parallel N]";
 
     public IReadOnlyList<OptionDefinition> Options => OptionArray;
 
@@ -80,6 +82,8 @@ public sealed class SearchCommand : ICommand
         int part = options.GetInt("part", 4);
         bool allowHuge = options.Has("allow-huge");
         bool dryRun = options.Has("dry-run");
+        bool useBitset = options.Has("bitset");
+        int parallel = Math.Max(1, options.GetInt("parallel", 1));
 
         ValidateDimensions(layer, part, allowHuge);
 
@@ -211,6 +215,8 @@ public sealed class SearchCommand : ICommand
                     PerLogCount = sampleInterval,
                     Progress = progress,
                     CollectDiagnostics = true,
+                    UseBitset = useBitset,
+                    Parallelism = parallel,
                     Logger = message =>
                     {
                         // 千万级遍历日志已由 ProgressReporter 打印，避免重复刷屏。
