@@ -3402,3 +3402,110 @@ button {
         flex: 1 1 100%;
     }
 }
+
+/* ==================== TMAM 判定卡片 ==================== */
+
+/*
+ * 严格版 TMAM（Solver4）判定卡片：结论 + rank / pin_bound + 耗时一行，
+ * 后面依次是失败阶段、原因与可展开的配方步骤。
+ * 配色沿用分析页的紫色系，结论四档用绿 / 红 / 橙 / 灰。
+ */
+.tmam-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+/* 结论：整块里最醒目的一个标签 */
+.tmam-outcome {
+    padding: 2px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 22px;
+    background: #f1f1f4;
+    color: #6b6b76;
+}
+
+/* 可做：绿 */
+.tmam-outcome.ok {
+    background: #eaf7ee;
+    color: #2e7d32;
+}
+
+/* 不可做 / 回放失败：红 */
+.tmam-outcome.bad {
+    background: #fdeaea;
+    color: #c62828;
+}
+
+/* 未证明：橙 */
+.tmam-outcome.warn {
+    background: #fdf0e6;
+    color: #b26a00;
+}
+
+/* 不支持：灰 */
+.tmam-outcome.muted {
+    background: #f1f1f4;
+    color: #6b6b76;
+}
+
+/* rank / pin_bound：小号胶囊，和角工序的「顶针次数」同一青绿色 */
+.tmam-chip {
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    background: #e6f5f6;
+    color: #0e7c86;
+}
+
+.tmam-elapsed {
+    font-size: 12px;
+    color: #6b6b76;
+}
+
+/* 失败阶段：红色小字，不抢结论 */
+.tmam-fail {
+    margin: 0 0 6px;
+    font-size: 13px;
+    color: #c62828;
+}
+
+.tmam-reason {
+    margin: 0 0 8px;
+    color: #3a3a44;
+}
+
+/* 配方步骤：默认收起，展开后按回放顺序编号 */
+.tmam-steps {
+    margin: 6px 0 0;
+    padding: 8px 12px;
+    border: 1px dashed #d9cff3;
+    border-radius: 10px;
+    background: #fbfaff;
+}
+
+.tmam-steps > summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: #512bd4;
+    list-style-position: inside;
+}
+
+.tmam-step-list {
+    margin: 8px 0 0;
+    padding-left: 22px;
+    font-size: 12px;
+    color: #3a3a44;
+}
+
+.tmam-step-list > li {
+    padding: 1px 0;
+    word-break: break-all;
+}

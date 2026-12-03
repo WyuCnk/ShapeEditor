@@ -7,6 +7,7 @@
 @using ShapeEditor.Core.Physics
 @using ShapeEditor.Core.Models
 @using ShapeEditor.Core.Services
+@using ShapeEditor.Presentation.Tmam
 @using ShapeEditor.Web.Services
 @inject AnalysisRequest Request
 @inject NavigationManager Nav
@@ -103,6 +104,84 @@
             </section>
 
             <section class="analysis-cards">
+
+                @*
+                    TMAM 判定卡片（严格版 Solver4）。
+
+                    与「三层工序卡片」完全独立：这里只显示 Solver4 的结论
+                    （可做 / 不可做 / 未证明 / 不支持），不参与制作路径与卡片的任何逻辑。
+                    求解在分析完成后单独异步跑，期间卡片内复用分析进度条的加载态。
+                *@
+                <div class="analysis-card tmam-card">
+                    <div class="analysis-section-head">
+                        <h2>TMAM 判定（严格版，无查表）</h2>
+                        <button type="button" class="analysis-toggle"
+                                @onclick="() => _showTmam = !_showTmam">
+                            @(_showTmam ? "隐藏" : "显示")
+                        </button>
+                    </div>
+
+                    @if (!_showTmam)
+                    {
+                        <p class="analysis-summary">@(_tmam?.Summary ?? "计算中…")</p>
+                    }
+                    else if (_tmamBusy || _tmam is null)
+                    {
+                        @* 求解期间复用分析页的进度条样式（WASM 单线程，先让浏览器画出加载态）。 *@
+                        <div class="analysis-inline-progress">
+                            <AnalysisProgressBar Stage="@_tmamStage"
+                                                 Percent="@_tmamPercent" />
+                        </div>
+                    }
+                    else if (_tmam is { } tmam)
+                    {
+                        <div class="tmam-head">
+                            <span class="tmam-outcome @tmam.Tone">结论：@tmam.OutcomeText</span>
+
+                            @if (tmam.IsSupported)
+                            {
+                                <span class="tmam-chip">rank @tmam.Rank</span>
+                                <span class="tmam-chip">pin_bound @tmam.PinBound</span>
+                                <span class="tmam-elapsed">耗时 @tmam.ElapsedText</span>
+                            }
+                        </div>
+
+                        @if (!tmam.IsSolved && !string.IsNullOrWhiteSpace(tmam.FailStage))
+                        {
+                            <p class="tmam-fail">失败阶段：@tmam.FailStage</p>
+                        }
+
+                        <p class="analysis-summary tmam-reason">@tmam.Reason</p>
+
+                        @if (tmam.HasRecipeSteps)
+                        {
+                            @* 默认收起；展开后最多列前 N 步，并注明总步数。 *@
+                            <details class="tmam-steps">
+                                <summary>配方步骤（共 @tmam.RecipeSteps.Count 步）</summary>
+
+                                <ol class="tmam-step-list">
+                                    @foreach (string step in tmam.RecipeSteps.Take(TmamVisibleSteps))
+                                    {
+                                        <li>@step</li>
+                                    }
+                                </ol>
+
+                                @if (tmam.RecipeSteps.Count > TmamVisibleSteps)
+                                {
+                                    <p class="analysis-note">
+                                        共 @tmam.RecipeSteps.Count 步，这里只显示前 @TmamVisibleSteps 步。
+                                    </p>
+                                }
+                            </details>
+                        }
+
+                        <p class="analysis-note">
+                            严格版 Solver4：不查 halves.bin 白名单，半形可造性由真实构造给出；
+                            SelfVerify 保持默认（关闭），显示前由本页再跑一次真实物理回放兜底。
+                            只覆盖 4 象限。
+                        </p>
+                    }
+                </div>
 
                 <div class="analysis-card">
                     <div class="analysis-section-head">
@@ -695,6 +774,31 @@
     private WorkOrderCardPresentation? _cards;
 
     /// <summary>
+    /// 严格版 TMAM（Solver4）判定结果。与工序卡片完全独立：
+    /// 只消费 Solver4 的结论，不参与制作路径 / 卡片的任何逻辑。
+    /// 尚未算完时为 null（卡片显示加载态）。
+    /// </summary>
+    private TmamVerdictView? _tmam;
+
+    /// <summary>TMAM 是否正在求解；为 true 时卡片内显示行内进度条。</summary>
+    private bool _tmamBusy;
+
+    /// <summary>TMAM 求解的阶段文字（复用分析进度条组件）。</summary>
+    private string _tmamStage = "TMAM 判定";
+
+    /// <summary>TMAM 求解进度百分比（0–100）。</summary>
+    private int _tmamPercent;
+
+    /// <summary>
+    /// TMAM 求解版本号。重新分析或页面销毁时自增，
+    /// 旧任务的结论回来时发现版本不一致就直接丢弃。
+    /// </summary>
+    private int _tmamVersion;
+
+    /// <summary>TMAM 配方步骤最多显示多少步；超出时只显示前 N 步并注明总步数。</summary>
+    private const int TmamVisibleSteps = 20;
+
+    /// <summary>
     /// 角工序卡片。只在「角的工序」区域显示时按列异步构建；
     /// 隐藏状态下保持 null，不做任何 AngleWorkOrderBuilder.Build。
     /// </summary>
@@ -1144,6 +1248,9 @@
     /// <summary>三层工序卡片默认显示；隐藏时仍保留已算好的结果，导出按开关处理。</summary>
     private bool _showCards = true;
 
+    /// <summary>TMAM 判定卡片默认显示；隐藏时仍保留已算好的结果，导出按开关处理。</summary>
+    private bool _showTmam = true;
+
     // 制作路径下的两个子区域：交换工序（分层节点图）与角的工序（按列节点链）。
     // 交换工序默认显示；角的工序保持默认隐藏（用户要求），展开时才按需计算。
     private bool _showPathExchange = true;
@@ -1277,6 +1384,12 @@
             Meta = $"{document.LayerCount} 层 × {document.PartCount} 象限",
             GeneratedAt = $"生成时间：{DateTime.Now:yyyy-MM-dd HH:mm}"
         };
+
+        // TMAM 判定放在最前面：与页面顺序一致，导出图先给结论。
+        if (_showTmam && _tmam is not null)
+        {
+            payload.Sections.Add(BuildTmamSection());
+        }
 
         if (_showProperties)
         {
@@ -1626,6 +1739,54 @@
         return graph;
     }
 
+    /// <summary>
+    /// TMAM 判定板块：与页面完全同源（同一个 <see cref="TmamVerdictView"/>），
+    /// 导出「结论 + rank / pin_bound + 失败阶段 + 原因 + 耗时 + 配方步骤」。
+    /// rank / pin_bound 只在 4 象限图形上导出，与页面的门控一致。
+    /// </summary>
+    private AnalysisExportSection BuildTmamSection()
+    {
+        TmamVerdictView tmam = _tmam!;
+
+        var section = new AnalysisExportSection
+        {
+            Title = "TMAM 判定（严格版，无查表）"
+        };
+
+        // 第一行就是需求里的「TMAM：可做（rank 0）」格式。
+        section.Lines.Add(
+            tmam.IsSupported
+                ? $"TMAM：{tmam.OutcomeText}（rank {tmam.Rank}，pin_bound {tmam.PinBound}）"
+                : $"TMAM：{tmam.OutcomeText}");
+
+        if (!tmam.IsSolved && !string.IsNullOrWhiteSpace(tmam.FailStage))
+        {
+            section.Lines.Add($"失败阶段：{tmam.FailStage}");
+        }
+
+        section.Lines.Add($"原因：{tmam.Reason}");
+        section.Lines.Add($"耗时 {tmam.ElapsedText}");
+
+        if (tmam.HasRecipeSteps)
+        {
+            string steps = string.Join(
+                " → ",
+                tmam.RecipeSteps.Take(TmamVisibleSteps));
+
+            section.Lines.Add(
+                $"配方步骤（共 {tmam.RecipeSteps.Count} 步）：{steps}" +
+                (tmam.RecipeSteps.Count > TmamVisibleSteps
+                    ? $" → ……（只列前 {TmamVisibleSteps} 步）"
+                    : ""));
+        }
+
+        section.Notes.Add(
+            "严格版 Solver4：不查 halves.bin 白名单，半形可造性由真实构造给出；" +
+            "配方已由真实物理回放校验；只覆盖 4 象限。");
+
+        return section;
+    }
+
     private AnalysisExportSection BuildPropertiesSection()
     {
         var section = new AnalysisExportSection
@@ -1818,6 +1979,11 @@
         _halfTargetColumns = null;
         _halfTargetColumnsDocument = null;
 
+        // TMAM 判定同样按版本号作废：旧任务的结论回来时会被直接丢弃。
+        _tmamVersion++;
+        _tmamBusy = false;
+        _tmam = null;
+
         _analysis = null;
         _half = null;
         _path = null;
@@ -1990,6 +2156,10 @@
 
             await InvokeAsync(StateHasChanged);
 
+            // 严格版 TMAM 判定：主分析出结果后单独求解，卡片内显示自己的加载态。
+            // 与「角的工序」互不依赖，先启动它，避免两个重活同时挤在单线程里。
+            _ = AnalyzeTmamAsync();
+
             // 旧「角的工序」只在没有卡片集时才会显示；有卡片时不必逐列构建。
             if (!HasWorkOrderCards &&
                 _showPath &&
@@ -2027,6 +2197,11 @@
         _halfTargetColumns = null;
         _halfTargetColumnsDocument = null;
 
+        // TMAM 判定结果一起清掉，避免下次分析前显示上一个图形的结论。
+        _tmamVersion++;
+        _tmamBusy = false;
+        _tmam = null;
+
         if (!_disposed)
         {
             _ = InvokeAsync(StateHasChanged);
@@ -2059,6 +2234,52 @@
 
         await InvokeAsync(StateHasChanged);
         await Task.Delay(1);
+    }
+
+    /// <summary>
+    /// 跑一次严格版 TMAM（Solver4）判定。
+    ///
+    /// 与主分析分开：主分析先出结果，这里再单独求解，卡片内用自己的进度条显示加载态。
+    /// Blazor WebAssembly 只有一个线程，求解本身是同步阻塞的，所以先让出一次事件循环
+    /// 把加载态画出来，再进入 <see cref="TmamVerdictService.Evaluate"/>。
+    /// </summary>
+    private async Task AnalyzeTmamAsync()
+    {
+        ShapeDocument? document = _document;
+
+        if (document is null || _disposed)
+        {
+            return;
+        }
+
+        int version = ++_tmamVersion;
+
+        _tmam = null;
+        _tmamBusy = true;
+        _tmamStage = "TMAM 判定";
+        _tmamPercent = 30;
+
+        await InvokeAsync(StateHasChanged);
+        await Task.Delay(1);
+
+        if (_disposed || version != _tmamVersion)
+        {
+            return;
+        }
+
+        // 服务层自己兜住异常，任何情况下都返回一个视图。
+        TmamVerdictView view = TmamVerdictService.Evaluate(document);
+
+        if (_disposed || version != _tmamVersion)
+        {
+            return;
+        }
+
+        _tmam = view;
+        _tmamPercent = 100;
+        _tmamBusy = false;
+
+        await InvokeAsync(StateHasChanged);
     }
 
     /// <summary>
@@ -2161,5 +2382,6 @@
         // 让仍在运行的分阶段任务在下一个检查点退出。
         _analysisVersion++;
         _angleWorkVersion++;
+        _tmamVersion++;
     }
 }

@@ -522,7 +522,14 @@ internal static class Program
             ("展示:卡片导出投影", PresentationTests.ExportLayersMirrorPresentation),
             ("展示:角工序节点尺寸", PresentationTests.AngleWorkNodesUseCardMetrics),
             ("展示:样式常量与 Core 一致", PresentationTests.StylingConstantsMatchCore),
-            ("展示:无卡片返回 null", PresentationTests.EmptyCardSetReturnsNull)
+            ("展示:无卡片返回 null", PresentationTests.EmptyCardSetReturnsNull),
+
+            // Web 分析页的「TMAM 判定（严格版，无查表）」卡片：服务层文案投影。
+            ("TMAM:4 层可做 rank 0", TmamVerdictTests.FourLayerSolvedShowsRankZero),
+            ("TMAM:5 层两针可做 rank 2", TmamVerdictTests.FiveLayerTwoPinShowsRankTwo),
+            ("TMAM:规则 A 判不可做", TmamVerdictTests.RuleAViolationIsUnsolvable),
+            ("TMAM:非 4 象限仅报不支持", TmamVerdictTests.NonFourQuadrantsIsUnsupported),
+            ("TMAM:摘要与配色", TmamVerdictTests.SummaryAndToneMatchOutcome)
         };
 
         /*
