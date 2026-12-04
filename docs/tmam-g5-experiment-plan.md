@@ -20,12 +20,25 @@
 
 按顺序尝试，命中即结束。
 
+### 1.0 hybrid 与 stack（动态集合）
+
+```
+hybrid（可变集合）
+  初始化：顶部连续、不含晶体的非空层，整层并入
+  拆除：I2 每层 strip 掉的块 → 并入 hybrid
+  deny / S1 / S2：把多拆的块从 hybrid 移出
+
+stack    = hybrid − deny
+swapOnly = 目标图形 − stack
+```
+
+
 | iteration | 做什么 | 判定 |
 |---|---|---|
 | **I0** | 无晶体的图形 | 稳定 ⇒ 可做；不稳定 ⇒ 不可做 |
 | **I1** | 不拆，直接判原图两半能否交换 | 可交换 ⇒ 可做 |
 | **I2** | 从上到下拆 hybrid，**每拆一层校验一次** | 可交换 ⇒ 可做（AC） |
-| **I3** | I2 的已拆集合（可能为空）+ **填充晶体** + 顶针/堆叠 | 与目标一致 ⇒ 可做（BC） |
+| **I3** | `stack = hybrid − deny` + **填充晶体** + 顶针/堆叠 | 与目标一致 ⇒ 可做（BC） |
 | **I4** | I3 + **抬升** | 与目标一致 ⇒ 可做 |
 | **I5** | 4,872 个特殊图形的空间结构表 | 查表判 |
 
@@ -36,7 +49,7 @@ enable = 1111
 for L = 顶层 downto 1:
     currentEnable = Table_L(本层键)
     strip(currentEnable)
-    if Swappable(原图 − 已拆) ⇒ 成功，立即停止
+    if Swappable(原图 − 当前 hybrid) ⇒ 成功，立即停止
 拆到底（enable 全 0 或到 L=1）仍不可交换：
     → 走 S1（多层条件）/ S2（跨层 deny）
     → 再进 I3
@@ -45,13 +58,18 @@ for L = 顶层 downto 1:
 ### I3 细节
 
 ```
-输入：I2 的已拆集合（可能为空）
-① 填充晶体（固定 6 条规则，写死）
-② 顶针（rank 次）
-③ 堆叠 hybrid
-④ 与目标比对
-一致 ⇒ 返回（前态, rank, hybrid）
+输入：stack = hybrid − deny（可能为空）
+① 前态 = 目标 − stack
+② 填充晶体（固定 6 条规则，写死）
+③ 顶针 rank 次（必须真实调用 ShapeOps.Pin）
+④ 按层从低到高，真实调用 Stack 堆叠 stack
+   每次检查返回值；失败 ⇒ 记阶段（如 I3 堆叠失败@z3），不继续
+⑤ 与目标逐格比对
+一致 ⇒ 返回（前态, rank, stack）
 ```
+
+**硬约束**：顶针与堆叠必须真实调用 `ShapeOps.Pin` / `ShapeOps.Stack`，
+**禁止**把 stack/hybrid 的格子直接赋到图上的对应位置。
 
 ---
 
