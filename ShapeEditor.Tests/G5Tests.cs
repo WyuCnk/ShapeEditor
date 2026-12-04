@@ -762,6 +762,72 @@ internal static class G5Tests
 
     #endregion
 
+    #region 失败报告（人读）
+
+    /// <summary>
+    /// failures.md：每条失败都要有竖式图（顶层在前）和每层支撑标记表，
+    /// 并且标出失败层、带顶部汇总。
+    /// </summary>
+    public static void FailureMarkdownHasLadderAndSupports()
+    {
+        // z3 = ...c（整图不可交换）/ 下面三层实心 ⇒ I2 五层表全空会停在 L3。
+        ShapeDocument document = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
+
+        Assert.True(verdict.Failure is not null, "应有失败定位：" + verdict.Reason);
+
+        var entry = new G5FailureMarkdownEntry(
+            index: 42,
+            shortCode: "test-short",
+            originalShape: document,
+            verdict: verdict,
+            point: verdict.Failure!);
+
+        string markdown = G5FailureMarkdown.Render("处理 1 条；失败 1", new[] { entry });
+
+        Assert.True(
+            markdown.Contains("## #42", StringComparison.Ordinal),
+            "应有一条失败 section：" + markdown);
+
+        Assert.True(
+            markdown.Contains("竖式图（顶层在前）", StringComparison.Ordinal),
+            "应有竖式图标题：" + markdown);
+
+        // 竖式图按「z<层号>  <四格>」渲染（顶层在前，含空层）。
+        Assert.True(
+            markdown.Contains("z3  ...c", StringComparison.Ordinal),
+            "顶层竖式图行应存在：" + markdown);
+        Assert.True(
+            markdown.Contains("z0  TTTT", StringComparison.Ordinal),
+            "底层竖式图行应存在：" + markdown);
+
+        Assert.True(
+            markdown.Contains("支撑标记", StringComparison.Ordinal),
+            "应有支撑标记表头：" + markdown);
+        Assert.True(
+            markdown.Contains("1:", StringComparison.Ordinal) &&
+            markdown.Contains("4:", StringComparison.Ordinal),
+            "四个支撑标记都要列出来：" + markdown);
+
+        Assert.True(
+            markdown.Contains("← 失败层", StringComparison.Ordinal),
+            "应标出失败层：" + markdown);
+
+        Assert.True(
+            markdown.Contains("处理 1 条；失败 1", StringComparison.Ordinal),
+            "顶部应有汇总：" + markdown);
+
+        // 失败层在竖式图和局部键表里都应标出来（两次）。
+        int markers = markdown.Split("← 失败层").Length - 1;
+
+        Assert.True(markers >= 2, "失败层在竖式图和局部键表里都要标：" + markers);
+
+        Console.WriteLine("        （failures.md 渲染正常）");
+    }
+
+    #endregion
+
     #region 谓词
 
     /// <summary>谓词库：位置 + 类型断言（cellType / stripped / support / tower / swappable）。</summary>

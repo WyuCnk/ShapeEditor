@@ -257,6 +257,7 @@ internal static class G5Probe
 
         WriteRunLog(report);
         WriteFailures(report);
+        WriteFailureMarkdown(report);
         WriteSummary(report);
 
         PrintConsoleSummary(report);
@@ -654,6 +655,9 @@ internal static class G5Probe
         builder.AppendLine($"firstFailureHex={report.FirstFailure?.Hex ?? "-"}");
         builder.AppendLine($"seconds={report.Seconds:F3}");
 
+        builder.AppendLine();
+        builder.AppendLine("失败清单（人读）：failures.md（竖式图 + 支撑标记）");
+
         File.WriteAllText(
             Path.Combine(report.OutDir, "run.log"),
             builder.ToString(),
@@ -742,6 +746,39 @@ internal static class G5Probe
             G5Outcome.Unsolvable => "不可做（simple）",
             _ => "失败" + (step.Stage.Length > 0 ? "（" + step.Stage + "）" : string.Empty)
         };
+    }
+
+    /// <summary>人读的失败报告：竖式图 + 每层局部键（含支撑标记）。</summary>
+    private static void WriteFailureMarkdown(RunReport report)
+    {
+        var entries = new List<G5FailureMarkdownEntry>();
+
+        foreach (FailureRow failure in report.Failures)
+        {
+            if (failure.Point is null)
+            {
+                continue;
+            }
+
+            entries.Add(new G5FailureMarkdownEntry(
+                failure.Index,
+                failure.ShortCode,
+                failure.Document,
+                failure.Verdict,
+                failure.Point));
+        }
+
+        Stats stats = report.Stats;
+
+        string summary =
+            $"处理 {stats.Processed:N0} 条；I2 命中（AC）{stats.Ac:N0}；" +
+            $"I0 simple 可做 {stats.Simple:N0}；失败 {stats.Failed:N0}；" +
+            $"首例 index {(report.FirstFailure is null ? "-" : report.FirstFailure.Index.ToString(CultureInfo.InvariantCulture))}";
+
+        File.WriteAllText(
+            Path.Combine(report.OutDir, "failures.md"),
+            G5FailureMarkdown.Render(summary, entries),
+            Utf8NoBom);
     }
 
     #endregion

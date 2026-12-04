@@ -344,8 +344,9 @@ ShapeEditor.Tests.exe --g5 run --file <bin> --mode full --threads 8 --max-failur
 | 文件 | 内容 |
 |---|---|
 | `conditions.json` | 本轮条件表（从 `--conditions` 复制；缺失时写内置 R1 基线） |
-| `run.log` | 表规模、谓词表（predicateBits 位序）、自检、判定分布、iteration 命中分布、失败阶段、尝试次数、命中位置分布、失败层分布、首例失败、机器可读指标 |
-| `failures.csv` | `index,hex,shortCode,iteration,layer,localKey,predicateBits,matchedRule,candidateRules`（FailFast 1 行；Full 全部） |
+| `run.log` | 表规模、谓词表（predicateBits 位序）、自检、判定分布、iteration 命中分布、失败阶段、尝试次数、命中位置分布、失败层分布、首例失败、机器可读指标；末尾指向 `failures.md` |
+| `failures.csv` | 机器读：`index,hex,shortCode,iteration,layer,localKey,predicateBits,matchedRule,candidateRules`（FailFast 1 行；Full 全部） |
+| `failures.md` | **人读**：顶部汇总 + 每条失败的竖式图（顶层在前、标出失败层）+ 每层局部键表（`types` / `enable` / `tower` / 四个支撑标记 `1:0110` 形式），方便手写条件 |
 | `summary.md` | 判定分布、表规模、失败阶段、首例失败、**与上轮差异**、下一步建议 |
 
 `candidateRules` 是反事实提示：

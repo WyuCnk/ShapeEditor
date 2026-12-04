@@ -571,6 +571,7 @@ internal static class Program
             ("G5:加 strip 规则改变结论", G5Tests.StripRuleChangesOutcome),
             ("G5:enable 位限制下层可拆", G5Tests.EnableBitGatesTheLowerLayer),
             ("G5:I3–I5 未实现仍可路由", G5Tests.UnimplementedIterationsAreRouted),
+            ("G5:失败报告含竖式图与支撑标记", G5Tests.FailureMarkdownHasLadderAndSupports),
             ("G5:谓词位置与类型断言", G5Tests.PredicatesReadPositionTypeAndState),
             ("G5:反事实提示给谓词翻转", G5Tests.CandidateRulesReportPredicateFlips),
             ("G5:支撑标记按附录 D", G5Tests.SupportFlagsFollowAppendixD),
