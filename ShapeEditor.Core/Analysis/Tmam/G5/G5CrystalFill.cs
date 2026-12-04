@@ -47,12 +47,18 @@ public sealed class G5CrystalFillResult
 /// <para>算法（用户确认版）：</para>
 /// <list type="number">
 /// <item>顶层 q2：不可填 ⇒ 失败；可填 ⇒ 填 1 颗；</item>
-/// <item>往下逐层（到 L1，L0 不填）：该象限空 且 正上方是<b>本次填进去的晶体</b> ⇒ 填；</item>
-/// <item>环邻接：在最下面那层已填层上，q3 空且可填 ⇒ 填 1 颗（q3 与 q0 相邻）；</item>
+/// <item><b>竖直蔓延</b>：某空位可填，且正上方相邻格是<b>本次填进去的晶体</b> ⇒ 填；</item>
+/// <item><b>同层连通</b>：与本次已填晶体同层连通（左右环邻接 q3 ↔ q0，路径上全部可填）的空位 ⇒ 也填；</item>
 /// <item>无条件去掉最底层、整体下移一层，在新顶层 q2 再填 1 颗（不可填 ⇒ 失败）。</item>
 /// </list>
 ///
-/// <para>「可填」= 原 6 条禁填条件（非空 / 四邻原生晶体 / 下方全空 / 顶针上方 / 晶体上下空位）。</para>
+/// <para>①② 对所有象限生效（不再只对主列 q2）：从已填晶体出发做连通填充，
+/// 竖直只往下、同层沿 <b>主列 → q3 → q0</b> 的右侧环邻接走；
+/// 非主列（如 q3）填上以后也会继续往下长。</para>
+///
+/// <para>「可填」= 原 6 条禁填条件（非空 / 四邻原生晶体 / 下方全空 / 顶针上方 / 晶体上下空位）。
+/// 同层连通只在<b>原本有内容的层</b>上扩散：文档顶层可能只是一层用来起头的空层，
+/// 起始种子不往旁边的空层里横向铺开。</para>
 /// </summary>
 public static class G5CrystalFill
 {
@@ -75,7 +81,6 @@ public static class G5CrystalFill
         int top = layers - 1;
 
         var result = shape.Clone();
-        var filled = new bool[layers, shape.PartCount];
 
         // 原生晶体（只有原图里的晶体才算；本次填的不算）
         var native = new bool[layers, shape.PartCount];
@@ -95,43 +100,64 @@ public static class G5CrystalFill
         }
 
         result[top, part] = Crystal();
-        filled[top, part] = true;
 
         int count = 1;
 
-        // ② 往下逐层（到 L1，L0 不填）
-        for (int layer = top - 1; layer >= 1; layer--)
-        {
-            if (result[layer, part].Type != CellType.Empty ||
-                !filled[layer + 1, part] ||
-                !CanFill(native, result, layer, part))
-            {
-                continue;
-            }
+        // 本次填进去的晶体（只有它们能触发蔓延；原生晶体不算）。
+        var filled = new bool[layers, shape.PartCount];
+        filled[top, part] = true;
 
-            result[layer, part] = Crystal();
-            filled[layer, part] = true;
-            count++;
+        // 同层环邻接：主列 q2 的右邻是 q3，q3 的右邻是 q0（象限环的接缝）。
+        // 填充只沿「主列 → q3 → q0」这条右侧链走，不往 q1 方向长。
+        int ringRight = (part + 1) % shape.PartCount;
+        int ringSeam = (part + 2) % shape.PartCount;
+
+        // ② 连通填充：从已填晶体出发，竖直只往下，同层走右侧环邻接。
+        //     用队列而不是按列向下扫：q3 这类非主列填上以后，也要能继续往下蔓延
+        //     （旧实现只把「正上方是本次晶体」用在 q2 上，所以其他象限会漏填）。
+        var queue = new Queue<(int Layer, int Part)>();
+        queue.Enqueue((top, part));
+
+        while (queue.Count > 0)
+        {
+            (int layer, int currentPart) = queue.Dequeue();
+
+            // 规则 1：竖直蔓延——正上方就是本次填进去的晶体 ⇒ 当前空位可填就填。
+            // 对所有象限生效；只蔓延到 L1，L0 不填。
+            TryFill(layer - 1, currentPart);
+
+            // 规则 2：同层连通——沿右侧环邻接扩散（路径上全部可填）。
+            // 原本没有内容的层不横向铺开：文档顶层可能只是起始种子的落脚点。
+            if (!shape.IsLayerEmpty(layer))
+            {
+                if (currentPart == part)
+                {
+                    TryFill(layer, ringRight);
+                }
+                else if (currentPart == ringRight)
+                {
+                    TryFill(layer, ringSeam);
+                }
+            }
         }
 
-        // ②b 环邻接：最下面那层「原本就有内容」的已填层，q3 空且可填 ⇒ 填 1 颗
-        for (int layer = 1; layer <= top; layer++)
+        // 填一格并把它放进队列，让后续蔓延从这颗新晶体继续。
+        // L0 不填（layer >= 1）；已填 / 非空 / 不可填都不填。
+        void TryFill(int layer, int index)
         {
-            if (!filled[layer, part] || shape.IsLayerEmpty(layer))
+            if (layer < 1 || layer >= layers ||
+                index < 0 || index >= shape.PartCount ||
+                filled[layer, index] ||
+                result[layer, index].Type != CellType.Empty ||
+                !CanFill(native, result, layer, index))
             {
-                continue;
+                return;
             }
 
-            int neighbour = (part + 1) % shape.PartCount;
-
-            if (result[layer, neighbour].Type == CellType.Empty &&
-                CanFill(native, result, layer, neighbour))
-            {
-                result[layer, neighbour] = Crystal();
-                filled[layer, neighbour] = true;
-                count++;
-                break;
-            }
+            result[layer, index] = Crystal();
+            filled[layer, index] = true;
+            count++;
+            queue.Enqueue((layer, index));
         }
 
         // ③ 去掉最底层、整体下移一层，在新顶层再填 1 颗（原生晶体网格一起下移）

@@ -709,6 +709,44 @@ internal static class G5Tests
     }
 
     /// <summary>
+    /// 填充晶体：非主列（q3）填上以后也要按规则 1 继续往下蔓延。
+    ///
+    /// <para>前态 z2 的 q3 被同层连通填上，z1 的 q3 正上方就是这颗新晶体 ⇒ 也要填。
+    /// 旧实现只对 q2 列做竖直蔓延，所以漏了 z1q3。</para>
+    /// </summary>
+    public static void CrystalFillSpreadsDownFromNonMainPart()
+    {
+        ShapeDocument input = FromTopDown(
+            "....",
+            "c..T",
+            "TT..",
+            ".cP.",
+            ".PPP");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+
+        ShapeDocument expected = FromTopDown(
+            "..c.",
+            "..c.",
+            "c.cT",
+            "TTcc",
+            ".cPc");
+
+        Assert.True(
+            G5Judge.SameStructure(filled.Shape, expected),
+            "非主列填上后应继续向下蔓延，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+
+        // z1 的 q3：正上方 z2q3 是本次填的晶体 ⇒ 按规则 1 必须填。
+        Assert.Equal(CellType.Crystal, filled.Shape[1, 3].Type, "z1q3 应被竖直蔓延填上");
+        Assert.Equal(6, filled.FilledCount, "共填 6 颗（含下移后新顶层那颗）");
+
+        Console.WriteLine($"        （非主列竖直蔓延：{filled.Note}）");
+    }
+
+    /// <summary>
     /// AC 的堆回验证：hybrid 用真实 Stack 堆得回去（且与目标一致）才成立；
     /// 悬空晶体堆不回去 ⇒ 不能算 AC。
     /// </summary>
