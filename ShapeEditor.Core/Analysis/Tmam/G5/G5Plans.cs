@@ -167,15 +167,15 @@ public sealed class G5SlotPlan
 /// <summary>
 /// 一个 iteration 的条件表：各层规则表 + 两个预留槽位。
 ///
-/// <para><b>空表 = 未实现</b>：<see cref="Layers"/> 为空且槽位全空时，
-/// 求值器把该 iteration 当作「未实现」而不是「全默认 keep」，
-/// 这样 R1 里 I2–I4 天然是空壳。</para>
+/// <para><b>空表</b>的含义按 iteration 的类别区分：</para>
+/// <list type="bullet">
+/// <item><b>I0 / I1（固定判据）</b>：本来就不看层表，空表是正常的；</item>
+/// <item><b>I2（表驱动）</b>：空表 = 未配置，求值器会记 not-implemented；</item>
+/// <item><b>I3–I5</b>：空表 = 未实现。</item>
+/// </list>
 /// </summary>
 public sealed class G5IterationPlan
 {
-    /// <summary>整图伪层的键名（I0 用）。</summary>
-    public const string WholeShapeLayer = "L*";
-
     public G5IterationPlan(
         G5Iteration iteration,
         IReadOnlyDictionary<string, G5LayerPlan>? layers,
@@ -202,7 +202,10 @@ public sealed class G5IterationPlan
     /// <summary>说明。</summary>
     public string Note { get; }
 
-    /// <summary>是否未实现（没有任何层表，也没有槽位内容）。</summary>
+    /// <summary>
+    /// 是否没有内容（既没有层表，也没有槽位内容）。
+    /// 对 I0/I1 无所谓；对 I2 表示未配置；对 I3–I5 表示未实现。
+    /// </summary>
     public bool IsBlank => Layers.Count == 0 && Slots.IsEmpty;
 
     /// <summary>规则条数合计。</summary>
@@ -256,9 +259,15 @@ public sealed class G5IterationPlan
 
         builder.Append($"{Iteration.Name()}：");
 
+        if (Iteration.IsFixed())
+        {
+            builder.Append("固定判据（无层表）");
+            return builder.ToString();
+        }
+
         if (IsBlank)
         {
-            builder.Append("未实现（空表）");
+            builder.Append(Iteration.IsImplemented() ? "未配置（空表）" : "未实现（空表）");
             return builder.ToString();
         }
 
@@ -271,6 +280,11 @@ public sealed class G5IterationPlan
         }
 
         builder.Append(layers.Count == 0 ? "（无层表）" : string.Join(" ", layers));
+
+        if (!Iteration.IsImplemented())
+        {
+            builder.Append("（求值器未实现，条件表不会执行）");
+        }
 
         if (!Slots.IsEmpty)
         {

@@ -215,8 +215,9 @@ public sealed class G5PredicateEvaluator
     }
 
     /// <summary>
-    /// 条件表自检：规则引用了不存在的谓词、层键不像 <c>L4</c>、I0 用了非整图伪层……
-    /// 都作为「警告」返回（不抛异常：条件表是实验变量，写错了要让人看见而不是崩掉）。
+    /// 条件表自检：规则引用了不存在的谓词、层键不像 <c>L4</c>、给固定判据的 iteration
+    /// 写了层表、给未实现的 iteration 写了内容……都作为「警告」返回
+    /// （不抛异常：条件表是实验变量，写错了要让人看见而不是崩掉）。
     /// </summary>
     public static IReadOnlyList<string> Validate(G5ConditionSet set)
     {
@@ -234,15 +235,14 @@ public sealed class G5PredicateEvaluator
                 if (!IsValidLayerKey(layerKey))
                 {
                     warnings.Add(
-                        $"{iteration.Name()} 的层键 \"{layerKey}\" 不像 L4 / L0 / L*。");
+                        $"{iteration.Name()} 的层键 \"{layerKey}\" 不像 L4 / L0。");
                 }
 
-                if (iteration == G5Iteration.I0 &&
-                    layerKey != G5IterationPlan.WholeShapeLayer)
+                if (iteration.IsFixed())
                 {
                     warnings.Add(
-                        $"I0 只支持整图伪层 \"{G5IterationPlan.WholeShapeLayer}\"，" +
-                        $"当前多出 \"{layerKey}\"（会被忽略）。");
+                        $"{iteration.Name()} 是固定判据（不看条件表），" +
+                        $"层表 \"{layerKey}\" 会被忽略。");
                 }
 
                 foreach (G5Rule rule in layerPair.Value.Rules)
@@ -255,12 +255,6 @@ public sealed class G5PredicateEvaluator
                                 $"{iteration.Name()} {layerKey} 规则 order={rule.Order} " +
                                 $"引用了不存在的谓词 \"{predicate}\"。");
                         }
-                    }
-
-                    if (iteration == G5Iteration.I0 && rule.Action.StripsAnything)
-                    {
-                        warnings.Add(
-                            $"I0 不支持拆块（规则 order={rule.Order} 的动作是 {rule.Action.Text}）。");
                     }
                 }
             }
@@ -275,7 +269,7 @@ public sealed class G5PredicateEvaluator
         return warnings;
     }
 
-    /// <summary>层键是否合法（<c>L4</c> / <c>L0</c> / <c>L*</c>）。</summary>
+    /// <summary>层键是否合法（<c>L4</c> / <c>L0</c>）。</summary>
     public static bool IsValidLayerKey(string layerKey)
     {
         if (string.IsNullOrEmpty(layerKey) || layerKey.Length < 2)
@@ -286,11 +280,6 @@ public sealed class G5PredicateEvaluator
         if (layerKey[0] is not ('L' or 'l'))
         {
             return false;
-        }
-
-        if (layerKey == G5IterationPlan.WholeShapeLayer)
-        {
-            return true;
         }
 
         for (int index = 1; index < layerKey.Length; index++)

@@ -193,9 +193,10 @@ internal static class G5Probe
                     rows[offset] = Evaluate(batch[offset], config, set);
 
                     if (mode == "failfast" &&
-                        !rows[offset].Verdict.IsHit)
+                        IsConditionFailure(rows[offset].Verdict))
                     {
-                        // FailFast：命中第一条失败就停，后面的记录不再算。
+                        // FailFast：命中第一条「条件表没给出结论」的记录就停，后面的不再算。
+                        // （无晶体的 simple 可做 / 不可做是确定结论，不算失败，不在这里停。）
                         for (int done = 0; done <= offset; done++)
                         {
                             Merge(rows[done], index + done, stats, failures, options, ref firstFailure);
@@ -306,6 +307,16 @@ internal static class G5Probe
         return new Row(value, document, verdict);
     }
 
+    /// <summary>
+    /// 是否算「条件表没给出结论」的失败（FailFast 的停止条件）。
+    ///
+    /// <para>无晶体的 simple 可做 / 不可做、以及 AC/BC 命中，都是确定结论，不停。</para>
+    /// </summary>
+    private static bool IsConditionFailure(G5Verdict verdict)
+    {
+        return verdict.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
+    }
+
     private static void Merge(
         Row row,
         long index,
@@ -325,9 +336,31 @@ internal static class G5Probe
                 stats.Unsupported++;
                 break;
 
+            case G5Outcome.SimpleSolved:
+                stats.Simple++;
+                break;
+
+            case G5Outcome.Unsolvable:
+                stats.Unsolvable++;
+                break;
+
             case G5Outcome.AcHit:
             case G5Outcome.BcHit:
                 stats.Ac++;
+
+                if (row.Verdict.Rank <= 0)
+                {
+                    stats.Rank0++;
+                }
+                else if (row.Verdict.Rank == 1)
+                {
+                    stats.Rank1++;
+                }
+                else
+                {
+                    stats.Rank2Plus++;
+                }
+
                 stats.CountIteration(row.Verdict.HitIteration);
                 stats.CountHitPosition(row.Verdict.HitRulePosition);
                 stats.HitLayerCounts[row.Verdict.HitLayer] =
@@ -353,7 +386,8 @@ internal static class G5Probe
                 break;
         }
 
-        if (row.Verdict.Outcome is G5Outcome.AcHit or G5Outcome.BcHit)
+        // 命中（AC/BC/simple 可做）与「无晶体不可做」都不是条件表的失败，不写 failures.csv。
+        if (row.Verdict.IsHit || row.Verdict.Outcome == G5Outcome.Unsolvable)
         {
             return;
         }
@@ -417,21 +451,27 @@ internal static class G5Probe
         builder.AppendLine();
 
         builder.AppendLine("== 判定分布 ==");
-        builder.AppendLine($"  AC 命中（拆完 / 原图可交换）  {stats.Ac:N0}");
-        builder.AppendLine($"  失败                          {stats.Failed:N0}");
-        builder.AppendLine($"  超出范围（非 4 象限）         {stats.Unsupported:N0}");
-        builder.AppendLine($"  合计                          {stats.Processed:N0}");
+        builder.AppendLine($"  可做：I1/I2 命中（AC）              {stats.Ac:N0}");
+        builder.AppendLine($"  可做：I0 simple（无晶体 + 稳定）    {stats.Simple:N0}");
+        builder.AppendLine($"  不可做：I0 simple（无晶体 + 不稳定）{stats.Unsolvable:N0}");
+        builder.AppendLine($"  失败：条件表未命中                  {stats.Failed:N0}");
+        builder.AppendLine($"  超出范围（非 4 象限）               {stats.Unsupported:N0}");
+        builder.AppendLine($"  合计                                {stats.Processed:N0}");
         builder.AppendLine();
 
         builder.AppendLine("== iteration 命中分布 ==");
 
         foreach (G5Iteration iteration in G5Iterations.All)
         {
+            string label = iteration.IsFixed() ? "命中（固定判据）" : "命中";
+
             builder.AppendLine(
-                $"  {iteration.Name()} 命中   {stats.HitIterations.GetValueOrDefault(iteration):N0}");
+                $"  {iteration.Name()} {label}   " +
+                $"{stats.HitIterations.GetValueOrDefault(iteration):N0}");
         }
 
-        builder.AppendLine($"  未命中        {stats.Failed + stats.Unsupported:N0}");
+        builder.AppendLine($"  I0 判不可做（无晶体）  {stats.Unsolvable:N0}");
+        builder.AppendLine($"  未命中（走完 I1–I5）   {stats.Failed + stats.Unsupported:N0}");
         builder.AppendLine();
 
         builder.AppendLine("== 失败阶段分布 ==");
@@ -463,6 +503,12 @@ internal static class G5Probe
         builder.AppendLine($"  第 2 条   {stats.HitPosition2:N0}");
         builder.AppendLine($"  第 3+ 条  {stats.HitPosition3Plus:N0}");
         builder.AppendLine($"  默认动作  {stats.HitPositionDefault:N0}");
+        builder.AppendLine();
+
+        builder.AppendLine("== rank 分布（命中的构造）==");
+        builder.AppendLine($"  rank 0（不用顶针）  {stats.Rank0:N0}");
+        builder.AppendLine($"  rank 1              {stats.Rank1:N0}");
+        builder.AppendLine($"  rank ≥ 2            {stats.Rank2Plus:N0}");
         builder.AppendLine();
 
         builder.AppendLine("== 失败层分布 ==");
@@ -532,6 +578,10 @@ internal static class G5Probe
             builder.AppendLine($"  hex       {first.Hex}");
             builder.AppendLine($"  shortCode {first.ShortCode}");
             builder.AppendLine($"  竖式图（顶层在前）{Solver4Text.DescribeTopDown(first.Document)}");
+            builder.AppendLine(
+                $"  规范化    最高晶体旋到 q0：rotation={first.Verdict.Rotation}；" +
+                "localKey / predicateBits 是 canonical 坐标，hex / shortCode 仍是原图");
+            builder.AppendLine($"  rank      {first.Verdict.Rank}（成功构造才 > 0）");
 
             G5FailurePoint? point = first.Point;
 
@@ -571,9 +621,33 @@ internal static class G5Probe
         }
 
         builder.AppendLine();
+        builder.AppendLine("== 首例失败的 iteration 轨迹 ==");
+
+        if (report.FirstFailure is null)
+        {
+            builder.AppendLine("  （没有失败）");
+        }
+        else
+        {
+            foreach (G5IterationResult step in report.FirstFailure.Verdict.Iterations)
+            {
+                builder.AppendLine($"  {step.Iteration.Name()} {DescribeStep(step)}：{step.Note}");
+
+                foreach (G5SlotOutcome slot in step.Slots)
+                {
+                    builder.AppendLine(
+                        $"      槽位 {slot.Slot}（{(slot.Invoked ? "已调用" : "未调用")}）" +
+                        $"：{slot.Note}");
+                }
+            }
+        }
+
+        builder.AppendLine();
         builder.AppendLine("== 机器可读指标（summary 与上轮比较用）==");
         builder.AppendLine($"records={stats.Processed}");
         builder.AppendLine($"ac={stats.Ac}");
+        builder.AppendLine($"simple={stats.Simple}");
+        builder.AppendLine($"unsolvable={stats.Unsolvable}");
         builder.AppendLine($"failed={stats.Failed}");
         builder.AppendLine($"unsupported={stats.Unsupported}");
         builder.AppendLine($"firstFailureIndex={(report.FirstFailure?.Index ?? -1)}");
@@ -632,6 +706,44 @@ internal static class G5Probe
         return "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     }
 
+    /// <summary>iteration 轨迹的一行摘要（summary.md 用）：每步的状态短语。</summary>
+    private static string CompactTrace(G5Verdict verdict)
+    {
+        var builder = new StringBuilder();
+
+        builder.Append("轨迹：");
+
+        foreach (G5IterationResult step in verdict.Iterations)
+        {
+            builder.Append(step.Iteration.Name()).Append(' ').Append(DescribeStep(step)).Append('；');
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>iteration 轨迹里一步的状态短语（未实现 / 不适用 / 停在阶段 / 结论）。</summary>
+    private static string DescribeStep(G5IterationResult step)
+    {
+        if (!step.Implemented)
+        {
+            return "未实现";
+        }
+
+        if (step.Outcome is null)
+        {
+            return step.Stage.Length > 0 ? "停在 " + step.Stage : "不适用";
+        }
+
+        return step.Outcome.Value switch
+        {
+            G5Outcome.AcHit => "AC 命中",
+            G5Outcome.BcHit => "BC 命中",
+            G5Outcome.SimpleSolved => "可做（simple）",
+            G5Outcome.Unsolvable => "不可做（simple）",
+            _ => "失败" + (step.Stage.Length > 0 ? "（" + step.Stage + "）" : string.Empty)
+        };
+    }
+
     #endregion
 
     #region 产物：summary.md
@@ -654,10 +766,15 @@ internal static class G5Probe
         builder.AppendLine();
         builder.AppendLine("| 结论 | 条数 |");
         builder.AppendLine("|---|---:|");
-        builder.AppendLine($"| AC 命中 | {stats.Ac:N0} |");
-        builder.AppendLine($"| 失败 | {stats.Failed:N0} |");
+        builder.AppendLine($"| 可做：I1/I2 命中（AC） | {stats.Ac:N0} |");
+        builder.AppendLine($"| 可做：I0 simple（无晶体 + 稳定） | {stats.Simple:N0} |");
+        builder.AppendLine($"| 不可做：I0 simple（无晶体 + 不稳定） | {stats.Unsolvable:N0} |");
+        builder.AppendLine($"| 失败：条件表未命中 | {stats.Failed:N0} |");
         builder.AppendLine($"| 超出范围 | {stats.Unsupported:N0} |");
         builder.AppendLine($"| 合计 | {stats.Processed:N0} |");
+        builder.AppendLine();
+
+        builder.AppendLine("> I0 是简单图形（无晶体）的固定判据：正向 / 负向两个结论都直接结束，不进 I1–I5。");
         builder.AppendLine();
 
         builder.AppendLine("## iteration 命中分布");
@@ -671,7 +788,8 @@ internal static class G5Probe
                 $"| {iteration.Name()} | {stats.HitIterations.GetValueOrDefault(iteration):N0} |");
         }
 
-        builder.AppendLine($"| 未命中 | {stats.Failed + stats.Unsupported:N0} |");
+        builder.AppendLine($"| I0 判不可做（无晶体） | {stats.Unsolvable:N0} |");
+        builder.AppendLine($"| 未命中（I1–I5） | {stats.Failed + stats.Unsupported:N0} |");
         builder.AppendLine();
 
         builder.AppendLine("## 表规模");
@@ -732,7 +850,12 @@ internal static class G5Probe
             }
 
             builder.AppendLine($"预计算      {first.Verdict.Pre?.Describe() ?? "(无)"}");
+            builder.AppendLine(
+                $"规范化      rotation={first.Verdict.Rotation}（最高晶体旋到 q0；localKey/predicateBits 为 canonical 坐标）");
+            builder.AppendLine($"rank        {first.Verdict.Rank}");
             builder.AppendLine("```");
+            builder.AppendLine();
+            builder.AppendLine(CompactTrace(first.Verdict));
             builder.AppendLine();
             builder.AppendLine(
                 "> 竖式图按「上 = 顶、下 = 底」每层四个象限书写；" +
@@ -841,6 +964,8 @@ internal static class G5Probe
         builder.AppendLine("|---|---:|---:|");
         builder.AppendLine($"| 处理条数 | {Previous("records")} | {report.Stats.Processed:N0} |");
         builder.AppendLine($"| AC 命中 | {Previous("ac")} | {report.Stats.Ac:N0} |");
+        builder.AppendLine($"| simple 可做（无晶体） | {Previous("simple")} | {report.Stats.Simple:N0} |");
+        builder.AppendLine($"| simple 不可做（无晶体） | {Previous("unsolvable")} | {report.Stats.Unsolvable:N0} |");
         builder.AppendLine($"| 失败 | {Previous("failed")} | {report.Stats.Failed:N0} |");
         builder.AppendLine($"| 首例失败 index | {Previous("firstFailureIndex")} | {report.FirstFailure?.Index.ToString(CultureInfo.InvariantCulture) ?? "-"} |");
         builder.AppendLine($"| 首例失败 hex | `{Previous("firstFailureHex")}` | `{report.FirstFailure?.Hex ?? "-"}` |");
@@ -972,8 +1097,9 @@ internal static class G5Probe
         Console.WriteLine("== G5 运行结果 ==");
         Console.WriteLine($"  条件表 {report.Set.Name}；数据 {Path.GetFileName(report.File)}；模式 {report.Mode}");
         Console.WriteLine(
-            $"  处理 {stats.Processed:N0} 条；AC 命中 {stats.Ac:N0}；失败 {stats.Failed:N0}；" +
-            $"超出范围 {stats.Unsupported:N0}；用时 {report.Seconds:F1}s");
+            $"  处理 {stats.Processed:N0} 条；AC 命中 {stats.Ac:N0}；" +
+            $"simple 可做 {stats.Simple:N0}；simple 不可做 {stats.Unsolvable:N0}；" +
+            $"失败 {stats.Failed:N0}；超出范围 {stats.Unsupported:N0}；用时 {report.Seconds:F1}s");
         Console.WriteLine($"  产物目录 {report.OutDir}");
 
         if (report.FirstFailure is { } first)
@@ -1052,6 +1178,10 @@ internal static class G5Probe
 
         public long Ac;
 
+        public long Simple;
+
+        public long Unsolvable;
+
         public long Failed;
 
         public long Unsupported;
@@ -1069,6 +1199,12 @@ internal static class G5Probe
         public long HitPosition3Plus;
 
         public long HitPositionDefault;
+
+        public long Rank0;
+
+        public long Rank1;
+
+        public long Rank2Plus;
 
         public long TruncatedFailures;
 

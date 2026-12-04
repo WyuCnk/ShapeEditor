@@ -184,6 +184,32 @@ public static class G5Judge
         return !IsEmpty(shape) && IsSwappable(shape);
     }
 
+    /// <summary>
+    /// 结构相等：层数、象限数、每格的<b>类型</b>都相同（不看形状码 / 颜色）。
+    /// TMAM 判定只看空 / 针 / 晶 / 普通四种格子。
+    /// </summary>
+    public static bool SameStructure(ShapeDocument left, ShapeDocument right)
+    {
+        if (left.LayerCount != right.LayerCount ||
+            left.PartCount != right.PartCount)
+        {
+            return false;
+        }
+
+        for (int layer = 0; layer < left.LayerCount; layer++)
+        {
+            for (int part = 0; part < left.PartCount; part++)
+            {
+                if (left[layer, part].Type != right[layer, part].Type)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>把 <paramref name="stripped"/> 标为真的格子置空，返回新图（不改入参）。</summary>
     public static ShapeDocument ApplyStrip(ShapeDocument shape, bool[,] stripped)
     {

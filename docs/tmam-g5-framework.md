@@ -21,6 +21,23 @@
 - 条件全部来自 `conditions.json`，求值器里没有写死的拆块条件；
 - 支撑标记严格按方案**附录 D**。
 
+**范围与 iteration**：G5 只讨论「**含晶体且含间隙**」的图形。完全不含晶体的图形由 **I0** 直接给结论，
+不进 hybrid / 支撑标记、不进 I1–I5：
+
+| I0（无晶体） | 结论 |
+|---|---|
+| 稳定 | **可做**（可制作的简单图形，`G5Outcome.SimpleSolved`） |
+| 不稳定 / 空图 | **不可做**（`G5Outcome.Unsolvable`） |
+
+```text
+I0 简单图形（无晶体）       稳定 ⇒ 可做 / 不稳定 ⇒ 不可做（两个结论都直接结束）
+I1 初始可交换               原图两半直接可交换 ⇒ 可做
+I2 拆 hybrid                层初始化 + 从上到下逐层拆 + 逐层 AC 校验（表驱动）
+I3 拆 + 填充晶体            管线 fill → pin-stack → compare（填充/顶针规则 TODO）
+I4 拆 + 抬升 + 填充         管线 lift → fill → pin-stack → compare（抬升规则 TODO）
+I5 兜底                     4,872 个特殊图形（路由占位）
+```
+
 ---
 
 ## 2. 代码结构
@@ -32,11 +49,14 @@ ShapeEditor.Core/Analysis/Tmam/G5/
   G5Conditions.cs  谓词定义 + 整个 conditions.json 的解析 / 自检 / 表规模
   G5Precompute.cs  层初始化（hybrid / swapOnly）+ 支撑标记 + 主水晶塔象限 + 判据封装
   G5Predicates.cs  谓词库求值（位置 + 类型断言）+ 上下文
-  G5Evaluator.cs   Solve：I0 / I1 路由、规则链、失败定位、反事实提示
+  G5Pipeline.cs    I3 / I4 管线（抬升 → 填充 → 顶针/堆叠 → 比对）+ S1/S2 槽位钩子
+  G5CrystalFill.cs 填充晶体（写死：主水晶塔列 + 6 条禁填条件 + 填完去掉最底层）
+  G5Normalize.cs   规范化（最高晶体旋到 q0）+ 事实旋回原方向
+  G5Evaluator.cs   Solve：规范化 → I0–I5 路由、I2 逐层 AC 校验、失败定位、反事实提示
 
 ShapeEditor.Tests/
   G5Probe.cs       命令行入口 --g5 run ...（产物四件套）
-  G5Tests.cs       框架单元测试（12 项，含附录 D 的支撑标记）
+  G5Tests.cs       框架单元测试（23 项，含附录 D 支撑标记、逐层校验、填充/规范化、旋转不变性）
 ```
 
 ---
@@ -47,10 +67,10 @@ ShapeEditor.Tests/
 G5ConditionSet            整个 conditions.json
  ├ Name / BaseVersion
  ├ Predicates            Dictionary<string, G5PredicateDef>   谓词库（编号 P01…）
- └ Iterations            Dictionary<G5Iteration, G5IterationPlan>   I0…I4
+ └ Iterations            Dictionary<G5Iteration, G5IterationPlan>   I0…I5
 
 G5IterationPlan
- ├ Layers                Dictionary<string, G5LayerPlan>     "L4" … "L0"（I0 用伪层 "L*"）
+ ├ Layers                Dictionary<string, G5LayerPlan>     "L4" … "L0"（只有 I2 用）
  └ Slots                 G5SlotPlan { S1 多层条件槽, S2 跨层 deny 槽 }（可空）
 
 G5LayerPlan
@@ -63,6 +83,9 @@ G5Rule
 G5PredicateDef
  └ Id / Kind / Args / Note
 ```
+
+> **iteration 分类**：I0 / I1 是**固定判据**（条件表里只有 `note`，写层表会被 `Validate` 警告忽略）；
+> I2 是**表驱动**；I3 / I4 是**管线**；I5 是兜底路由。
 
 ### 3.1 局部键（`G5LocalKey`）
 
@@ -123,15 +146,24 @@ G5PredicateDef
 
 ```
 Solve(doc, set)                     非 4 象限 ⇒ Unsupported
-  I0：不拆任何东西，直接判「原图两半可交换」（Swappable.Test）
-      命中 ⇒ AC 类，iteration = I0
-  I1：层初始化 → 预计算 → 从上到下逐层查表 → AC 校验
-      命中 ⇒ AC 类，iteration = I1
-  I2/I3/I4：空表（或表里有内容但求值器未实现）⇒ 记 not-implemented，继续下一轮
-  全部未命中 ⇒ Failed（结论里注明「I2–I4 未实现 ⇒ 不是穷尽否定」）
+  I0 简单图形（无晶体，固定判据）：
+       稳定   ⇒ SimpleSolved（可做）
+       不稳定 ⇒ Unsolvable（不可做；空图同样）
+       两者都直接结束，不进层表、不算支撑标记、不进 I1–I5
+  I1 初始可交换（固定判据）：原图两半直接可交换 ⇒ AC 类
+  I2 拆 hybrid（表驱动）：层初始化 → 预计算 → 从上到下逐层查表 + 逐层 AC 校验
+       拆到底仍不可交换 ⇒ 先走 S2 deny / S1 咸鱼，再把已拆集合传给 I3
+  I3 拆 + 填充 + 顶针/堆叠：管线 fill → pin-stack → compare（当前停在 fill）
+  I4 = I3 + 抬升：管线 lift → fill → pin-stack → compare（当前停在 lift）
+  I5 兜底：路由占位（未实现）
+  全部未命中 ⇒ Failed（结论里注明「I3–I5 还没做完 ⇒ 不是穷尽否定」）
 ```
 
-I1 细节：
+> **I0 依据**（理论卷 V 相变地图）：n ≤ 4 任意 H 时 Swap 失稳不可能（全 K）、Stack 产物恒稳定，
+> 所以无晶体 + 不稳定只能靠 Stack/Swap ⇒ 产物必稳定 ⇒ 不可做。
+> I0 的两个结论都是确定结论，FailFast 不会停在它们上面。
+
+I2 细节：
 
 ```
 hybrid   = 顶部连续的、不含晶体的非空层
@@ -142,19 +174,65 @@ for L = 最高非空层 … L1:            # 底层 L0 留给 S1 槽
     动作  = Table_L(facts, 谓词)
     reject ⇒ 本图形不可做
     strip  ⇒ 把掩码里的象限置空（允许强制连带）
-             然后做一次 AC 校验：原图 − 已拆的块 可交换 ⇒ AC 类，停止
+             立刻做一次 AC 校验：原图 − 已拆的块 可交换 ⇒ AC 类，立即停止
     enable &= 本层拆掉的掩码
+// 拆到底仍不可交换：
+S2 deny / 咸鱼（跨层 deny）→ S1 多层条件（钩子，目前空实现、只留痕）
+⇒ 把「原图 − 已拆」传给 I3
 ```
+
+I3 / I4 管线（`G5Pipeline`，每一步可插拔）：
+
+```
+I3:  fill（填充晶体，已实现）→ pin-stack（顶针/堆叠，TODO）→ compare（逐格比对，已实现）
+I4:  lift（抬升，TODO）→ fill → pin-stack → compare
+```
+
+- 任一「未实现」的步骤会停在该阶段并记录阶段名（`I3 停在 pin-stack` / `I4 停在 lift`），
+  结论留空：既不算命中，也不算不可做；
+- 管线跑完且与目标逐格一致 ⇒ `BcHit`（BC 类），同时带回 **rank**（顶针次数）；
+- 新增一步只要继承 `G5PipelineStage` 并塞进管线，其它逻辑不用动。
+
+### 4.1 填充晶体（写死，不配置）
+
+从【主水晶塔象限】（= 顶晶的对角象限，canonical 下恒为 q2）开始，从上往下逐层填，
+每个位置按 6 条禁填条件判断（任一命中即不填），**填完去掉最底层**：
+
+1. 不为空的位置不能填；
+2. 上下左右有相邻**原生**晶体的位置不能填（原生 = 原图里的晶体，不含本次填的）；
+3. 下方全为空的位置不能填（不能凭空造悬空晶体）；
+4. 若「非顶针非空的块」上方相邻为顶针，则该顶针**上方**均不能填；
+5. 若原生晶体上方相邻为空，则该空**上方**均不能填；
+6. 若原生晶体下方相邻为空，则该空**下方**均不能填。
+
+### 4.2 规范化（最高晶体旋到 q0）
+
+分析前先把「最高晶体所在象限」旋到 q0：
+
+```
+rotation  = (PartCount − 最高晶体象限) mod PartCount
+canonical = Rotate(原图, rotation)
+```
+
+- 分析全程在 canonical 上做（局部键 / 谓词位置 / 支撑标记 / 主水晶塔象限都是 canonical 坐标）；
+- 日志里的 hex / shortCode 仍是**原图**；需要展示的图形用 `G5Verdict.ToOriginalOrientation`
+  或 `G5Normalize.FromCanonical` 旋回去；
+- 这样同一图形旋转 0/90/180/270 会得到**同一张条件表**（有单元测试保证判定与 rank 一致）。
+
+### 4.3 rank
+
+`rank` = 顶针次数（I3 / I4 里由顶针 / 堆叠步骤累加；现在顶针还没接，恒 0）。
+`G5Verdict.Rank` / `G5IterationResult.Rank` / `G5PipelineContext.Rank` 用同一个字段名与定义。
 
 失败阶段（写进 failures.csv 的 `layer` / matchedRule / candidateRules）：
 
 | 阶段 | 含义 | 定位 |
 |---|---|---|
 | `no-strip` | 整轮一条都没拆（R1 的空表） | **第一个**查表的层（该加第一条 strip 规则的那层） |
-| `ac-miss` | 拆过，但 AC 校验从未通过 | 最后一次拆块的层 |
+| `ac-miss` | 拆过，但逐层 AC 校验从未通过 | 最后一次拆块的层 |
 | `reject` | 命中 reject 规则 | 命中层 |
-| `i0-not-swappable` | I0 未命中（正常，这批数据本来就是不可交换集合） | 整图 |
-| `empty` | 空图 | — |
+| `i1-not-swappable` | I1 未命中（正常，这批数据本来就是不可交换集合） | 整图 |
+| `i0-unsolvable` | I0 判无晶体 + 不稳定 | 整图 |
 
 AC 判据 = `Swappable.Test`（现有半边判据）+ 非空；**不构造完整配方**，也不跑物理回放。
 
@@ -166,7 +244,8 @@ AC 判据 = `Swappable.Test`（现有半边判据）+ 非空；**不构造完整
 
 1. 看上一轮 `failures.csv` 的 `localKey` / `predicateBits` / `candidateRules`：
    `localKey` 是失败层的位事实，`candidateRules` 里的 `Pxx翻转→Rk` 就是「换个谓词取值就能命中第 k 条」。
-2. 在对应 `iteration → layers → "L<层号>" → rules` 里加一条（**数组顺序即优先级**）：
+2. 在对应 `iteration → layers → "L<层号>" → rules` 里加一条（**数组顺序即优先级**）。
+   现在只有 I2 是表驱动的（I0/I1 是固定判据，写层表会被忽略并警告）：
 
 ```json
 { "order": 1, "key": { "types": "TT..", "enable": "1111" },
@@ -253,43 +332,52 @@ ShapeEditor.Tests.exe --g5 run --file <bin> --mode full --threads 8 --max-failur
 ## 8. R1 基线结果（4q5l FailFast）
 
 ```
-处理 1 条；AC 0；失败 1
-首例失败：index 0，hex 0000000000002A01，shortCode P-------:CuCuCu--
-竖式图（顶层在前）....|....|....|TTT.|P...
-I1 / no-strip；层 L1
-localKey       types=TTT.;enable=1111;supports=0000;tower=00;topCrystal=0000
-predicateBits  [1100]
+处理 3 条；AC 0；simple 可做 2；simple 不可做 0；失败 1
+首例失败：index 2，hex 0000000000002A03，shortCode cr------:CuCuCu--
+竖式图（顶层在前）....|....|....|TTT.|c...
+I2 / no-strip；层 L1
+localKey       types=TTT.;enable=1111;supports=0000;tower=11;topCrystal=0000
+predicateBits  [1110]
 matchedRule    default
 candidateRules 层表为空（default keep）：本层需要新增 strip 规则
 ```
 
-R1 的 I1 五层表全空 ⇒ 一条都不拆 ⇒ 失败阶段 `no-strip`，定位在第一个查表的层，
-正是「该填第一条拆块条件」的位置。
+index 0 / 1 是不含晶体的简单图形（稳定）⇒ I0 判可做，不写失败清单；
+index 2 是**首例含晶体**的图形，I2 五层表全空 ⇒ 一条都不拆 ⇒ 失败阶段 `no-strip`，
+定位在第一个查表的层，正是「该填第一条拆块条件」的位置。
+run.log 的「首例失败的 iteration 轨迹」还会列出 I3 停在 pin-stack（填充已跑）、I4 停在 lift、I5 未实现。
 
 ## 9. 演示：加一条 strip 规则，首例失败图形变化
 
-在 R1 的 `conditions.json` 上只加一条 L1 的无条件 strip 规则（其余不动），得到 `artifacts/g5/R2/`：
+在 R1 的 `conditions.json` 上只加一条 L1 的无条件 strip 规则（其余不动），
+并给 I2 配上 S1/S2（只为演示钩子会被调用），得到 `artifacts/g5/R2/`：
 
 | | R1 | R2 |
 |---|---|---|
-| 规则条数 | 1 | 2 |
-| 处理条数（FailFast 到首例失败） | 1 | 46 |
-| AC 命中 | 0 | 45 |
+| 规则条数 | 0 | 1 |
+| 处理条数（FailFast 到首例失败） | 3 | 48 |
+| AC 命中（含晶体） | 0 | 23 |
+| simple 可做（无晶体） | 2 | 24 |
 | 失败阶段 | `no-strip` | `ac-miss` |
-| 首例失败 index | 0 | **45** |
-| 首例失败 hex | `0000000000002A01` | **`0000000000012A01`** |
-| 首例失败图形 | `....\|....\|....\|TTT.\|P...` | `....\|....\|P...\|TTT.\|P...` |
+| 首例失败 index | 2 | **47** |
+| 首例失败 hex | `0000000000002A03` | **`0000000000012A03`** |
+| 首例失败图形 | `....\|....\|....\|TTT.\|c...` | `....\|....\|P...\|TTT.\|c...` |
 
-即：L1 拆掉后，前 45 条两层图形都变成 AC 类；第 46 条多了一层 `P...`（z2），
-L1 拆完仍不可交换 ⇒ `ac-miss`，下一轮要给 L2 加规则/谓词。
+即：L1 拆掉后，含晶体的两层图形都变成 AC 类（23 条）；第 48 条多了一层 `P...`（z2），
+L1 拆完仍不可交换 ⇒ `ac-miss`，日志里同时记下「先走 S2、S1（未实现，已拆集合不变），
+再把已拆集合传给 I3」。
 
 ---
 
 ## 10. 已知边界（本轮不做的）
 
-- `I2`（填充晶体）/ `I3`（抬升）/ `I4`（兜底表）只是**路由占位**：条件表可以写，
-  但求值器记 `not-implemented`，不影响结论；
-- 槽位 `S1` / `S2` 只解析、不执行；
+- **范围**：G5 只讨论「含晶体且含间隙」的图形；不含晶体的图形由 I0 给结论
+  （稳定 ⇒ 可做 / 不稳定 ⇒ 不可做），不进 hybrid、不算支撑标记、不走 I1–I5；
+- **I3 的填充晶体已按「写死 + 6 条禁填条件」实现**，`compare`（逐格比对）也已实现；
+  **顶针·堆叠**与 **I4 的抬升**仍是 TODO（管线停在那一步并记录阶段名，`rank` 因此恒 0）；
+- **I5 兜底**只是路由占位；
+- **S1 / S2 槽位**能被调用、能留痕（日志写「走了 S2/S1」），但钩子本身是空实现，
+  不会调整已拆集合；
 - 强制连带的「兜底闭包」（归还后其下方仍被拆的块一起归还）未实现：
   目前 strip 只按掩码置空，连带语义留给后续轮次；
 - AC 判据只用 `Swappable.Test`，不做交换回放/配方构造；

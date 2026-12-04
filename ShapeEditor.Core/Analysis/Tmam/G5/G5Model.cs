@@ -23,51 +23,76 @@ namespace ShapeEditor.Core.Analysis.Tmam.G5;
  *   动作         strip:4bit / keep / reject
  */
 
-/// <summary>G5 的 iteration 编号（方案 §3）。</summary>
+/// <summary>G5 的 iteration 编号（理论卷 V 相变地图 + 方案 §3）。</summary>
 public enum G5Iteration
 {
-    /// <summary>初始可交换：不拆任何东西，直接判原图两半可交换。</summary>
+    /// <summary>
+    /// I0 简单图形（无晶体）：稳定 ⇒ 可做，不稳定 ⇒ 不可做；
+    /// 两种情况都<b>直接结束</b>，不进 I1–I5。
+    /// </summary>
     I0 = 0,
 
-    /// <summary>拆 hybrid 后可交换（主路径）：层初始化 + 从上到下拆 + AC 校验。</summary>
+    /// <summary>I1 初始可交换：原图两半直接可交换 ⇒ 可做。</summary>
     I1 = 1,
 
-    /// <summary>拆 + 填充晶体后可交换（本轮未实现）。</summary>
+    /// <summary>I2 拆 hybrid：层初始化 + 从上到下逐层查表 + AC 校验。</summary>
     I2 = 2,
 
-    /// <summary>拆 + 抬升 + 填充晶体后可交换（本轮未实现）。</summary>
+    /// <summary>I3 拆 + 填充晶体（本轮未实现）。</summary>
     I3 = 3,
 
-    /// <summary>兜底：按空间结构查表（本轮未实现）。</summary>
-    I4 = 4
+    /// <summary>I4 拆 + 抬升 + 填充（本轮未实现）。</summary>
+    I4 = 4,
+
+    /// <summary>I5 兜底：4,872 个特殊图形（本轮未实现）。</summary>
+    I5 = 5
 }
 
 /// <summary>iteration 的枚举工具。</summary>
 public static class G5Iterations
 {
-    /// <summary>按 I0 → I4 的顺序。</summary>
+    /// <summary>按 I0 → I5 的顺序。</summary>
     public static readonly G5Iteration[] All =
     {
         G5Iteration.I0,
         G5Iteration.I1,
         G5Iteration.I2,
         G5Iteration.I3,
-        G5Iteration.I4
+        G5Iteration.I4,
+        G5Iteration.I5
     };
 
-    /// <summary>显示名：<c>I0</c> … <c>I4</c>。</summary>
+    /// <summary>显示名：<c>I0</c> … <c>I5</c>。</summary>
     public static string Name(this G5Iteration iteration)
     {
         return "I" + ((int)iteration).ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>是否已经有实现（I0 / I1 有，I2–I4 本轮只是空壳）。</summary>
+    /// <summary>
+    /// 是否已经有实现：I0（简单图形）/ I1（初始可交换）/ I2（拆 hybrid）有；
+    /// I3–I5 本轮只是空壳。
+    /// </summary>
     public static bool IsImplemented(this G5Iteration iteration)
+    {
+        return iteration is G5Iteration.I0 or G5Iteration.I1 or G5Iteration.I2;
+    }
+
+    /// <summary>
+    /// 是否是<b>固定判据</b>的 iteration（不看条件表、不进层表）：
+    /// I0 判简单图形，I1 判原图两半可交换。
+    /// </summary>
+    public static bool IsFixed(this G5Iteration iteration)
     {
         return iteration is G5Iteration.I0 or G5Iteration.I1;
     }
 
-    /// <summary>解析 <c>I0</c> … <c>I4</c>。</summary>
+    /// <summary>是否是<b>表驱动</b>的 iteration（目前只有 I2：按层查表拆 hybrid）。</summary>
+    public static bool IsTableDriven(this G5Iteration iteration)
+    {
+        return iteration == G5Iteration.I2;
+    }
+
+    /// <summary>解析 <c>I0</c> … <c>I5</c>。</summary>
     public static bool TryParse(string? text, out G5Iteration iteration)
     {
         iteration = G5Iteration.I0;
@@ -79,7 +104,7 @@ public static class G5Iterations
 
         string value = text.Trim().ToUpperInvariant();
 
-        if (value.Length != 2 || value[0] != 'I' || value[1] is < '0' or > '4')
+        if (value.Length != 2 || value[0] != 'I' || value[1] is < '0' or > '5')
         {
             return false;
         }

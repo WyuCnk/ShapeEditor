@@ -432,6 +432,26 @@ public sealed class G5ConditionSet
 
             builder.Append('\n').Append("  ");
 
+            if (iteration.IsFixed())
+            {
+                builder.Append(iteration.Name()).Append("：固定判据（无层表）");
+                continue;
+            }
+
+            if (iteration is G5Iteration.I3 or G5Iteration.I4)
+            {
+                G5Pipeline pipeline = iteration == G5Iteration.I3
+                    ? G5Pipeline.I3
+                    : G5Pipeline.I4;
+
+                builder.Append(iteration.Name())
+                    .Append("：管线 ")
+                    .Append(string.Join(" → ", pipeline.StageNames))
+                    .Append("（骨架，填充 / 顶针 / 抬升待实现）");
+
+                continue;
+            }
+
             if (plan is null)
             {
                 builder.Append(iteration.Name()).Append("：未配置");
@@ -445,7 +465,8 @@ public sealed class G5ConditionSet
     }
 
     /// <summary>
-    /// R1 基线条件表（内置）：I0 一条规则；I1 五层表全空（default keep）；I2–I4 空。
+    /// R1 基线条件表（内置）：
+    /// I0/I1 是固定判据（无层表），I2 五层表全空（default keep），I3–I5 空。
     ///
     /// <para>谓词库放了 4 条常用断言，R1 里没有被任何规则引用，
     /// 只用来把 <c>predicateBits</c> 记进失败清单（下一轮挑谓词时直接看分布）。</para>
@@ -454,7 +475,7 @@ public sealed class G5ConditionSet
 {
   "name": "G5-R1",
   "baseVersion": "tmam-g5-v2",
-  "note": "R1 基线：I0 一条规则（直接判原图两半可交换），I1 五层表全空（default keep），I2-I4 未启用",
+  "note": "R1 基线：I0 简单图形 / I1 初始可交换是固定判据，I2 五层表全空（default keep），I3-I5 未启用",
   "predicates": {
     "P01": { "kind": "cellType", "args": { "at": "L+1:*", "value": "empty", "quant": "any" }, "note": "本层上方至少一象限为空" },
     "P02": { "kind": "cellType", "args": { "at": "L+1:*", "value": "empty", "quant": "all" }, "note": "本层上方全空" },
@@ -463,18 +484,12 @@ public sealed class G5ConditionSet
   },
   "iteration": {
     "I0": {
-      "note": "直接判原图两半可交换，不拆任何东西",
-      "layers": {
-        "L*": {
-          "rules": [
-            { "order": 1, "key": {}, "predicates": [], "action": "keep", "note": "I0：不拆，直接走 AC 校验（原图可交换 => AC 类）" }
-          ],
-          "default": "keep"
-        }
-      },
-      "slots": { "S1": null, "S2": null }
+      "note": "简单图形（无晶体）：稳定 => 可做，不稳定 => 不可做；两种情况都直接结束，不进 I1-I5"
     },
     "I1": {
+      "note": "初始可交换：原图两半直接可交换 => 可做"
+    },
+    "I2": {
       "note": "层初始化 + 从上到下拆（R1 规则表全空，预期大量失败）",
       "layers": {
         "L4": { "rules": [], "default": "keep" },
@@ -485,9 +500,9 @@ public sealed class G5ConditionSet
       },
       "slots": { "S1": null, "S2": null }
     },
-    "I2": {},
     "I3": {},
-    "I4": {}
+    "I4": {},
+    "I5": {}
   }
 }
 """;

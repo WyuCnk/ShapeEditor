@@ -1,4 +1,5 @@
 using System.Globalization;
+using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
@@ -16,7 +17,17 @@ public enum G5Outcome
     Failed,
 
     /// <summary>不在框架覆盖范围（G5 是 4 象限特化）。</summary>
-    Unsupported
+    Unsupported,
+
+    /// <summary>
+    /// I0：<b>不含任何晶体</b>且稳定 ⇒ 可制作的简单图形（I0 直接结束，不进 I1–I5）。
+    /// </summary>
+    SimpleSolved,
+
+    /// <summary>
+    /// I0：<b>不含任何晶体</b>且不稳定（或空图）⇒ 不可做（I0 直接结束，不进 I1–I5）。
+    /// </summary>
+    Unsolvable
 }
 
 /// <summary>一次求解里单个 iteration 的结论（写进 verdict.Trace / run.log）。</summary>
@@ -32,7 +43,10 @@ public sealed class G5IterationResult
         int hitRulePosition,
         int hitLayer,
         string note,
-        G5FailurePoint? failure)
+        G5FailurePoint? failure,
+        ShapeDocument? strippedShape = null,
+        IReadOnlyList<G5SlotOutcome>? slots = null,
+        int rank = 0)
     {
         Iteration = iteration;
         Implemented = implemented;
@@ -44,6 +58,9 @@ public sealed class G5IterationResult
         HitLayer = hitLayer;
         Note = note;
         Failure = failure;
+        StrippedShape = strippedShape;
+        Slots = slots ?? Array.Empty<G5SlotOutcome>();
+        Rank = rank;
     }
 
     /// <summary>iteration。</summary>
@@ -76,6 +93,18 @@ public sealed class G5IterationResult
     /// <summary>失败定位（命中时为 null）。</summary>
     public G5FailurePoint? Failure { get; }
 
+    /// <summary>
+    /// I2 传下来的「原图 − 已拆」图形（给 I3 / I4 当输入；没拆过就是原图）。
+    /// 其它 iteration 为 null。
+    /// </summary>
+    public ShapeDocument? StrippedShape { get; }
+
+    /// <summary>本 iteration 实际调用过的 S1 / S2 槽位钩子（没配置就是空）。</summary>
+    public IReadOnlyList<G5SlotOutcome> Slots { get; }
+
+    /// <summary>顶针次数 rank（I3 / I4 的管线给；其它 iteration 恒 0）。</summary>
+    public int Rank { get; }
+
     /// <summary>未实现。</summary>
     public static G5IterationResult NotImplemented(G5Iteration iteration, string note)
     {
@@ -84,6 +113,25 @@ public sealed class G5IterationResult
             false,
             null,
             "not-implemented",
+            0,
+            0,
+            0,
+            -1,
+            note,
+            null);
+    }
+
+    /// <summary>
+    /// 该 iteration 对本图形<b>不适用</b>（例如 I0 遇到含晶体图形）：
+    /// 既不算失败，也不算未实现，直接交给下一个 iteration。
+    /// </summary>
+    public static G5IterationResult Skip(G5Iteration iteration, string note)
+    {
+        return new G5IterationResult(
+            iteration,
+            true,
+            null,
+            string.Empty,
             0,
             0,
             0,
@@ -189,7 +237,9 @@ public sealed class G5Verdict
         IReadOnlyList<string>? notes,
         IReadOnlyList<G5IterationResult>? iterations,
         G5FailurePoint? failure,
-        G5Precompute? pre)
+        G5Precompute? pre,
+        int rank = 0,
+        int rotation = 0)
     {
         Outcome = outcome;
         HitIteration = hitIteration;
@@ -202,6 +252,8 @@ public sealed class G5Verdict
         Iterations = iterations ?? Array.Empty<G5IterationResult>();
         Failure = failure;
         Pre = pre;
+        Rank = rank;
+        Rotation = rotation;
     }
 
     /// <summary>结论。</summary>
@@ -237,19 +289,41 @@ public sealed class G5Verdict
     /// <summary>预计算（诊断用）。</summary>
     public G5Precompute? Pre { get; }
 
-    /// <summary>是否命中（AC / BC）。</summary>
-    public bool IsHit => Outcome is G5Outcome.AcHit or G5Outcome.BcHit;
+    /// <summary>顶针次数 rank（I3 / I4 命中时由管线给出；现在恒 0）。</summary>
+    public int Rank { get; }
+
+    /// <summary>
+    /// 规范化旋转角：原图 → canonical 的旋转量（0..3）。
+    /// 日志里的 hex / shortCode 仍是原图；局部键 / 谓词位是 canonical 坐标。
+    /// </summary>
+    public int Rotation { get; }
+
+    /// <summary>把 canonical 图形旋回原方向（输出用）。</summary>
+    public ShapeDocument ToOriginalOrientation(ShapeDocument canonical)
+    {
+        return G5Normalize.FromCanonical(canonical, Rotation);
+    }
+
+    /// <summary>是否命中（AC / BC / 无晶体的简单图形）。</summary>
+    public bool IsHit =>
+        Outcome is G5Outcome.AcHit or G5Outcome.BcHit or G5Outcome.SimpleSolved;
 }
 
 /// <summary>
-/// G5 求值器（方案 §3 的 iteration 路由 + §1 的 I1 主流程）。
+/// G5 求值器（理论卷 V 相变地图 + 方案 §3 的 iteration 路由）。
 ///
 /// <code>
 /// Solve(doc, set)
-///   I0：不拆任何东西，直接判「原图两半可交换」（复用 Swappable.Test）
-///   I1：层初始化 → 预计算 → 从上到下逐层查表 → AC 校验 → 结论
-///   I2/I3/I4：未实现（空壳，路由保留）
+///   I0 简单图形（无晶体，固定判据）：稳定 ⇒ 可做 / 不稳定 ⇒ 不可做；
+///      两个结论都直接结束，不进层表、不算支撑标记、不进 I1–I5
+///   I1 初始可交换（固定判据）：原图两半直接可交换 ⇒ 可做
+///   I2 拆 hybrid（表驱动）：层初始化 → 预计算 → 从上到下逐层查表 → AC 校验
+///   I3/I4/I5：未实现（空壳，路由保留）
 /// </code>
+///
+/// <para><b>范围</b>：G5 只讨论「含晶体且含间隙」的图形；无晶体的简单图形
+/// 由 I0 直接给结论（见 <see cref="G5Outcome.SimpleSolved"/> /
+/// <see cref="G5Outcome.Unsolvable"/>）。</para>
 ///
 /// <para><b>不做 ulong 化</b>：全程只用 <see cref="ShapeDocument"/> 与对象模型。</para>
 ///
@@ -260,7 +334,7 @@ public sealed class G5Evaluator
     /// <summary>无状态单例。</summary>
     public static G5Evaluator Shared { get; } = new();
 
-    /// <summary>按 I0 → I4 依次尝试，命中即返回。</summary>
+    /// <summary>按 I0 → I5 依次尝试，命中即返回（I0 的两个结论都直接结束）。</summary>
     public G5Verdict Solve(ShapeDocument document, G5ConditionSet set)
     {
         if (document.PartCount != 4)
@@ -279,12 +353,24 @@ public sealed class G5Evaluator
                 null);
         }
 
-        var predicates = new G5PredicateEvaluator(set);
+        /*
+         * 规范化：把「最高晶体所在象限」旋到 q0，分析全程在 canonical 上做。
+         * 不规范化的话，同一个图案旋转 90° 会得到不同的局部键，条件表会膨胀约 4 倍。
+         * 注意：日志里的 hex / shortCode 仍是原图；需要展示的图形用
+         * G5Verdict.ToOriginalOrientation 旋回去。
+         */
+        int rotation = G5Normalize.ComputeRotation(document);
 
+        ShapeDocument canonical = rotation == 0
+            ? document
+            : ShapeOps.Rotate(document, rotation);
+
+        var predicates = new G5PredicateEvaluator(set);
         var results = new List<G5IterationResult>();
 
         G5FailurePoint? failure = null;
         G5Precompute? pre = null;
+        ShapeDocument? strippedShape = null;
 
         int totalAttempts = 0;
         int width = 0;
@@ -293,34 +379,102 @@ public sealed class G5Evaluator
         {
             G5IterationPlan? plan = set.Plan(iteration);
 
-            if (plan is null || plan.IsBlank)
-            {
-                results.Add(G5IterationResult.NotImplemented(
-                    iteration,
-                    "条件表里没有这个 iteration（空表 ⇒ 未实现）"));
+            G5IterationResult result;
 
-                continue;
+            switch (iteration)
+            {
+                case G5Iteration.I0:
+                    // I0 简单图形（无晶体）：固定判据，不进层表、不算支撑标记。
+                    result = EvaluateSimple(canonical);
+                    break;
+
+                case G5Iteration.I1:
+                    // I1 初始可交换：固定判据（原图两半直接可交换）。
+                    result = EvaluateInitialSwap(canonical);
+                    break;
+
+                case G5Iteration.I2:
+                    if (plan is null || plan.IsBlank)
+                    {
+                        results.Add(G5IterationResult.NotImplemented(
+                            iteration,
+                            "条件表里没有 I2 的层表（空表 ⇒ 未配置）"));
+
+                        continue;
+                    }
+
+                    result = EvaluateStripHybrid(
+                        canonical,
+                        plan,
+                        predicates,
+                        pre ??= G5Precompute.Compute(canonical));
+
+                    // 把「已拆集合」传给 I3 / I4（没拆过就是原图）。
+                    strippedShape = result.StrippedShape ?? strippedShape;
+
+                    break;
+
+                case G5Iteration.I3:
+                    // I3 拆 + 填充 + 顶针/堆叠：管线骨架，填充/顶针两步仍是 TODO。
+                    result = EvaluatePipeline(
+                        G5Iteration.I3,
+                        G5Pipeline.I3,
+                        canonical,
+                        strippedShape ?? canonical,
+                        pre);
+
+                    break;
+
+                case G5Iteration.I4:
+                    // I4 = I3 + 抬升：抬升那一步仍是 TODO。
+                    result = EvaluatePipeline(
+                        G5Iteration.I4,
+                        G5Pipeline.I4,
+                        canonical,
+                        strippedShape ?? canonical,
+                        pre);
+
+                    break;
+
+                default:
+                    results.Add(G5IterationResult.NotImplemented(
+                        iteration,
+                        plan is not null && !plan.IsBlank
+                            ? $"求值器还没实现 {iteration.Name()}（条件表有内容也不会执行）"
+                            : "条件表里没有这个 iteration（空表 ⇒ 未实现）"));
+
+                    continue;
             }
-
-            if (!iteration.IsImplemented())
-            {
-                results.Add(G5IterationResult.NotImplemented(
-                    iteration,
-                    $"求值器还没实现 {iteration.Name()}（条件表有内容也不会执行）"));
-
-                continue;
-            }
-
-            G5IterationResult result = iteration switch
-            {
-                G5Iteration.I0 => EvaluateI0(document, plan, predicates),
-                _ => EvaluateI1(document, plan, predicates, pre ??= G5Precompute.Compute(document))
-            };
 
             results.Add(result);
 
             totalAttempts += result.Attempts;
             width = Math.Max(width, result.Width);
+
+            if (result.Outcome is G5Outcome.SimpleSolved or G5Outcome.Unsolvable)
+            {
+                // I0 的正向 / 负向两个结论都直接结束，不进 I1–I5。
+                return new G5Verdict(
+                    result.Outcome.Value,
+                    result.Outcome == G5Outcome.SimpleSolved ? G5Iteration.I0 : (G5Iteration?)null,
+                    result.HitRulePosition,
+                    result.HitLayer,
+                    totalAttempts,
+                    width,
+                    result.Note,
+                    BuildNotes(results),
+                    results,
+                    null,
+                    null,
+                    result.Rank,
+                    rotation);
+            }
+
+            if (result.Outcome is null)
+            {
+                // 该 iteration 对本图形不适用（I0 遇到含晶体图形）。
+                continue;
+            }
 
             if (result.Outcome is G5Outcome.AcHit or G5Outcome.BcHit)
             {
@@ -335,7 +489,9 @@ public sealed class G5Evaluator
                     BuildNotes(results),
                     results,
                     null,
-                    pre);
+                    pre,
+                    result.Rank,
+                    rotation);
             }
 
             if (result.Failure is not null)
@@ -344,7 +500,7 @@ public sealed class G5Evaluator
             }
         }
 
-        pre ??= G5Precompute.Compute(document);
+        pre ??= G5Precompute.Compute(canonical);
 
         string reason;
 
@@ -352,11 +508,14 @@ public sealed class G5Evaluator
         {
             reason =
                 $"全部 iteration 未命中：{failure.Iteration.Name()} 停在 {failure.Stage}" +
-                $"（层 {failure.LayerKey}）。I2–I4 本轮未实现，所以这不是穷尽否定。";
+                $"（层 {failure.LayerKey}）。I3–I5 还没做完（填充 / 顶针 / 抬升规则待定），" +
+                "所以这不是穷尽否定。";
         }
         else
         {
-            reason = "全部 iteration 未命中；I2–I4 本轮未实现，所以这不是穷尽否定。";
+            reason =
+                "全部 iteration 未命中；I3–I5 还没做完（填充 / 顶针 / 抬升规则待定），" +
+                "所以这不是穷尽否定。";
         }
 
         if (pre.IsEmpty)
@@ -375,7 +534,9 @@ public sealed class G5Evaluator
             BuildNotes(results),
             results,
             failure,
-            pre);
+            pre,
+            0,
+            rotation);
     }
 
     private static IReadOnlyList<string> BuildNotes(IReadOnlyList<G5IterationResult> results)
@@ -388,104 +549,181 @@ public sealed class G5Evaluator
             {
                 notes.Add($"{result.Iteration.Name()} 未实现：{result.Note}");
             }
+            else if (result.Outcome is null && result.Stage.Length > 0)
+            {
+                notes.Add($"{result.Iteration.Name()} 停在 {result.Stage}：{result.Note}");
+            }
             else if (result.Stage.Length > 0)
             {
                 notes.Add($"{result.Iteration.Name()} 失败阶段 {result.Stage}：{result.Note}");
+            }
+
+            foreach (G5SlotOutcome slot in result.Slots)
+            {
+                notes.Add($"{result.Iteration.Name()} 走了 {slot.Slot}：{slot.Note}");
             }
         }
 
         return notes;
     }
 
-    #region I0
+    #region I0 / I1（固定判据：不看条件表）
 
     /// <summary>
-    /// I0：不拆任何东西，直接判「原图两半可交换」。
+    /// I0：简单图形（无晶体）。
     ///
-    /// <para>条件表里 I0 只允许一层整图伪层 <c>L*</c>：它的规则链负责「是否启用 I0 /
-    /// 是否直接判不可做」，真正的判据固定在求值器里（复用现有可交换判据），
-    /// 这样 I0 不会因为条件表写法而改变语义。</para>
+    /// <para>依据（理论卷 V 相变地图）：n ≤ 4 任意 H 时 Swap 失稳不可能（全 K），
+    /// Stack 产物恒稳定，所以无晶体 + 不稳定只能靠 Stack/Swap ⇒ 产物必稳定 ⇒ 不可做。</para>
+    ///
+    /// <list type="bullet">
+    /// <item>无晶体 + 稳定 ⇒ <see cref="G5Outcome.SimpleSolved"/>（可做）；</item>
+    /// <item>无晶体 + 不稳定（含空图）⇒ <see cref="G5Outcome.Unsolvable"/>（不可做）；</item>
+    /// <item>含晶体 ⇒ 不适用（<see cref="G5IterationResult.Skip"/>），交给 I1。</item>
+    /// </list>
+    ///
+    /// <para>I0 <b>不进层表、不算支撑标记</b>；正向 / 负向两个结论都直接结束，不进 I1–I5。</para>
     /// </summary>
-    private G5IterationResult EvaluateI0(
-        ShapeDocument document,
-        G5IterationPlan plan,
-        G5PredicateEvaluator predicates)
+    private static G5IterationResult EvaluateSimple(ShapeDocument document)
     {
-        G5LayerPlan layerPlan = plan.LayerOrDefault(G5IterationPlan.WholeShapeLayer);
-
-        G5EvalContext context = G5EvalContext.WholeShape(document);
-
-        ChainHit chain = EvaluateChain(
-            layerPlan,
-            G5KeyFacts.Pseudo,
-            context,
-            predicates,
-            null);
-
-        if (chain.Action.Kind == G5ActionKind.Reject)
+        if (HasCrystal(document))
         {
-            return Failed(
+            return G5IterationResult.Skip(
                 G5Iteration.I0,
-                "i0-reject",
-                layerPlan,
-                G5IterationPlan.WholeShapeLayer,
-                "(整图)",
-                G5KeyFacts.Pseudo,
-                chain,
-                context,
-                predicates,
-                "I0 规则链命中 reject：该图形直接判不可做。");
+                "I0：含晶体，不属于简单图形，交给 I1。");
         }
 
-        if (chain.Action.StripsAnything)
-        {
-            return Failed(
-                G5Iteration.I0,
-                "i0-invalid",
-                layerPlan,
-                G5IterationPlan.WholeShapeLayer,
-                "(整图)",
-                G5KeyFacts.Pseudo,
-                chain,
-                context,
-                predicates,
-                $"I0 不支持拆块（动作 {chain.Action.Text}）；I0 只判「原图两半可交换」。");
-        }
-
-        if (G5Judge.IsAc(document))
+        if (G5Judge.IsEmpty(document))
         {
             return new G5IterationResult(
                 G5Iteration.I0,
                 true,
-                G5Outcome.AcHit,
-                string.Empty,
-                chain.Consulted,
-                chain.Consulted,
-                chain.Position,
+                G5Outcome.Unsolvable,
+                "i0-unsolvable",
+                0,
+                0,
+                0,
                 -1,
-                "I0：原图两半可交换 ⇒ AC 类（不拆任何东西）。",
+                "simple：空图（无晶体）⇒ 不可做（I0 直接结束）。",
                 null);
         }
 
-        return Failed(
+        bool stable = ShapeOps.IsStable(document);
+
+        return new G5IterationResult(
             G5Iteration.I0,
-            "i0-not-swappable",
-            layerPlan,
-            G5IterationPlan.WholeShapeLayer,
-            "(整图)",
-            G5KeyFacts.Pseudo,
-            chain,
-            context,
-            predicates,
-            "I0：原图两半不可交换，进入 I1。");
+            true,
+            stable ? G5Outcome.SimpleSolved : G5Outcome.Unsolvable,
+            stable ? string.Empty : "i0-unsolvable",
+            0,
+            0,
+            0,
+            -1,
+            stable
+                ? "simple：无晶体且稳定 ⇒ 可做的简单图形（I0 直接结束）。"
+                : "simple：无晶体且不稳定 ⇒ 不可做（I0 直接结束）。",
+            null);
+    }
+
+    /// <summary>
+    /// I1：初始可交换 —— 原图两半直接可交换 ⇒ 可做（复用现有可交换判据）。
+    ///
+    /// <para>固定判据：不看条件表、不拆任何东西、不算支撑标记。</para>
+    /// </summary>
+    private static G5IterationResult EvaluateInitialSwap(ShapeDocument document)
+    {
+        if (G5Judge.IsAc(document))
+        {
+            return new G5IterationResult(
+                G5Iteration.I1,
+                true,
+                G5Outcome.AcHit,
+                string.Empty,
+                0,
+                0,
+                0,
+                -1,
+                "I1：原图两半直接可交换 ⇒ AC 类。",
+                null);
+        }
+
+        return new G5IterationResult(
+            G5Iteration.I1,
+            true,
+            G5Outcome.Failed,
+            "i1-not-swappable",
+            0,
+            0,
+            0,
+            -1,
+            "I1：原图两半不可交换，进入 I2（拆 hybrid）。",
+            null);
     }
 
     #endregion
 
-    #region I1
+    #region I3 / I4（管线骨架）
 
     /// <summary>
-    /// I1：层初始化（hybrid / swapOnly）→ 预计算 → 从上到下逐层查表 → AC 校验。
+    /// I3 / I4：把 I2 传下来的「原图 − 已拆」喂给管线
+    /// （I3：填充 → 顶针/堆叠 → 比对；I4：抬升 → 填充 → 顶针/堆叠 → 比对）。
+    ///
+    /// <list type="bullet">
+    /// <item>管线跑完且与目标逐格一致 ⇒ <see cref="G5Outcome.BcHit"/>（BC 类），
+    ///   同时带回 <c>rank</c>（顶针次数）；</item>
+    /// <item>停在某个阶段（未实现 / 不一致）⇒ 记下<b>阶段名</b>（写进结论与 run.log），
+    ///   结论留空：既不算命中，也不算不可做。</item>
+    /// </list>
+    /// </summary>
+    private static G5IterationResult EvaluatePipeline(
+        G5Iteration iteration,
+        G5Pipeline pipeline,
+        ShapeDocument target,
+        ShapeDocument current,
+        G5Precompute? pre)
+    {
+        var context = new G5PipelineContext(iteration, target, current, pre);
+
+        G5PipelineResult result = pipeline.Run(context);
+
+        if (result.Success)
+        {
+            return new G5IterationResult(
+                iteration,
+                true,
+                G5Outcome.BcHit,
+                string.Empty,
+                0,
+                0,
+                0,
+                -1,
+                $"{iteration.Name()}：{result.Note}" +
+                (context.Notes.Count > 0
+                    ? "（" + string.Join("；", context.Notes) + "）"
+                    : string.Empty),
+                null,
+                rank: result.Rank);
+        }
+
+        return new G5IterationResult(
+            iteration,
+            true,
+            null,
+            result.Stage,
+            0,
+            0,
+            0,
+            -1,
+            result.Note,
+            null,
+            rank: result.Rank);
+    }
+
+    #endregion
+
+    #region I2
+
+    /// <summary>
+    /// I2：层初始化（hybrid / swapOnly）→ 预计算 → 从上到下逐层查表 → AC 校验。
     ///
     /// <para>流程细节：</para>
     /// <list type="number">
@@ -501,7 +739,7 @@ public sealed class G5Evaluator
     ///
     /// <para>底层 L0 留给预留槽位 S1，规则循环到倒数第二层为止（方案 §1）。</para>
     /// </summary>
-    private G5IterationResult EvaluateI1(
+    private G5IterationResult EvaluateStripHybrid(
         ShapeDocument document,
         G5IterationPlan plan,
         G5PredicateEvaluator predicates,
@@ -548,7 +786,7 @@ public sealed class G5Evaluator
                 string note = "命中 reject 规则：本图形在当前条件表下不可做。";
 
                 G5FailurePoint failure = BuildFailure(
-                    G5Iteration.I1,
+                    G5Iteration.I2,
                     "reject",
                     probe,
                     predicates,
@@ -556,7 +794,7 @@ public sealed class G5Evaluator
                     note);
 
                 return new G5IterationResult(
-                    G5Iteration.I1,
+                    G5Iteration.I2,
                     true,
                     G5Outcome.Failed,
                     "reject",
@@ -584,10 +822,12 @@ public sealed class G5Evaluator
 
                 ShapeDocument current = G5Judge.ApplyStrip(document, stripped);
 
+                // 逐层校验：每拆完一层立刻判一次「原图 − 已拆」是否可交换，
+                // 成立就立即停止返回（不是拆到底才校验）。
                 if (G5Judge.IsAc(current))
                 {
                     return new G5IterationResult(
-                        G5Iteration.I1,
+                        G5Iteration.I2,
                         true,
                         G5Outcome.AcHit,
                         string.Empty,
@@ -595,7 +835,7 @@ public sealed class G5Evaluator
                         width,
                         chain.Position,
                         layer,
-                        $"I1：拆到 L{layer}（{chain.Action.Text}）后，原图剩余部分两半可交换 ⇒ AC 类。",
+                        $"I2：拆到 L{layer}（{chain.Action.Text}）后，原图剩余部分两半可交换 ⇒ AC 类（逐层校验，提前停止）。",
                         null);
                 }
             }
@@ -619,11 +859,23 @@ public sealed class G5Evaluator
                 enable,
                 new G5EvalContext(document, pre, fallbackLayer, enable, stripped));
 
-            const string note =
-                "整轮没有拆过任何块（规则表全空 / 全是 keep）：需要在本层加第一条 strip 规则。";
+            ShapeDocument current = G5Judge.ApplyStrip(document, stripped);
+
+            var slotNotes = new List<string>();
+
+            IReadOnlyList<G5SlotOutcome> slots = G5SlotHooks.Apply(plan.Slots, slotNotes);
+
+            string slotText = slots.Count == 0
+                ? "S1/S2 未配置"
+                : string.Join("、", slots.Select(slot => slot.Slot)) +
+                  "（未实现，已拆集合不变）";
+
+            string note =
+                "整轮没有拆过任何块（规则表全空 / 全是 keep）：需要在本层加第一条 strip 规则；" +
+                $"先走 {slotText}；已拆集合原样传给 I3。";
 
             G5FailurePoint failure = BuildFailure(
-                G5Iteration.I1,
+                G5Iteration.I2,
                 "no-strip",
                 probe,
                 predicates,
@@ -631,7 +883,7 @@ public sealed class G5Evaluator
                 note);
 
             return new G5IterationResult(
-                G5Iteration.I1,
+                G5Iteration.I2,
                 true,
                 G5Outcome.Failed,
                 "no-strip",
@@ -640,15 +892,29 @@ public sealed class G5Evaluator
                 0,
                 probe.Layer,
                 note,
-                failure);
+                failure,
+                current,
+                slots);
         }
 
         {
+            ShapeDocument current = G5Judge.ApplyStrip(document, stripped);
+
+            var slotNotes = new List<string>();
+
+            IReadOnlyList<G5SlotOutcome> slots = G5SlotHooks.Apply(plan.Slots, slotNotes);
+
+            string slotText = slots.Count == 0
+                ? "S1/S2 未配置"
+                : string.Join("、", slots.Select(slot => slot.Slot)) +
+                  "（未实现，已拆集合不变）";
+
             string note =
-                $"拆到 L{lastStrip.Layer} 后 AC 校验仍未通过：需要继续往下拆（或改这一层的条件）。";
+                $"拆到 L{lastStrip.Layer} 后 AC 校验仍未通过：先走 {slotText}，" +
+                "再把已拆集合传给 I3。";
 
             G5FailurePoint failure = BuildFailure(
-                G5Iteration.I1,
+                G5Iteration.I2,
                 "ac-miss",
                 lastStrip,
                 predicates,
@@ -656,7 +922,7 @@ public sealed class G5Evaluator
                 note);
 
             return new G5IterationResult(
-                G5Iteration.I1,
+                G5Iteration.I2,
                 true,
                 G5Outcome.Failed,
                 "ac-miss",
@@ -665,7 +931,9 @@ public sealed class G5Evaluator
                 0,
                 lastStrip.Layer,
                 note,
-                failure);
+                failure,
+                current,
+                slots);
         }
     }
 
@@ -816,6 +1084,23 @@ public sealed class G5Evaluator
     public static string LayerKey(int layer)
     {
         return "L" + layer.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>图形里是否至少有一个晶体格（快速通道的判据：无晶体 ⇒ 不参与 G5）。</summary>
+    public static bool HasCrystal(ShapeDocument document)
+    {
+        for (int layer = 0; layer < document.LayerCount; layer++)
+        {
+            for (int part = 0; part < document.PartCount; part++)
+            {
+                if (document[layer, part].Type == CellType.Crystal)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>算一层的查表事实。</summary>

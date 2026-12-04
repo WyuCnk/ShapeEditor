@@ -1,3 +1,4 @@
+using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Models;
 
@@ -6,10 +7,11 @@ namespace ShapeEditor.Tests;
 /// <summary>
 /// TMAM-G5 实验框架（数据驱动、条件表可编辑、不做 ulong 化）的单元测试。
 ///
-/// <para>覆盖四件事：</para>
+/// <para>覆盖五件事：</para>
 /// <list type="number">
 /// <item>conditions.json 的解析 / 自检 / 表规模；</item>
-/// <item>I0（原图可交换）与 I1（逐层拆 + AC 校验）的判定，以及「改条件表就改结论」；</item>
+/// <item>I0 简单图形（无晶体 ⇒ 可做 / 不可做，直接结束）；</item>
+/// <item>I1 初始可交换 与 I2（逐层拆 + AC 校验）的判定，以及「改条件表就改结论」；</item>
 /// <item>局部键的位（enable）与谓词库（位置 + 类型断言，AND）；</item>
 /// <item>支撑标记严格按方案附录 D（左右 / 对角 / 悬挂晶体）。</item>
 /// </list>
@@ -18,46 +20,53 @@ internal static class G5Tests
 {
     #region conditions.json
 
-    /// <summary>内置 R1 基线：I0 一条规则、I1 五层空表、I2–I4 空，谓词 4 条。</summary>
+    /// <summary>
+    /// 内置 R1 基线：I0 / I1 是固定判据（无层表），I2 五层空表，I3–I5 空，谓词 4 条。
+    /// </summary>
     public static void BaselineTableParses()
     {
         G5ConditionSet set = G5ConditionSet.Baseline();
 
         Assert.Equal("G5-R1", set.Name);
         Assert.Equal("tmam-g5-v2", set.BaseVersion);
-        Assert.Equal(4, set.PredicateOrder.Count, "C# 谓词库应有 4 条");
-        Assert.Equal(1, set.RuleCount, "R1 只有 I0 一条规则");
+        Assert.Equal(4, set.PredicateOrder.Count, "R1 谓词库应有 4 条");
+        Assert.Equal(0, set.RuleCount, "R1 没有任何层规则（I0/I1 是固定判据）");
 
-        G5IterationPlan? i0 = set.Plan(G5Iteration.I0);
+        // I0 / I1：固定判据，没有层表。
+        foreach (G5Iteration iteration in new[] { G5Iteration.I0, G5Iteration.I1 })
+        {
+            G5IterationPlan? plan = set.Plan(iteration);
 
-        Assert.True(i0 is not null, "I0 应存在");
-        Assert.True(!i0!.IsBlank, "I0 不应是空表");
+            Assert.True(plan is null || plan.IsBlank, iteration.Name() + " 不应有层表");
+            Assert.True(iteration.IsFixed(), iteration.Name() + " 应是固定判据");
+            Assert.True(iteration.IsImplemented(), iteration.Name() + " 应已实现");
+        }
 
-        G5LayerPlan whole = i0.LayerOrDefault(G5IterationPlan.WholeShapeLayer);
+        // I2：表驱动，五层表全空（default keep）。
+        G5IterationPlan? i2 = set.Plan(G5Iteration.I2);
 
-        Assert.Equal(1, whole.Rules.Count, "I0 应有一条整图规则");
-        Assert.Equal(G5ActionKind.Keep, whole.Rules[0].Action.Kind);
-
-        G5IterationPlan? i1 = set.Plan(G5Iteration.I1);
-
-        Assert.True(i1 is not null, "I1 应存在");
-        Assert.Equal(5, i1!.Layers.Count, "I1 应有 L4–L0 五层");
-        Assert.Equal(0, i1.RuleCount, "I1 五层表全空");
+        Assert.True(i2 is not null, "I2 应存在");
+        Assert.Equal(5, i2!.Layers.Count, "I2 应有 L4–L0 五层");
+        Assert.Equal(0, i2.RuleCount, "I2 五层表全空");
 
         foreach (string layerKey in new[] { "L4", "L3", "L2", "L1", "L0" })
         {
-            G5LayerPlan layer = i1.LayerOrDefault(layerKey);
+            G5LayerPlan layer = i2.LayerOrDefault(layerKey);
 
             Assert.Equal(0, layer.Rules.Count, $"{layerKey} 应为空表");
             Assert.Equal(G5ActionKind.Keep, layer.Default.Kind, $"{layerKey} 默认应为 keep");
         }
 
-        foreach (G5Iteration iteration in new[] { G5Iteration.I2, G5Iteration.I3, G5Iteration.I4 })
+        // I3–I5：未实现。
+        foreach (G5Iteration iteration in new[] { G5Iteration.I3, G5Iteration.I4, G5Iteration.I5 })
         {
             G5IterationPlan? plan = set.Plan(iteration);
 
             Assert.True(plan is null || plan.IsBlank, $"{iteration.Name()} 应为空（未实现）");
+            Assert.False(iteration.IsImplemented(), iteration.Name() + " 本轮不应实现");
         }
+
+        Assert.Equal(6, G5Iterations.All.Length, "iteration 应为 I0–I5 六个");
 
         // 动作解析：4 位掩码的 bit q = 象限 q。
         Assert.Equal(0b0110, G5Action.Parse("strip:0110").Mask);
@@ -69,7 +78,7 @@ internal static class G5Tests
         Assert.Equal("strip:0110", G5Action.Strip(0b0110).Text);
     }
 
-    /// <summary>条件表自检：引用不存在的谓词 / 非法动作 / I0 拆块 都要报出来。</summary>
+    /// <summary>条件表自检：不存在的谓词 / 给固定判据写层表 / 给未实现 iteration 写内容。</summary>
     public static void TableValidationCatchesMistakes()
     {
         G5ConditionSet set = G5ConditionSet.Parse("""
@@ -77,13 +86,14 @@ internal static class G5Tests
   "name": "T",
   "predicates": {},
   "iteration": {
-    "I0": { "layers": { "L*": { "rules": [ { "order": 1, "action": "strip:1111" } ] } } },
-    "I1": {
+    "I0": { "layers": { "L1": { "rules": [ { "order": 1, "action": "strip:1111" } ] } } },
+    "I2": {
       "layers": {
         "L4": { "rules": [ { "order": 1, "predicates": ["P99"], "action": "strip:0001" } ] },
         "L3": { "rules": [], "default": "keep" }
       }
-    }
+    },
+    "I3": { "layers": { "L2": { "rules": [ { "order": 1, "action": "keep" } ] } } }
   }
 }
 """);
@@ -95,8 +105,13 @@ internal static class G5Tests
             "应报出引用不存在的谓词 P99：" + string.Join("；", warnings));
 
         Assert.True(
-            warnings.Any(warning => warning.Contains("I0 不支持拆块", StringComparison.Ordinal)),
-            "应报出 I0 不支持拆块：" + string.Join("；", warnings));
+            warnings.Any(warning => warning.Contains("固定判据", StringComparison.Ordinal)),
+            "应报出给 I0 写了层表：" + string.Join("；", warnings));
+
+        Assert.True(
+            warnings.Any(warning => warning.Contains("I3", StringComparison.Ordinal) &&
+                                    warning.Contains("还没实现", StringComparison.Ordinal)),
+            "应报出 I3 还没实现却有内容：" + string.Join("；", warnings));
 
         Assert.Throws<FormatException>(() => G5Action.Parse("strip:9999"));
         Assert.Throws<FormatException>(() => G5Action.Parse("拆掉"));
@@ -104,39 +119,129 @@ internal static class G5Tests
 
     #endregion
 
-    #region I0 / I1
+    #region I0 简单图形（无晶体）
 
-    /// <summary>I0：原图两半可交换 ⇒ AC 类，不进入 I1。</summary>
-    public static void I0HitsSwappableOriginal()
+    /// <summary>
+    /// I0 正向：完全不含晶体且稳定 ⇒ 可制作的简单图形，命中 I0 后直接结束。
+    ///
+    /// <para>为了证明「真的没走层表」，条件表把 I2 的 L1 写成 reject：
+    /// 如果 I0 没有直接结束，结论会变成 i2 的 reject 失败。</para>
+    /// </summary>
+    public static void SimpleShapeWithoutCrystalsIsSolved()
     {
-        // 三层实心：两半都可获得 ⇒ 可交换（rank 0）。
+        ShapeDocument document = FromTopDown("--------", "TTTT", "TTTT", "TTTT");
+
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "reject-all",
+  "predicates": {},
+  "iteration": {
+    "I2": { "layers": { "L1": { "rules": [ { "order": 1, "key": {}, "action": "reject" } ] } } }
+  }
+}
+""");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, set);
+
+        Assert.Equal(G5Outcome.SimpleSolved, verdict.Outcome, verdict.Reason);
+        Assert.True(verdict.IsHit, "简单图形应算「可做」");
+        Assert.Equal<G5Iteration?>(G5Iteration.I0, verdict.HitIteration, "应命中 I0");
+        Assert.Equal(1, verdict.Iterations.Count, "I0 命中后直接结束，只剩 I0 一条结论");
+        Assert.Equal(G5Iteration.I0, verdict.Iterations[0].Iteration);
+        Assert.True(verdict.Pre is null, "I0 不做 hybrid / 支撑标记预计算");
+        Assert.True(verdict.Failure is null, "I0 没有失败定位");
+        Assert.True(
+            verdict.Reason.Contains("simple", StringComparison.Ordinal),
+            "结论应注明 simple：" + verdict.Reason);
+        Assert.True(
+            verdict.Reason.Contains("稳定", StringComparison.Ordinal),
+            "结论应注明稳定：" + verdict.Reason);
+
+        Console.WriteLine("        （I0 可做：" + verdict.Reason + "）");
+    }
+
+    /// <summary>I0 负向：无晶体但不稳定 ⇒ 不可做，同样直接结束。</summary>
+    public static void UnstableShapeWithoutCrystalsIsUnsolvable()
+    {
+        // z2 的普通块悬空（下方全空、四周无邻），一次下落后掉到地面 ⇒ 不稳定。
+        ShapeDocument document = FromTopDown("T...", "....", "....");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
+
+        Assert.Equal(G5Outcome.Unsolvable, verdict.Outcome, verdict.Reason);
+        Assert.False(verdict.IsHit, "不可做不算命中");
+        Assert.True(verdict.HitIteration is null, "不可做没有命中 iteration");
+        Assert.Equal(1, verdict.Iterations.Count, "I0 直接结束后只剩 I0 一条结论");
+        Assert.Equal("i0-unsolvable", verdict.Iterations[0].Stage);
+        Assert.True(verdict.Failure is null, "I0 没有条件表失败定位");
+        Assert.True(
+            verdict.Reason.Contains("simple", StringComparison.Ordinal),
+            "结论应注明 simple：" + verdict.Reason);
+        Assert.True(
+            verdict.Reason.Contains("不稳定", StringComparison.Ordinal),
+            "结论应注明不稳定：" + verdict.Reason);
+    }
+
+    /// <summary>含晶体的图形跳过 I0，走 I1–I5（I0 结论是「不适用」）。</summary>
+    public static void CrystalShapeSkipsSimpleIteration()
+    {
+        ShapeDocument document = FromTopDown("c...", "T.TT", "..T.", "Tc.T", ".T.P");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
+
+        Assert.Equal(G5Outcome.Failed, verdict.Outcome, verdict.Reason);
+        Assert.Equal(6, verdict.Iterations.Count, "含晶体 ⇒ I0–I5 都留下结论");
+
+        G5IterationResult simple = verdict.Iterations[0];
+
+        Assert.Equal(G5Iteration.I0, simple.Iteration);
+        Assert.True(simple.Outcome is null, "I0 对含晶体图形不适用（Skip）");
+
+        Assert.True(verdict.Iterations[1].Implemented, "I1 应被执行");
+        Assert.True(verdict.Iterations[2].Implemented, "I2 应被执行");
+        Assert.True(verdict.Pre is not null, "含晶体 ⇒ 走 hybrid / 支撑标记预计算");
+        Assert.True(verdict.Failure is not null, "含晶体 ⇒ 有条件表失败定位");
+        Assert.Equal(G5Iteration.I2, verdict.Failure!.Iteration);
+        Assert.Equal("no-strip", verdict.Failure!.Stage);
+    }
+
+    #endregion
+
+    #region I1 / I2
+
+    /// <summary>I1：原图两半直接可交换 ⇒ AC 类，不进入 I2。</summary>
+    public static void I1HitsSwappableOriginal()
+    {
+        // docs/tmam-4q5l-algorithm-cn.md 算例 4 的 rank 0 目标（含晶体，两半都可获得）。
+        // 逐层（顶层在前）：z4/z2/z0 全普通，z3/z1 的 q0 是晶体。
         ShapeDocument document = FromTopDown(
-            "--------",
             "TTTT",
+            "cTTT",
             "TTTT",
+            "cTTT",
             "TTTT");
 
         G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
 
         Assert.Equal(G5Outcome.AcHit, verdict.Outcome, verdict.Reason);
-        Assert.Equal<G5Iteration?>(G5Iteration.I0, verdict.HitIteration, "应命中 I0");
+        Assert.Equal<G5Iteration?>(G5Iteration.I1, verdict.HitIteration, "应命中 I1");
         Assert.True(verdict.IsHit, "应判命中");
         Assert.True(verdict.Failure is null, "命中时不应有失败定位");
 
-        Console.WriteLine("        （I0 命中：" + verdict.Reason + "）");
+        Console.WriteLine("        （I1 命中：" + verdict.Reason + "）");
     }
 
     /// <summary>
-    /// I1 空表：整轮一条都不拆 ⇒ 失败阶段 no-strip，定位在<b>第一个</b>查表的层
+    /// I2 空表：整轮一条都不拆 ⇒ 失败阶段 no-strip，定位在<b>第一个</b>查表的层
     /// （也就是「该加第一条 strip 规则」的那一层）。
     /// </summary>
-    public static void I1EmptyTableStopsAtTopLayer()
+    public static void I2EmptyTableStopsAtTopLayer()
     {
-        // 顶到 L2：z2 = P... / z1 = TTT. / z0 = P...
+        // 顶到 L2：z2 = c...（含晶体，才走 I1–I5）/ z1 = TTT. / z0 = P...
         ShapeDocument document = FromTopDown(
             "....",
             "....",
-            "P...",
+            "c...",
             "TTT.",
             "P...");
 
@@ -147,7 +252,7 @@ internal static class G5Tests
         G5FailurePoint? failure = verdict.Failure;
 
         Assert.True(failure is not null, "失败时必须有失败定位");
-        Assert.Equal(G5Iteration.I1, failure!.Iteration);
+        Assert.Equal(G5Iteration.I2, failure!.Iteration);
         Assert.Equal("no-strip", failure.Stage);
         Assert.Equal(2, failure.Layer, "应定位在最高非空层 L2");
         Assert.Equal("L2", failure.LayerKey);
@@ -177,7 +282,7 @@ internal static class G5Tests
     public static void StripRuleChangesOutcome()
     {
         // 两层：z1 = TTT. / z0 = P...（拆掉 L1 后只剩一根底针，两半可交换）。
-        ShapeDocument document = FromTopDown("TTT.", "P...");
+        ShapeDocument document = FromTopDown("TTT.", "c...");
 
         G5Verdict baseline = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
 
@@ -195,7 +300,7 @@ internal static class G5Tests
         G5Verdict stripped = G5Evaluator.Shared.Solve(document, withStrip);
 
         Assert.Equal(G5Outcome.AcHit, stripped.Outcome, stripped.Reason);
-        Assert.Equal<G5Iteration?>(G5Iteration.I1, stripped.HitIteration);
+        Assert.Equal<G5Iteration?>(G5Iteration.I2, stripped.HitIteration);
         Assert.Equal(1, stripped.HitLayer, "应在 L1 拆完之后命中 AC");
         Assert.Equal(1, stripped.HitRulePosition, "命中的是第 1 条规则");
 
@@ -208,7 +313,7 @@ internal static class G5Tests
     /// </summary>
     public static void EnableBitGatesTheLowerLayer()
     {
-        ShapeDocument document = FromTopDown("TTT.", "P...");
+        ShapeDocument document = FromTopDown("TTT.", "c...");
 
         G5ConditionSet gated = Set("""
 "L1": {
@@ -239,27 +344,313 @@ internal static class G5Tests
         Assert.Equal("default", miss.Failure!.MatchedRule);
     }
 
-    /// <summary>I2–I4 未实现，但路由保留：结论里能看出「不是穷尽否定」。</summary>
+    /// <summary>I3–I5 未实现，但路由保留：结论里能看出「不是穷尽否定」。</summary>
     public static void UnimplementedIterationsAreRouted()
     {
-        ShapeDocument document = FromTopDown("....", "....", "P...", "TTT.", "P...");
+        ShapeDocument document = FromTopDown("....", "c...", "P...", "TTT.", "P...");
 
         G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
 
-        Assert.Equal(5, verdict.Iterations.Count, "I0–I4 都应留下结论");
+        Assert.Equal(6, verdict.Iterations.Count, "I0–I5 都应留下结论");
 
         Assert.True(verdict.Iterations[0].Implemented, "I0 已实现");
         Assert.True(verdict.Iterations[1].Implemented, "I1 已实现");
+        Assert.True(verdict.Iterations[2].Implemented, "I2 已实现");
 
-        foreach (G5IterationResult result in verdict.Iterations.Skip(2))
-        {
-            Assert.False(result.Implemented, result.Iteration.Name() + " 尚未实现");
-            Assert.Equal("not-implemented", result.Stage);
-        }
+        // I3 / I4 是管线骨架：能跑、能记阶段名，但填充 / 顶针 / 抬升仍未实现。
+        G5IterationResult i3 = verdict.Iterations[3];
+        G5IterationResult i4 = verdict.Iterations[4];
+
+        Assert.Equal(G5Iteration.I3, i3.Iteration);
+        Assert.True(i3.Implemented, "I3 管线骨架应能跑");
+        Assert.True(i3.Outcome is null, "I3 停在未实现阶段，不给结论");
+        Assert.Equal("pin-stack", i3.Stage, "I3 填充已实现，应停在 pin-stack");
+
+        Assert.Equal(G5Iteration.I4, i4.Iteration);
+        Assert.True(i4.Implemented, "I4 管线骨架应能跑");
+        Assert.True(i4.Outcome is null, "I4 停在未实现阶段，不给结论");
+        Assert.Equal("lift", i4.Stage, "I4 应停在 lift");
+
+        // I5 兜底还没实现。
+        G5IterationResult i5 = verdict.Iterations[5];
+
+        Assert.Equal(G5Iteration.I5, i5.Iteration);
+        Assert.False(i5.Implemented, "I5 尚未实现");
+        Assert.Equal("not-implemented", i5.Stage);
 
         Assert.True(
-            verdict.Reason.Contains("未实现", StringComparison.Ordinal),
-            "失败原因应说明 I2–I4 未实现：" + verdict.Reason);
+            verdict.Reason.Contains("I3–I5", StringComparison.Ordinal),
+            "失败原因应说明 I3–I5 还没做完：" + verdict.Reason);
+    }
+
+    /// <summary>
+    /// I2 逐层校验：拆完一层立刻判 AC，成立就提前停止。
+    ///
+    /// <para>图形 z3 = <c>...c</c>（晶体悬在 z2 的洞上，整图因此不可交换，且含晶体 ⇒ 走 I1–I5）；
+    /// 拆掉 L3 后剩余部分可交换。而下一层 L2 配了一条 reject —— 如果继续往下走
+    /// 就会命中 reject 失败。对照组（不拆 L3）确实命中 reject，证明「提前停止」是真的。</para>
+    /// </summary>
+    public static void I2VerifiesAfterEveryStripAndStopsEarly()
+    {
+        // z3 = ...c（待拆，悬空晶体）/ z2 = TTT. / z1..z0 = TTTT。
+        ShapeDocument document = FromTopDown(
+            "...c",
+            "TTT.",
+            "TTTT",
+            "TTTT");
+
+        G5ConditionSet earlyStop = Set("""
+"L3": { "rules": [ { "order": 1, "key": {}, "action": "strip:1111" } ], "default": "keep" },
+"L2": { "rules": [ { "order": 1, "key": {}, "action": "reject" } ], "default": "keep" }
+""");
+
+        G5Verdict hit = G5Evaluator.Shared.Solve(document, earlyStop);
+
+        Assert.Equal(G5Outcome.AcHit, hit.Outcome, hit.Reason);
+        Assert.Equal<G5Iteration?>(G5Iteration.I2, hit.HitIteration);
+        Assert.Equal(3, hit.HitLayer, "应在 L3 拆完后立刻命中（没走到 L2）");
+
+        // 对照：L3 不拆 ⇒ L2 的 reject 会命中，证明上面的确有「后续规则」被跳过。
+        G5ConditionSet rejectOnly = Set("""
+"L3": { "rules": [], "default": "keep" },
+"L2": { "rules": [ { "order": 1, "key": {}, "action": "reject" } ], "default": "keep" }
+""");
+
+        G5Verdict rejected = G5Evaluator.Shared.Solve(document, rejectOnly);
+
+        Assert.Equal(G5Outcome.Failed, rejected.Outcome, rejected.Reason);
+        Assert.Equal("reject", rejected.Failure!.Stage);
+
+        Console.WriteLine("        （逐层校验：L3 拆完即 AC，L2 的 reject 没被走到）");
+    }
+
+    /// <summary>I3 管线：填充已实现 → 顶针/堆叠仍 TODO，所以当前停在 pin-stack。</summary>
+    public static void I3PipelineStopsAtPinStack()
+    {
+        ShapeDocument document = FromTopDown("P...", "TTT.", "c...");
+
+        // 填充晶体要用主水晶塔象限 / 顶层，所以带上预计算。
+        G5Precompute pre = G5Precompute.Compute(document);
+
+        var context = new G5PipelineContext(G5Iteration.I3, document, document.Clone(), pre);
+
+        G5PipelineResult result = G5Pipeline.I3.Run(context);
+
+        Assert.False(result.Success, "顶针 / 堆叠还没实现，管线不应成功");
+        Assert.False(result.Completed, "管线应停在中间阶段");
+        Assert.Equal("pin-stack", result.Stage, "I3 应停在 pin-stack（填充已实现）");
+
+        Assert.True(
+            result.Note.Contains("顶针", StringComparison.Ordinal),
+            "阶段说明应提到顶针 / 堆叠：" + result.Note);
+
+        Assert.True(
+            context.Notes.Any(note => note.Contains("填充晶体", StringComparison.Ordinal)),
+            "管线日志应记录填充晶体这一步：" + string.Join("；", context.Notes));
+
+        Assert.Equal(0, result.Rank, "顶针次数还没有，rank 应为 0");
+
+        Console.WriteLine("        （I3 管线：" + result.Note + "）");
+    }
+
+    /// <summary>I4 管线：抬升 → 填充 → 顶针/堆叠 → 比对，抬升仍是 TODO，停在 lift。</summary>
+    public static void I4PipelineSkeletonStopsAtLift()
+    {
+        ShapeDocument document = FromTopDown("P...", "TTT.", "c...");
+
+        G5Precompute pre = G5Precompute.Compute(document);
+
+        var context = new G5PipelineContext(G5Iteration.I4, document, document.Clone(), pre);
+
+        G5PipelineResult result = G5Pipeline.I4.Run(context);
+
+        Assert.False(result.Success);
+        Assert.Equal("lift", result.Stage, "I4 应停在 lift");
+        Assert.True(
+            result.Note.Contains("抬升", StringComparison.Ordinal),
+            "阶段说明应提到抬升：" + result.Note);
+    }
+
+    /// <summary>
+    /// 填充晶体（写死）：从主水晶塔列从上往下填，6 条禁填条件；
+    /// 不为空的不填、相邻原生晶体的不填、下方全空的不填，填完去掉最底层。
+    /// </summary>
+    public static void CrystalFillFollowsSixBans()
+    {
+        // z4..z0：z2/z0 是普通层、z1 有一列洞，列 q2 在 z1/z3/z4 上是空的。
+        ShapeDocument shape = FromTopDown(
+            "....",
+            "....",
+            "TTT.",
+            "TT..",
+            "TTT.");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(shape, part: 2, topLayer: 4);
+
+        Assert.Equal(3, filled.FilledCount, "z4 / z3 / z1 三个空位应被填上（z2 非空、z0 非空）");
+        Assert.Equal(CellType.Crystal, filled.Shape[4, 2].Type, "z4 q2 应填上");
+        Assert.Equal(CellType.Crystal, filled.Shape[3, 2].Type, "z3 q2 应填上");
+        Assert.Equal(CellType.Crystal, filled.Shape[1, 2].Type, "z1 q2 应填上");
+        Assert.Equal(CellType.Shape, filled.Shape[2, 2].Type, "条件 1：非空位置不改");
+
+        // 填完去掉最底层
+        for (int part = 0; part < shape.PartCount; part++)
+        {
+            Assert.Equal(CellType.Empty, filled.Shape[0, part].Type, "填完应去掉最底层");
+        }
+
+        // 条件 2：旁边有原生晶体的位置不填。
+        ShapeDocument nearCrystal = FromTopDown("c...", "TTT.", "TTT.");
+
+        G5CrystalFillResult banned = G5CrystalFill.Fill(nearCrystal, part: 1, topLayer: 2);
+
+        Assert.Equal(0, banned.FilledCount, "q2 位置左侧是原生晶体 ⇒ 不能填");
+        Assert.Equal(CellType.Empty, banned.Shape[2, 1].Type);
+
+        // 条件 3：下方全为空的位置不填（不能凭空造悬空晶体）。
+        ShapeDocument emptyColumn = FromTopDown("....", "....", "T...");
+
+        G5CrystalFillResult floating = G5CrystalFill.Fill(emptyColumn, part: 1, topLayer: 2);
+
+        Assert.Equal(0, floating.FilledCount, "q1 下方全空 ⇒ 不能填");
+
+        Console.WriteLine("        （填充晶体：" + string.Join("；", filled.Notes) + "）");
+    }
+
+    /// <summary>
+    /// 规范化：把最高晶体旋到 q0；canonical 分析完能原样旋回去。
+    /// </summary>
+    public static void NormalizationMovesTopCrystalToQ0()
+    {
+        // 最高晶体在 q2。
+        ShapeDocument shape = FromTopDown("..c.", "TTTT");
+
+        Assert.Equal(2, G5Normalize.ComputeRotation(shape), "q2 的晶体应转 2 格到 q0");
+
+        ShapeDocument canonical = G5Normalize.ToCanonical(shape, out int rotation);
+
+        Assert.Equal(2, rotation);
+        Assert.Equal(CellType.Crystal, canonical[1, 0].Type, "canonical 的最高晶体应在 q0");
+
+        ShapeDocument back = G5Normalize.FromCanonical(canonical, rotation);
+
+        Assert.True(
+            G5Judge.SameStructure(back, shape),
+            "canonical 旋回来应等于原图");
+
+        // 事实按键位旋回原方向：canonical 的 q0 晶体对应原图 q2。
+        G5KeyFacts canonicalFacts = new(
+            1,
+            canonical.PartCount == 4
+                ? new[] { canonical[1, 0].Type, canonical[1, 1].Type, canonical[1, 2].Type, canonical[1, 3].Type }
+                : Array.Empty<CellType>(),
+            new[] { true, true, true, true },
+            new[] { false, false, false, false },
+            new[] { false, false },
+            null);
+
+        G5KeyFacts originalFacts = G5Normalize.RotateFacts(canonicalFacts, rotation, 4);
+
+        Assert.Equal(CellType.Crystal, originalFacts.Types[2], "旋回后晶体应在原图的 q2");
+    }
+
+    /// <summary>
+    /// 旋转不变性：同一图形旋转 0/90/180/270 后，判定、命中层与 rank 必须一致
+    /// （否则条件表会因方向不同而膨胀）。
+    /// </summary>
+    public static void RotationInvarianceKeepsVerdictAndRank()
+    {
+        ShapeDocument shape = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
+
+        G5ConditionSet set = Set("""
+"L3": { "rules": [ { "order": 1, "key": {}, "action": "strip:1111" } ], "default": "keep" },
+"L2": { "rules": [ { "order": 1, "key": {}, "action": "reject" } ], "default": "keep" }
+""");
+
+        G5Verdict baseline = G5Evaluator.Shared.Solve(shape, set);
+
+        Assert.Equal(G5Outcome.AcHit, baseline.Outcome, baseline.Reason);
+        Assert.Equal(0, baseline.Rank, "AC 命中不用顶针，rank 应为 0");
+
+        for (int k = 1; k < 4; k++)
+        {
+            ShapeDocument rotated = ShapeOps.Rotate(shape, k);
+
+            G5Verdict verdict = G5Evaluator.Shared.Solve(rotated, set);
+
+            Assert.Equal(baseline.Outcome, verdict.Outcome, $"旋转 {k * 90}° 后结论应不变：" + verdict.Reason);
+            Assert.Equal(baseline.HitIteration, verdict.HitIteration, $"旋转 {k * 90}° 后命中 iteration 应不变");
+            Assert.Equal(baseline.HitLayer, verdict.HitLayer, $"旋转 {k * 90}° 后命中层应不变");
+            Assert.Equal(baseline.Rank, verdict.Rank, $"旋转 {k * 90}° 后 rank 应不变");
+        }
+
+        Console.WriteLine("        （旋转不变：0/90/180/270 判定一致）");
+    }
+
+    /// <summary>管线可插拔：只装比对那一步时，一致 ⇒ 成功，不一致 ⇒ 失败。</summary>
+    public static void CompareStageIsPluggable()
+    {
+        ShapeDocument document = FromTopDown("P...", "TTT.", "c...");
+
+        var pipeline = new G5Pipeline(new G5CompareStage());
+
+        G5PipelineResult same = pipeline.Run(
+            new G5PipelineContext(G5Iteration.I3, document, document.Clone()));
+
+        Assert.True(same.Success, "自己和自己比对应成功：" + same.Note);
+        Assert.True(same.Completed);
+
+        ShapeDocument other = FromTopDown("TTT.", "c...");
+
+        G5PipelineResult different = pipeline.Run(
+            new G5PipelineContext(G5Iteration.I3, document, other));
+
+        Assert.False(different.Success, "不同图形比对应失败");
+        Assert.Equal("compare", different.Stage);
+    }
+
+    /// <summary>
+    /// S1 / S2 槽位钩子：配了内容就要被调用，顺序 S2 → S1，并在结论 / 失败记录里留痕。
+    /// </summary>
+    public static void SlotHooksAreInvokedAndRecorded()
+    {
+        // 含晶体的图形 + I2 空表 ⇒ 拆到底失败，走 S2 → S1。
+        ShapeDocument document = FromTopDown("....", "....", "c...", "TTT.", "P...");
+
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "slots",
+  "iteration": {
+    "I2": {
+      "layers": { "L2": { "rules": [], "default": "keep" } },
+      "slots": { "S1": "fisherman", "S2": "cross-layer-deny" }
+    }
+  }
+}
+""");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, set);
+
+        Assert.Equal(G5Outcome.Failed, verdict.Outcome, verdict.Reason);
+        Assert.Equal("no-strip", verdict.Failure!.Stage);
+
+        Assert.True(
+            verdict.Failure!.Note.Contains("S2", StringComparison.Ordinal) &&
+            verdict.Failure!.Note.Contains("S1", StringComparison.Ordinal),
+            "失败记录应注明走了 S2 / S1：" + verdict.Failure!.Note);
+
+        Assert.True(
+            verdict.Notes.Any(note => note.Contains("走了 S2", StringComparison.Ordinal)),
+            "结论备注应留痕走了 S2：" + string.Join("；", verdict.Notes));
+
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
+
+        Assert.Equal(2, i2.Slots.Count, "S2 与 S1 都应被调用");
+        Assert.Equal("S2", i2.Slots[0].Slot, "先走 S2");
+        Assert.Equal("S1", i2.Slots[1].Slot, "再走 S1");
+        Assert.True(i2.Slots[0].Invoked && i2.Slots[1].Invoked);
+        Assert.False(i2.Slots[0].Implemented, "钩子目前是空实现");
+        Assert.True(i2.StrippedShape is not null, "I2 应把已拆图形传给 I3");
     }
 
     #endregion
@@ -345,7 +736,7 @@ internal static class G5Tests
     /// </summary>
     public static void CandidateRulesReportPredicateFlips()
     {
-        ShapeDocument document = FromTopDown("TTT.", "P...");
+        ShapeDocument document = FromTopDown("TTT.", "c...");
 
         G5ConditionSet set = Set(
             """
@@ -502,20 +893,17 @@ internal static class G5Tests
         return document;
     }
 
-    /// <summary>造一张测试条件表：I0 一条 keep 规则，I1 的层表由参数给出。</summary>
-    private static G5ConditionSet Set(string i1Layers, string predicates = "{}")
+    /// <summary>造一张测试条件表：I0 / I1 是固定判据，I2 的层表由参数给出。</summary>
+    private static G5ConditionSet Set(string i2Layers, string predicates = "{}")
     {
         string json = $$"""
 {
   "name": "T",
   "predicates": {{predicates}},
   "iteration": {
-    "I0": {
-      "layers": {
-        "L*": { "rules": [ { "order": 1, "key": {}, "action": "keep" } ], "default": "keep" }
-      }
-    },
-    "I1": { "layers": { {{i1Layers}} } }
+    "I0": {},
+    "I1": {},
+    "I2": { "layers": { {{i2Layers}} } }
   }
 }
 """;
