@@ -213,6 +213,32 @@ public static class G5CrystalFill
         return -1;
     }
 
+    /// <summary>
+    /// 单格可填判定（抬升条件 <c>fillable</c> 用）：<c>native</c> 取<b>当前图形自身的晶体</b>。
+    /// 抬升阶段没有单独的「原图」，所以原生晶体就是此刻图上的晶体；
+    /// 禁填规则仍走 <see cref="CanFill(bool[,], ShapeDocument, int, int)"/> 那一份。
+    /// </summary>
+    public static bool CanFill(ShapeDocument shape, int layer, int part)
+    {
+        return CanFill(NativeCrystals(shape), shape, layer, part);
+    }
+
+    /// <summary>图形自身的晶体掩码（native：原图里的晶体，不含本次填充的）。</summary>
+    private static bool[,] NativeCrystals(ShapeDocument shape)
+    {
+        var native = new bool[shape.LayerCount, shape.PartCount];
+
+        for (int layer = 0; layer < shape.LayerCount; layer++)
+        {
+            for (int part = 0; part < shape.PartCount; part++)
+            {
+                native[layer, part] = shape[layer, part].Type == CellType.Crystal;
+            }
+        }
+
+        return native;
+    }
+
     /// <summary>6 条禁填条件（任一命中即不可填）。</summary>
     public static bool CanFill(
         bool[,] native,

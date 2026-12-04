@@ -1,8 +1,8 @@
 # TMAM-G5 当前条件表（自动生成，随条件更新）
 
-- 条件表：`G5-R18`
+- 条件表：`G5-R19`
 - 数据：4q5l 不可交换数据集（251,177,410 条）
-- 说明：R18：R17 + C09 两条（q0 为晶体、q1q2/q2q3 普通、标记1&2 均真），仅加在 L3/L4
+- 说明：R19：R18 + I4 的 C10 五条（fillable：q0 基块抬 0to2 / 0to3，填不了才抬）
 
 ## 1. 谓词库
 
@@ -135,7 +135,7 @@
 
 ## 3. I4 抬升规则
 
-共 6 条（不分层，按顺序取第一条满足的）。
+共 11 条（不分层，按顺序取第一条满足的）。
 
 | # | 动作 | 条件 |
 |---|---|---|
@@ -145,6 +145,11 @@
 | 4 | q0:1to2，q1:1to2 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L1:q1 = shape ∧ L2:q1 = empty ∧ L3:q1 ≠ empty |
 | 5 | q0:1to3，q3:1to3 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L1:q3 = shape ∧ L2:q3 = empty ∧ L3:q3 = empty |
 | 6 | q0:1to3，q1:1to3 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L1:q1 = shape ∧ L2:q1 = empty ∧ L3:q1 = empty |
+| 7 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = crystal ∧ L2:q1 = fillable |
+| 8 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = crystal ∧ L2:q3 = fillable |
+| 9 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 = fillable |
+| 10 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q3 = fillable |
+| 11 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 ≠ fillable ∧ L3:q3 ≠ fillable |
 
 ## 4. 版本记录（failfast 处理条数）
 

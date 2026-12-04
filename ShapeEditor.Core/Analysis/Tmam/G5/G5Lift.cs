@@ -3,7 +3,9 @@ using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
 
-/// <summary>一条抬升条件（绝对层的 cellType 断言，可否定）。</summary>
+/// <summary>
+/// 一条抬升条件：绝对层上的 cellType 断言，或「该格是否可填」（fillable），都可否定。
+/// </summary>
 public sealed class G5LiftCondition
 {
     public G5LiftCondition(int layer, int part, G5CellPattern value, bool negate)
@@ -14,21 +16,35 @@ public sealed class G5LiftCondition
         Negate = negate;
     }
 
+    /// <summary>fillable 条件：复用 <see cref="G5CrystalFill.CanFill"/> 判定该格能否填晶体。</summary>
+    public G5LiftCondition(int layer, int part, bool negate)
+    {
+        Layer = layer;
+        Part = part;
+        Value = G5CellPattern.Empty;
+        Negate = negate;
+        IsFillable = true;
+    }
+
     /// <summary>绝对层号（0 起）。</summary>
     public int Layer { get; }
 
     /// <summary>象限。</summary>
     public int Part { get; }
 
-    /// <summary>期望的格子类型。</summary>
+    /// <summary>期望的格子类型（fillable 条件时无意义）。</summary>
     public G5CellPattern Value { get; }
 
     /// <summary>是否取反。</summary>
     public bool Negate { get; }
 
+    /// <summary>是否是 fillable 条件（而不是 cellType 断言）。</summary>
+    public bool IsFillable { get; }
+
     /// <summary>条件的显示文本。</summary>
-    public string Text =>
-        $"L{Layer}q{Part} {(Negate ? "≠" : "=")} {G5Patterns.CellChar(Value)}";
+    public string Text => IsFillable
+        ? $"L{Layer}q{Part} {(Negate ? "≠" : "=")} fillable"
+        : $"L{Layer}q{Part} {(Negate ? "≠" : "=")} {G5Patterns.CellChar(Value)}";
 
     /// <summary>该条件在图形上是否成立。</summary>
     public bool Holds(ShapeDocument shape)
@@ -37,6 +53,14 @@ public sealed class G5LiftCondition
             Part < 0 || Part >= shape.PartCount)
         {
             return false;
+        }
+
+        // fillable：直接复用填充晶体的同一套 6 条禁填规则 + 环邻接，不另写一份判定。
+        if (IsFillable)
+        {
+            bool fillable = G5CrystalFill.CanFill(shape, Layer, Part);
+
+            return Negate ? !fillable : fillable;
         }
 
         G5CellPattern actual = G5Patterns.FromCell(shape[Layer, Part].Type);
@@ -226,6 +250,17 @@ public sealed class G5LiftPlan
 
         string valueText = G5Json.ReadString(element, "value") ?? "empty";
 
+        string? negateText = G5Json.ReadString(element, "negate");
+
+        bool negate = !string.IsNullOrWhiteSpace(negateText) &&
+                      negateText.Trim().ToLowerInvariant() is "true" or "1" or "yes" or "是";
+
+        // fillable：位置能否填晶体（可 negate 表示不可填）。
+        if (valueText.Trim().ToLowerInvariant() is "fillable" or "可填" or "能填")
+        {
+            return new G5LiftCondition(layer, part, negate);
+        }
+
         string token = valueText.Trim().ToLowerInvariant() switch
         {
             "empty" or "空" => ".",
@@ -241,11 +276,6 @@ public sealed class G5LiftPlan
         }
 
         G5CellPattern value = G5Patterns.ParseCell(token[0]);
-
-        string? negateText = G5Json.ReadString(element, "negate");
-
-        bool negate = !string.IsNullOrWhiteSpace(negateText) &&
-                      negateText.Trim().ToLowerInvariant() is "true" or "1" or "yes" or "是";
 
         return new G5LiftCondition(layer, part, value, negate);
     }

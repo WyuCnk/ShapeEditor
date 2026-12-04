@@ -1292,12 +1292,67 @@ internal static class G5Tests
             "日志应记录抬升这一步：" + string.Join("；", context.Notes));
     }
 
+    /// <summary>fillable 条件为真：复用 6 条禁填规则，L2q1 可填。</summary>
+    public static void LiftFillableConditionIsTrue()
+    {
+        // 与 R19 首例同构（已规范化为 q0 为顶晶）：L3q0 是晶体，
+        // L2q1 空、下方 L0q1 有块、四邻没有原生晶体 ⇒ 可填。
+        ShapeDocument shape = FromTopDown("....", "cT.T", "...P", "...P", "TPPP");
+
+        G5LiftCondition condition = LiftConditionOf(
+            """{ "at": "L2:q1", "value": "fillable" }""");
+
+        Assert.True(condition.IsFillable, "应解析成 fillable 条件：" + condition.Text);
+        Assert.True(condition.Holds(shape), "L2q1 应可填：" + condition.Text);
+
+        Console.WriteLine("        （fillable 为真：" + condition.Text + "）");
+    }
+
+    /// <summary>fillable 条件为假：四邻有原生晶体 ⇒ 禁填。</summary>
+    public static void LiftFillableConditionIsFalse()
+    {
+        ShapeDocument shape = FromTopDown("....", "cT.T", "...P", "...P", "TPPP");
+
+        // L2q0 的上方 L3q0 是原生晶体 ⇒ 第 ② 条禁填。
+        G5LiftCondition condition = LiftConditionOf(
+            """{ "at": "L2:q0", "value": "fillable" }""");
+
+        Assert.False(condition.Holds(shape), "L2q0 顶着原生晶体，应不可填：" + condition.Text);
+
+        Console.WriteLine("        （fillable 为假：" + condition.Text + "）");
+    }
+
+    /// <summary>fillable 的 negate 取反。</summary>
+    public static void LiftFillableConditionNegates()
+    {
+        ShapeDocument shape = FromTopDown("....", "cT.T", "...P", "...P", "TPPP");
+
+        G5LiftCondition can = LiftConditionOf(
+            """{ "at": "L2:q1", "value": "fillable" }""");
+
+        G5LiftCondition cannot = LiftConditionOf(
+            """{ "at": "L2:q1", "value": "fillable", "negate": true }""");
+
+        Assert.True(can.Holds(shape), "正向应真：" + can.Text);
+        Assert.False(cannot.Holds(shape), "取反后应假：" + cannot.Text);
+
+        Console.WriteLine("        （fillable 取反：" + cannot.Text + "）");
+    }
+
     /// <summary>造一份只含一条抬升规则的 I4 抬升表。</summary>
     private static G5LiftPlan LiftPlanOf(string rules)
     {
         G5ConditionSet set = G5ConditionSet.Parse("{ \"name\": \"L\", \"iteration\": { \"I4\": { \"rules\": [ " + rules + " ] } } }");
 
         return set.Plan(G5Iteration.I4)!.LiftPlan;
+    }
+
+    /// <summary>解析单条抬升条件（包在一条无动作的 I4 规则里）。</summary>
+    private static G5LiftCondition LiftConditionOf(string conditionJson)
+    {
+        G5LiftPlan plan = LiftPlanOf("{ \"conditions\": [ " + conditionJson + " ] }");
+
+        return plan.Rules[0].Conditions[0];
     }
 
     #endregion

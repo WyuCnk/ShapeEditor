@@ -883,7 +883,10 @@ internal static class G5Probe
         builder.AppendLine("# G5 单图形结果");
         builder.AppendLine();
         builder.AppendLine($"shortCode  {code}");
-        builder.AppendLine($"竖式图      {Solver4Text.DescribeTopDown(document)}");
+        builder.AppendLine("竖式图（顶层在前）");
+
+        G5Ladder.AppendShape(builder, "  ", document);
+
         builder.AppendLine($"层 × 象限   {document.LayerCount} × {document.PartCount}");
         builder.AppendLine($"结论        {verdict.Outcome}");
         builder.AppendLine($"原因        {verdict.Reason}");
