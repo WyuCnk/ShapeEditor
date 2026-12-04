@@ -114,10 +114,10 @@ public static class G5CrystalFill
             count++;
         }
 
-        // ②b 环邻接：最下面那层已填层，q3 空且可填 ⇒ 填 1 颗
+        // ②b 环邻接：最下面那层「原本就有内容」的已填层，q3 空且可填 ⇒ 填 1 颗
         for (int layer = 1; layer <= top; layer++)
         {
-            if (!filled[layer, part])
+            if (!filled[layer, part] || shape.IsLayerEmpty(layer))
             {
                 continue;
             }
@@ -261,7 +261,9 @@ public static class G5CrystalFill
         return true;
     }
 
-    /// <summary>四邻（上下层同象限 + 同层左右象限）。</summary>
+    /// <summary>
+    /// 四邻：上下（同象限、相邻层）+ <b>环邻接 q3 ↔ q0</b>（象限环的接缝）。
+    /// </summary>
     private static IEnumerable<int> Neighbours(ShapeDocument shape, int layer, int part)
     {
         int parts = shape.PartCount;
@@ -276,14 +278,14 @@ public static class G5CrystalFill
             }
         }
 
-        foreach (int offset in new[] { -1, 1 })
+        // 环邻接：q3 的左右邻居里有 q0，q0 的左右邻居里有 q3。
+        if (part == parts - 1)
         {
-            int other = part + offset;
-
-            if (other >= 0 && other < parts)
-            {
-                yield return layer * parts + other;
-            }
+            yield return layer * parts;
+        }
+        else if (part == 0)
+        {
+            yield return layer * parts + (parts - 1);
         }
     }
 

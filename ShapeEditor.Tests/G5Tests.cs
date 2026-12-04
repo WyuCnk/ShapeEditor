@@ -646,6 +646,41 @@ internal static class G5Tests
         Console.WriteLine($"        （示例1填充：{filled.Note}）");
     }
 
+    /// <summary>
+    /// 环邻接禁填：q3 与 q0 是相邻的（象限环），
+    /// 所以 R11 前态的 q3 不能被填（旁边 q0 是原生晶体）。
+    /// </summary>
+    public static void CrystalFillRespectsRingAdjacency()
+    {
+        ShapeDocument input = FromTopDown(
+            "....",
+            "c...",
+            "TT.T",
+            ".c..",
+            ".PP.");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+
+        ShapeDocument expected = FromTopDown(
+            "..c.",
+            "..c.",
+            "c.c.",
+            "TTcT",
+            ".cc.");
+
+        Assert.True(
+            G5Judge.SameStructure(filled.Shape, expected),
+            "环邻接禁填后应与期望逐格一致，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+
+        // q3 与 q0 相邻：z2 的 q0 是晶体 ⇒ 同层 q3 不能填（结果里 c.c. 的 q3 是空的）。
+        Assert.Equal(CellType.Empty, filled.Shape[2, 3].Type, "q0 是晶体 ⇒ 同层 q3 不能填");
+
+        Console.WriteLine("        （环邻接禁填：" + Solver4Text.DescribeTopDown(filled.Shape) + "）");
+    }
+
     /// <summary>填充晶体示例 2：抬升后；输入 / 输出逐格一致。</summary>
     public static void CrystalFillMatchesExampleTwo()
     {
