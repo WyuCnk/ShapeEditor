@@ -1,0 +1,282 @@
+using System.Text;
+
+namespace ShapeEditor.Core.Analysis.Tmam.G5;
+
+/// <summary>
+/// 一条规则（方案 §2.4）：局部键 + 外部谓词（AND）+ 动作。
+/// </summary>
+public sealed class G5Rule
+{
+    public G5Rule(
+        int order,
+        G5LocalKey? key,
+        IReadOnlyList<string>? predicates,
+        G5Action? action,
+        string? note)
+    {
+        Order = order;
+        Key = key ?? G5LocalKey.Any;
+        Predicates = predicates is null ? Array.Empty<string>() : ToArray(predicates);
+        Action = action ?? G5Action.Keep;
+        Note = note ?? string.Empty;
+    }
+
+    /// <summary>规则号（数组顺序即优先级；<see cref="Order"/> 只用于显示与核对）。</summary>
+    public int Order { get; }
+
+    /// <summary>局部键。</summary>
+    public G5LocalKey Key { get; }
+
+    /// <summary>依赖的谓词编号（全部 AND）。</summary>
+    public IReadOnlyList<string> Predicates { get; }
+
+    /// <summary>命中后的动作。</summary>
+    public G5Action Action { get; }
+
+    /// <summary>说明（实验迭代用）。</summary>
+    public string Note { get; }
+
+    /// <summary>规则文本。</summary>
+    public string Describe()
+    {
+        string predicates = Predicates.Count == 0
+            ? "-"
+            : string.Join("+", Predicates);
+
+        return $"order={Order} key[{Key.Text}] preds[{predicates}] " +
+               $"action={Action.Text}" +
+               (Note.Length == 0 ? string.Empty : " note=" + Note);
+    }
+
+    private static string[] ToArray(IReadOnlyList<string> source)
+    {
+        var result = new string[source.Count];
+
+        for (int index = 0; index < source.Count; index++)
+        {
+            result[index] = source[index];
+        }
+
+        return result;
+    }
+}
+
+/// <summary>
+/// 一层的规则表：<b>数组顺序即优先级</b>，第一条「键 + 谓词」都命中的规则生效；
+/// 都不命中则用 <see cref="Default"/>。
+/// </summary>
+public sealed class G5LayerPlan
+{
+    public G5LayerPlan(
+        string layerKey,
+        IReadOnlyList<G5Rule>? rules,
+        G5Action? defaultValue)
+    {
+        LayerKey = layerKey;
+        Rules = rules is null ? Array.Empty<G5Rule>() : ToArray(rules);
+        Default = defaultValue ?? G5Action.Keep;
+    }
+
+    /// <summary>层键：<c>L4</c> … <c>L0</c>，或者 I0 的整图伪层 <c>L*</c>。</summary>
+    public string LayerKey { get; }
+
+    /// <summary>有序规则表。</summary>
+    public IReadOnlyList<G5Rule> Rules { get; }
+
+    /// <summary>默认动作（R1 里全是 keep）。</summary>
+    public G5Action Default { get; }
+
+    /// <summary>表是否为空。</summary>
+    public bool IsEmpty => Rules.Count == 0;
+
+    /// <summary>键位数合计（表规模指标之一）。</summary>
+    public int KeyBitWidth
+    {
+        get
+        {
+            int width = 0;
+
+            foreach (G5Rule rule in Rules)
+            {
+                width += rule.Key.BitWidth;
+            }
+
+            return width;
+        }
+    }
+
+    /// <summary>空表（default keep）。</summary>
+    public static G5LayerPlan Empty(string layerKey)
+    {
+        return new G5LayerPlan(layerKey, null, null);
+    }
+
+    private static G5Rule[] ToArray(IReadOnlyList<G5Rule> source)
+    {
+        var result = new G5Rule[source.Count];
+
+        for (int index = 0; index < source.Count; index++)
+        {
+            result[index] = source[index];
+        }
+
+        return result;
+    }
+}
+
+/// <summary>
+/// 预留槽位（方案 §2.3）：S1 多层条件槽、S2 跨层 deny 槽。
+/// 空（<c>null</c>）= 本轮不用。
+/// </summary>
+public sealed class G5SlotPlan
+{
+    public G5SlotPlan(string? s1, string? s2)
+    {
+        S1 = Normalize(s1);
+        S2 = Normalize(s2);
+    }
+
+    /// <summary>S1：多层条件槽（例如「咸鱼条件」这种要看多层结构的判断）。</summary>
+    public string? S1 { get; }
+
+    /// <summary>S2：跨层 deny 槽（塞不进单层的 deny 规则）。</summary>
+    public string? S2 { get; }
+
+    /// <summary>两个槽都空。</summary>
+    public bool IsEmpty => S1 is null && S2 is null;
+
+    /// <summary>空槽位。</summary>
+    public static G5SlotPlan Empty { get; } = new(null, null);
+
+    private static string? Normalize(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        string value = text.Trim();
+
+        return value.Equals("null", StringComparison.OrdinalIgnoreCase) ||
+               value.Equals("none", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : value;
+    }
+}
+
+/// <summary>
+/// 一个 iteration 的条件表：各层规则表 + 两个预留槽位。
+///
+/// <para><b>空表 = 未实现</b>：<see cref="Layers"/> 为空且槽位全空时，
+/// 求值器把该 iteration 当作「未实现」而不是「全默认 keep」，
+/// 这样 R1 里 I2–I4 天然是空壳。</para>
+/// </summary>
+public sealed class G5IterationPlan
+{
+    /// <summary>整图伪层的键名（I0 用）。</summary>
+    public const string WholeShapeLayer = "L*";
+
+    public G5IterationPlan(
+        G5Iteration iteration,
+        IReadOnlyDictionary<string, G5LayerPlan>? layers,
+        G5SlotPlan? slots,
+        string? note)
+    {
+        Iteration = iteration;
+        Layers = layers is null
+            ? new Dictionary<string, G5LayerPlan>(StringComparer.Ordinal)
+            : new Dictionary<string, G5LayerPlan>(layers, StringComparer.Ordinal);
+        Slots = slots ?? G5SlotPlan.Empty;
+        Note = note ?? string.Empty;
+    }
+
+    /// <summary>本表的 iteration。</summary>
+    public G5Iteration Iteration { get; }
+
+    /// <summary>层键 → 层表；缺失的层等同「空表（default keep）」。</summary>
+    public IReadOnlyDictionary<string, G5LayerPlan> Layers { get; }
+
+    /// <summary>预留槽位。</summary>
+    public G5SlotPlan Slots { get; }
+
+    /// <summary>说明。</summary>
+    public string Note { get; }
+
+    /// <summary>是否未实现（没有任何层表，也没有槽位内容）。</summary>
+    public bool IsBlank => Layers.Count == 0 && Slots.IsEmpty;
+
+    /// <summary>规则条数合计。</summary>
+    public int RuleCount
+    {
+        get
+        {
+            int count = 0;
+
+            foreach (G5LayerPlan plan in Layers.Values)
+            {
+                count += plan.Rules.Count;
+            }
+
+            return count;
+        }
+    }
+
+    /// <summary>键位数合计。</summary>
+    public int KeyBitWidth
+    {
+        get
+        {
+            int width = 0;
+
+            foreach (G5LayerPlan plan in Layers.Values)
+            {
+                width += plan.KeyBitWidth;
+            }
+
+            return width;
+        }
+    }
+
+    /// <summary>取某一层的表；不存在返回 null。</summary>
+    public G5LayerPlan? Layer(string layerKey)
+    {
+        return Layers.TryGetValue(layerKey, out G5LayerPlan? plan) ? plan : null;
+    }
+
+    /// <summary>取某一层的表；不存在返回空表（default keep）。</summary>
+    public G5LayerPlan LayerOrDefault(string layerKey)
+    {
+        return Layer(layerKey) ?? G5LayerPlan.Empty(layerKey);
+    }
+
+    /// <summary>表规模的一行文本。</summary>
+    public string DescribeScale()
+    {
+        var builder = new StringBuilder();
+
+        builder.Append($"{Iteration.Name()}：");
+
+        if (IsBlank)
+        {
+            builder.Append("未实现（空表）");
+            return builder.ToString();
+        }
+
+        var layers = new List<string>();
+
+        foreach (KeyValuePair<string, G5LayerPlan> pair in Layers
+                     .OrderByDescending(pair => pair.Key, StringComparer.Ordinal))
+        {
+            layers.Add($"{pair.Key}:{pair.Value.Rules.Count}条/{pair.Value.KeyBitWidth}bit");
+        }
+
+        builder.Append(layers.Count == 0 ? "（无层表）" : string.Join(" ", layers));
+
+        if (!Slots.IsEmpty)
+        {
+            builder.Append($" 槽位 S1={Slots.S1 ?? "-"} S2={Slots.S2 ?? "-"}");
+        }
+
+        return builder.ToString();
+    }
+}

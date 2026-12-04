@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>Shape Viewer</title>
+		<style>
+			.shape-code-editor {
+				--background-color: #FFF;
+				--grid-color: #8888;
+				--grid-size: 100px;
+				--max-layers: 5;
+				--max-parts: 4;
+				border: 4px solid #000;
+				display: flex;
+				flex-direction: row;
+				flex-wrap: wrap;
+				width: calc(var(--max-parts) * var(--grid-size));
+				height: calc(var(--max-layers) * var(--grid-size));
+				background:
+					repeating-linear-gradient(
+						to right,
+						var(--grid-color) 0,
+						var(--grid-color) 0.5px,
+						transparent 0.5px,
+						transparent calc(var(--grid-size) - 0.5px),
+						var(--grid-color) calc(var(--grid-size) - 0.5px),
+						var(--grid-color) var(--grid-size)
+					),
+					repeating-linear-gradient(
+						to bottom,
+						var(--grid-color) 0,
+						var(--grid-color) 0.5px,
+						transparent 0.5px,
+						transparent calc(var(--grid-size) - 0.5px),
+						var(--grid-color) calc(var(--grid-size) - 0.5px),
+						var(--grid-color) var(--grid-size)
+					),
+					var(--background-color);
+				grid-template-columns: repeat(4, 100px);
+				grid-template-rows: repeat(4);
+			}
+			
+			@property --gloss-offset {
+				syntax: "<percentage>";
+				inherits: true;
+				initial-value: 0%;
+			}
+			@keyframes shape-part-crystal-gloss {
+				0% { --gloss-offset: 0%; }
+				100% { --gloss-offset: 100%; }
+			}
+			.shape-code-editor-part {
+				--background-color: none;
+				--background-gloss-color: none;
+				--border-color: none;
+				--size: var(--grid-size);
+				--border-thickness: 10px;
+				--border-left: 1;
+				--border-right: 1;
+				--border-top: 1;
+				--border-bottom: 1;
+				--border-top-left: 1;
+				--border-top-right: 1;
+				--border-bottom-left: 1;
+				--border-bottom-right: 1;
+				--gloss-offset: 0%;
+				--code-color: #222;
+				height: var(--size);
+				width: var(--size);
+				border-radius:
+					calc(var(--border-thickness) * var(--border-left) * var(--border-top) * var(--border-top-left))
+					calc(var(--border-thickness) * var(--border-right) * var(--border-top) * var(--border-top-right))
+					calc(var(--border-thickness) * var(--border-right) * var(--border-bottom) * var(--border-bottom-right))
+					calc(var(--border-thickness) * var(--border-left) * var(--border-bottom) * var(--border-bottom-left));
+				background:
+					conic-gradient(
+						at var(--border-thickness) var(--border-thickness),
+						transparent 270deg,
+						rgba(from var(--border-color) r g b / calc(var(--border-top-left) + var(--border-top) + var(--border-left))) 270deg,
+						rgba(from var(--border-color) r g b / calc(var(--border-top-left) + var(--border-top) + var(--border-left))) 360deg
+					),
+					conic-gradient(
+						at calc(100% - var(--border-thickness)) var(--border-thickness),
+						rgba(from var(--border-color) r g b / calc(var(--border-top-right) + var(--border-top) + var(--border-right))) 0deg,
+						rgba(from var(--border-color) r g b / calc(var(--border-top-right) + var(--border-top) + var(--border-right))) 90deg,
+						transparent 90deg
+					),
+					conic-gradient(
+						at calc(100% - var(--border-thickness)) calc(100% - var(--border-thickness)),
+						transparent 90deg,
+						rgba(from var(--border-color) r g b / calc(var(--border-bottom-right) + var(--border-bottom) + var(--border-right))) 90deg,
+						rgba(from var(--border-color) r g b / calc(var(--border-bottom-right) + var(--border-bottom) + var(--border-right))) 180deg,
+						transparent 180deg
+					),
+					conic-gradient(
+						at var(--border-thickness) calc(100% - var(--border-thickness)),
+						transparent 180deg,
+						rgba(from var(--border-color) r g b / calc(var(--border-bottom-left) + var(--border-bottom) + var(--border-left))) 180deg,
+						rgba(from var(--border-color) r g b / calc(var(--border-bottom-left) + var(--border-bottom) + var(--border-left))) 270deg,
+						transparent 270deg
+					),
+					linear-gradient(
+						to right,
+						transparent calc(100% - var(--border-thickness) * var(--border-right)),
+						var(--border-color) var(--border-thickness)
+					),
+					linear-gradient(
+						to bottom,
+						transparent calc(100% - var(--border-thickness) * var(--border-bottom)),
+						var(--border-color) var(--border-thickness)
+					),
+					linear-gradient(
+						to left,
+						transparent calc(100% - var(--border-thickness) * var(--border-left)),
+						var(--border-color) var(--border-thickness)
+					),
+					linear-gradient(
+						to top,
+						transparent calc(100% - var(--border-thickness) * var(--border-top)),
+						var(--border-color) var(--border-thickness)
+					),
+					linear-gradient(
+						to right,
+						transparent calc(var(--gloss-offset) - 25%),
+						var(--background-gloss-color) var(--gloss-offset),
+						transparent calc(var(--gloss-offset) + 25%)
+					),
+					linear-gradient(
+						to left,
+						transparent calc(var(--gloss-offset) - 25%),
+						var(--background-gloss-color) var(--gloss-offset),
+						transparent calc(var(--gloss-offset) + 25%)
+					),
+					var(--background-color);
+				animation: shape-part-crystal-gloss 12s linear infinite;
+				display: flex;
+				justify-content: center;
+				align-items: center;
+				color: var(--code-color);
+				font-size: calc(var(--size) * 0.5);
+				font-weight: bold;
+				font-family: Arial, Helvetica, sans-serif;
+				user-select: none;
+			}
+			
+			.shape-code-editor-part-empty {
+				color: transparent;
+			}
+			
+			.shape-code-editor-part-shape {
+				filter: drop-shadow(0 0 4px #000D);
+				&.shape-code-editor-part-red {
+					--background-color: #D02D5F;
+					--background-gloss-color: #D02D5F;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-green {
+					--background-color: #84BA2E;
+					--background-gloss-color: #84BA2E;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-blue {
+					--background-color: #598FDA;
+					--background-gloss-color: #598FDA;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-cyan {
+					--background-color: #1EBD96;
+					--background-gloss-color: #1EBD96;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-magenta {
+					--background-color: #BD48BC;
+					--background-gloss-color: #BD48BC;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-yellow {
+					--background-color: #D39930;
+					--background-gloss-color: #D39930;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-black {
+					--background-color: #4D4540;
+					--background-gloss-color: #4D4540;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-uncolored {
+					--background-color: #848C94;
+					--background-gloss-color: #848C94;
+					--border-color: #3E2C3B;
+				}
+				&.shape-code-editor-part-white {
+					--background-color: #D7CCCC;
+					--background-gloss-color: #D7CCCC;
+					--border-color: #3E2C3B;
+				}
+			}
+			
+			.shape-code-editor-part-pin {
+				filter: drop-shadow(0 0 4px #000A);
+				width: calc(var(--size) * 0.5);
+				margin: 0 calc(var(--size) * 0.25);
+				--background-color: #666;
+				--background-gloss-color: #4C484F;
+				--border-color: #2B2B2B;
+				--border-thickness: 8px;
+				--gloss-offset: 15%;
+				animation: none;
+				font-size: calc(var(--size) * 0.3);
+			}
+			
+			.shape-code-editor-part-crystal {
+				filter: drop-shadow(0 0 8px rgba(from var(--background-color) r g b / 0.5));
+				z-index: 1;
+				--code-color: var(--border-color);
+				&.shape-code-editor-part-red {
+					--background-color: #C72A57;
+					--background-gloss-color: #00000028;
+					--border-color: #E73873;
+				}
+				&.shape-code-editor-part-green {
+					--background-color: #78AF28;
+					--background-gloss-color: #00000028;
+					--border-color: #A1DF31;
+				}
+				&.shape-code-editor-part-blue {
+					--background-color: #4E82CD;
+					--background-gloss-color: #00000028;
+					--border-color: #74A9DF;
+				}
+				&.shape-code-editor-part-cyan {
+					--background-color: #1DB08D;
+					--background-gloss-color: #00000028;
+					--border-color: #22D7B5;
+				}
+				&.shape-code-editor-part-magenta {
+					--background-color: #B040AE;
+					--background-gloss-color: #00000028;
+					--border-color: #D466D8;
+				}
+				&.shape-code-editor-part-yellow {
+					--background-color: #C88D2C;
+					--background-gloss-color: #00000028;
+					--border-color: #EAB643;
+				}
+				&.shape-code-editor-part-black {
+					--background-color: #443D39;
+					--background-gloss-color: #00000028;
+					--border-color: #625B56;
+				}
+				&.shape-code-editor-part-uncolored {
+					--background-color: #788086;
+					--background-gloss-color: #00000028;
+					--border-color: #A5A9AE;
+				}
+				&.shape-code-editor-part-white {
+					--background-color: #d2bec0;
+					--background-gloss-color: #00000028;
+					--border-color: #F3E5ED;
+				}
+			}
+		</style>
+	</head>
+	<body style="margin: 50px;">
+		<input id="shape-code-input" style="margin-bottom: 25px; width: 100%;" value="cwcrcgcb:cw--P-P-:cwCrCgCb:cwCcCmCy:cwCkCuCw"/>
+		<div class="shape-code-editor" id="shape-code-editor"></div>
+
+		<script>
+			function verifyShapeCode(shapeCode, maxParts, maxLayers) {
+				let shapeLayerCodes = shapeCode.split(":");
+				if (shapeLayerCodes.length > maxLayers)
+					return false;
+				let regex = RegExp(`^([CRSWXYc][rgbcmykuw]|--|P-){${maxParts}}$`);
+				for (let shapeLayerCode of shapeLayerCodes)
+					if (!regex.test(shapeLayerCode))
+						return false;
+				return true;
+			}
+
+			function displayShape(
+				displayElement,
+				shapeCode,
+				maxParts,
+				maxLayers,
+				showCode = true,
+				coloring = true,
+				weldCrystals = true
+			) {
+				if (!verifyShapeCode(shapeCode, maxParts, maxLayers))
+					return displayElement.innerHTML = "", undefined;
+
+				displayElement.style.setProperty("--max-layers", maxLayers);
+				displayElement.style.setProperty("--max-parts", maxParts);
+
+				const SHAPE_MAP = {
+					"-": "empty",
+					"C": "shape",
+					"R": "shape",
+					"S": "shape",
+					"W": "shape",
+					"X": "shape",
+					"Y": "shape",
+					"P": "pin",
+					"c": "crystal"
+				};
+				const COLOR_MAP = {
+					"-": "",
+					"r": "red",
+					"g": "green",
+					"b": "blue", 
+					"c": "cyan",
+					"m": "magenta", 
+					"y": "yellow",
+					"k": "black",
+					"u": "uncolored",
+					"w": "white"
+				};
+
+				let shapePartsCode = shapeCode.split(":").reverse().join("");
+				let layerCount = shapePartsCode.length / (2 * maxParts);
+				shapePartsCode = "--".repeat(maxParts * (maxLayers - layerCount)) + shapePartsCode;
+				let shapeParts = [];
+				for (let index = 0; index < shapePartsCode.length; index += 2)
+					shapeParts.push({
+						category: SHAPE_MAP[shapePartsCode[index]],
+						shape: shapePartsCode[index],
+						color: COLOR_MAP[shapePartsCode[index + 1]]
+					});
+
+				let shapePartsHTML = "";
+				let neighborOffsets = {
+					"top": [-1, 0],
+					"left": [0, maxParts - 1],
+					"right": [0, 1],
+					"bottom": [1, 0],
+					"top-left": [-1, maxParts - 1],
+					"top-right": [-1, 1],
+					"bottom-left": [1, maxParts - 1],
+					"bottom-right": [1, 1]
+				};
+				for (let index = 0; index < shapeParts.length; ++index) {
+					let {category, shape, color} = shapeParts[index];
+					let style = "";
+					if (weldCrystals && category == "crystal")
+						for (let [direction, offset] of Object.entries(neighborOffsets)) {
+							let layerIndex = Math.floor(index / maxParts);
+							let partIndex = index % maxParts;
+							let neighborIndex = (layerIndex + offset[0]) * maxParts + (partIndex + offset[1]) % maxParts;
+							if (neighborIndex < 0 || neighborIndex >= shapeParts.length)
+								continue;
+							if (shapeParts[neighborIndex].category == "crystal")
+								style += `--border-${direction}: 0;`;
+						}
+					shapePartsHTML += `<div class="shape-code-editor-part shape-code-editor-part-${category} shape-code-editor-part-${coloring ? color : "uncolored"}" style="${style}">${showCode ? shape : ""}</div>`;
+				}
+
+				displayElement.innerHTML = shapePartsHTML;
+			}
+
+			// Example usage:
+			//displayShape(
+			//	document.getElementById("shape-code-editor"),
+			//	"cwcrcgcb:cw--P-P-:cwCrCgCb:cwCcCmCy:cwCkCuCw",
+			//	4, 5,
+			//	true,
+			//	true,
+			//	true
+			//);
+
+			const shapeCodeInput = document.getElementById("shape-code-input");
+			shapeCodeInput.addEventListener("input", () => {
+				const shapeCode = shapeCodeInput.value;
+				const shapeLayerCodes = shapeCode.split(":");
+				const maxParts = Math.floor(shapeLayerCodes[0].length / 2);
+				const maxLayers = Math.max(shapeLayerCodes.length, 5);
+				displayShape(
+					document.getElementById("shape-code-editor"),
+					shapeCode,
+					maxParts, maxLayers,
+					true,
+					true,
+					true
+				);
+			});
+			shapeCodeInput.dispatchEvent(new Event("input"));
+		</script>
+	</body>
+</html>

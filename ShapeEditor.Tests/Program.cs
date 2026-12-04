@@ -34,6 +34,16 @@ internal static class Program
         };
 
         /*
+         * TMAM-G5 实验框架（数据驱动、条件表留空）的入口（不是测试项）：
+         *   --g5 run --file <bin> [--conditions <json>] --mode failfast|full --out artifacts/g5/R1
+         * 详见 G5Probe 的注释。
+         */
+        if (G5Probe.TryRun(args, out int g5ExitCode))
+        {
+            return g5ExitCode;
+        }
+
+        /*
          * Solver4 校验探针（不是测试项）：
          *   --solver4 witnesses / bin / sample / enumerate
          * 详见 Solver4Probe 的注释。
@@ -537,7 +547,21 @@ internal static class Program
             ("TMAM:摘要与配色", TmamVerdictTests.SummaryAndToneMatchOutcome),
             ("TMAM:4 层 17 步带前态", TmamVerdictTests.FourLayerStepsAreFlattenedWithPreStates),
             ("TMAM:5 层 19 步末两步顶针", TmamVerdictTests.FiveLayerStepsEndWithTwoPins),
-            ("TMAM:共享子配方只展开一次", TmamVerdictTests.SharedRecipeNodeIsExpandedOnce)
+            ("TMAM:共享子配方只展开一次", TmamVerdictTests.SharedRecipeNodeIsExpandedOnce),
+
+            // TMAM-G5 实验框架（数据驱动、条件表可编辑、不做 ulong 化）。
+            ("G5:条件表解析（R1 基线）", G5Tests.BaselineTableParses),
+            ("G5:条件表自检", G5Tests.TableValidationCatchesMistakes),
+            ("G5:I0 命中可交换原图", G5Tests.I0HitsSwappableOriginal),
+            ("G5:I1 空表停在顶层", G5Tests.I1EmptyTableStopsAtTopLayer),
+            ("G5:加 strip 规则改变结论", G5Tests.StripRuleChangesOutcome),
+            ("G5:enable 位限制下层可拆", G5Tests.EnableBitGatesTheLowerLayer),
+            ("G5:I2–I4 未实现仍可路由", G5Tests.UnimplementedIterationsAreRouted),
+            ("G5:谓词位置与类型断言", G5Tests.PredicatesReadPositionTypeAndState),
+            ("G5:反事实提示给谓词翻转", G5Tests.CandidateRulesReportPredicateFlips),
+            ("G5:支撑标记按附录 D", G5Tests.SupportFlagsFollowAppendixD),
+            ("G5:支撑标记 4 对角右", G5Tests.SupportFlagFourIsMirrored),
+            ("G5:悬挂晶体按附录 D", G5Tests.HangingCrystalFollowsAppendixD)
         };
 
         /*

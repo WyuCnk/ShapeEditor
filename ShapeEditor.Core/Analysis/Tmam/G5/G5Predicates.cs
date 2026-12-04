@@ -1,0 +1,774 @@
+using System.Globalization;
+using System.Text;
+using ShapeEditor.Core.Models;
+
+namespace ShapeEditor.Core.Analysis.Tmam.G5;
+
+/// <summary>
+/// 谓词求值上下文：本层 + 当前拆除状态 + 预计算。
+///
+/// <para><b>类型一律取原图</b>（拆块只把格子置空，不改原图的类型表），
+/// 谓词里「已拆」走单独的 <c>stripped</c> 断言，所以同一份条件表在任何拆除
+/// 深度下的语义都是确定的。</para>
+/// </summary>
+public sealed class G5EvalContext
+{
+    public G5EvalContext(
+        ShapeDocument shape,
+        G5Precompute? pre,
+        int layer,
+        IReadOnlyList<bool>? enable,
+        bool[,]? stripped)
+    {
+        Shape = shape;
+        Pre = pre;
+        Layer = layer;
+
+        var enableBits = new bool[shape.PartCount];
+
+        if (enable is not null)
+        {
+            for (int part = 0; part < enableBits.Length && part < enable.Count; part++)
+            {
+                enableBits[part] = enable[part];
+            }
+        }
+
+        Enable = enableBits;
+        Stripped = stripped;
+    }
+
+    /// <summary>原图。</summary>
+    public ShapeDocument Shape { get; }
+
+    /// <summary>预计算（I0 的整图伪层没有）。</summary>
+    public G5Precompute? Pre { get; }
+
+    /// <summary>当前层（0 起）；<c>-1</c> = 整图伪层（I0）。</summary>
+    public int Layer { get; }
+
+    /// <summary>当前 enable（四象限「上方已被拆」）。</summary>
+    public bool[] Enable { get; }
+
+    /// <summary>拆除状态（null = 还没拆任何东西）。</summary>
+    public bool[,]? Stripped { get; }
+
+    /// <summary>整图伪层上下文（I0）。</summary>
+    public static G5EvalContext WholeShape(ShapeDocument shape)
+    {
+        return new G5EvalContext(shape, null, -1, null, null);
+    }
+}
+
+/// <summary>
+/// 谓词库求值器（方案 §2.4「谓词求值：P01.. 从谓词库定义解析（位置 + 类型断言），全部 AND」）。
+///
+/// <para>支持的 <c>kind</c>：</para>
+/// <list type="table">
+/// <item>
+///   <term><c>cellType</c></term>
+///   <description><c>at</c>=位置，<c>value</c>=<c>empty</c>|<c>pin</c>|<c>crystal</c>|<c>shape</c>，
+///   <c>quant</c>=<c>any</c>|<c>all</c>（<c>at</c> 的象限为 <c>*</c> 时有效）。越界层视为空。</description>
+/// </item>
+/// <item>
+///   <term><c>stripped</c></term>
+///   <description><c>at</c>=位置，<c>value</c>=<c>true</c>|<c>false</c>。越界层视为未拆。</description>
+/// </item>
+/// <item>
+///   <term><c>support</c></term>
+///   <description><c>at</c>=位置，<c>flag</c>=<c>left</c>|<c>right</c>|<c>diagLeft</c>|<c>diagRight</c>，
+///   <c>value</c>=<c>true</c>|<c>false</c>。需要预计算（I0 伪层不可用）。</description>
+/// </item>
+/// <item>
+///   <term><c>tower</c></term>
+///   <description><c>at</c>=位置，<c>value</c>=<c>mainCrystal</c>|<c>main</c>|<c>none</c>。</description>
+/// </item>
+/// <item>
+///   <term><c>swappable</c></term>
+///   <description><c>at</c>=<c>*</c>（整图），<c>value</c>=<c>ac</c>（默认，可交换且非空）|<c>swappable</c>。</description>
+/// </item>
+/// </list>
+///
+/// <para>位置写法：<c>L</c> 本层、<c>L-1</c>/<c>L+1</c> 相对层、<c>L3</c> 绝对层号（0 起）；
+/// 象限写 <c>q0</c>…<c>q3</c> 或 <c>q*</c>（配合 <c>quant</c>），例如
+/// <c>"at": "L-1:q2"</c>、<c>"at": "L+1:*"</c>。</para>
+/// </summary>
+public sealed class G5PredicateEvaluator
+{
+    private readonly G5ConditionSet _set;
+
+    public G5PredicateEvaluator(G5ConditionSet set)
+    {
+        _set = set;
+    }
+
+    /// <summary>谓词条数。</summary>
+    public int Count => _set.PredicateOrder.Count;
+
+    /// <summary>谓词库（按编号排序）。</summary>
+    public IReadOnlyList<G5PredicateDef> Definitions => _set.PredicateOrder;
+
+    /// <summary>
+    /// 求值一条谓词。返回 false 表示<b>谓词定义本身有问题</b>（例如位置写错），
+    /// 此时 <paramref name="value"/> = false，错误信息在 <paramref name="error"/>。
+    /// </summary>
+    public bool Evaluate(
+        string id,
+        G5EvalContext context,
+        out bool value,
+        out string error)
+    {
+        value = false;
+        error = string.Empty;
+
+        G5PredicateDef? definition = _set.Predicate(id);
+
+        if (definition is null)
+        {
+            error = $"谓词 \"{id}\" 不在谓词库里";
+            return false;
+        }
+
+        switch (definition.Kind)
+        {
+            case "cellType":
+                return EvaluateCellType(definition, context, out value, out error);
+
+            case "stripped":
+                return EvaluateStripped(definition, context, out value, out error);
+
+            case "support":
+                return EvaluateSupport(definition, context, out value, out error);
+
+            case "tower":
+                return EvaluateTower(definition, context, out value, out error);
+
+            case "swappable":
+                return EvaluateSwappable(definition, context, out value, out error);
+
+            default:
+                error =
+                    $"谓词 \"{id}\" 的 kind \"{definition.Kind}\" 不认识" +
+                    "（支持 cellType / stripped / support / tower / swappable）";
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 求值谓词库里全部谓词，按编号顺序返回 <c>0/1</c> 串
+    /// （failures.csv 的 <c>predicateBits</c> 列）。
+    ///
+    /// <para>定义写错的谓词按 0 计，错误信息放进 <paramref name="errors"/>，由调用方写进 run.log。</para>
+    /// </summary>
+    public string BitString(
+        G5EvalContext context,
+        IReadOnlyDictionary<string, bool>? overrides,
+        out IReadOnlyList<string> errors)
+    {
+        var bits = new StringBuilder(_set.PredicateOrder.Count);
+        var collected = new List<string>();
+
+        foreach (G5PredicateDef definition in _set.PredicateOrder)
+        {
+            if (overrides is not null && overrides.TryGetValue(definition.Id, out bool forced))
+            {
+                bits.Append(forced ? '1' : '0');
+                continue;
+            }
+
+            if (!Evaluate(definition.Id, context, out bool value, out string error))
+            {
+                bits.Append('0');
+                collected.Add(error);
+                continue;
+            }
+
+            bits.Append(value ? '1' : '0');
+        }
+
+        errors = collected;
+
+        return bits.ToString();
+    }
+
+    /// <summary>谓词库表文本（run.log / summary.md 里解释 predicateBits 的位序）。</summary>
+    public string DescribeLibrary()
+    {
+        if (_set.PredicateOrder.Count == 0)
+        {
+            return "谓词库为空（predicateBits 为空串）";
+        }
+
+        var builder = new StringBuilder();
+
+        for (int position = 0; position < _set.PredicateOrder.Count; position++)
+        {
+            if (position > 0)
+            {
+                builder.Append('\n');
+            }
+
+            builder.Append($"  bit{position} = {_set.PredicateOrder[position].Describe()}");
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// 条件表自检：规则引用了不存在的谓词、层键不像 <c>L4</c>、I0 用了非整图伪层……
+    /// 都作为「警告」返回（不抛异常：条件表是实验变量，写错了要让人看见而不是崩掉）。
+    /// </summary>
+    public static IReadOnlyList<string> Validate(G5ConditionSet set)
+    {
+        var warnings = new List<string>();
+
+        foreach (KeyValuePair<G5Iteration, G5IterationPlan> pair in set.Iterations)
+        {
+            G5Iteration iteration = pair.Key;
+            G5IterationPlan plan = pair.Value;
+
+            foreach (KeyValuePair<string, G5LayerPlan> layerPair in plan.Layers)
+            {
+                string layerKey = layerPair.Key;
+
+                if (!IsValidLayerKey(layerKey))
+                {
+                    warnings.Add(
+                        $"{iteration.Name()} 的层键 \"{layerKey}\" 不像 L4 / L0 / L*。");
+                }
+
+                if (iteration == G5Iteration.I0 &&
+                    layerKey != G5IterationPlan.WholeShapeLayer)
+                {
+                    warnings.Add(
+                        $"I0 只支持整图伪层 \"{G5IterationPlan.WholeShapeLayer}\"，" +
+                        $"当前多出 \"{layerKey}\"（会被忽略）。");
+                }
+
+                foreach (G5Rule rule in layerPair.Value.Rules)
+                {
+                    foreach (string predicate in rule.Predicates)
+                    {
+                        if (set.Predicate(predicate) is null)
+                        {
+                            warnings.Add(
+                                $"{iteration.Name()} {layerKey} 规则 order={rule.Order} " +
+                                $"引用了不存在的谓词 \"{predicate}\"。");
+                        }
+                    }
+
+                    if (iteration == G5Iteration.I0 && rule.Action.StripsAnything)
+                    {
+                        warnings.Add(
+                            $"I0 不支持拆块（规则 order={rule.Order} 的动作是 {rule.Action.Text}）。");
+                    }
+                }
+            }
+
+            if (!iteration.IsImplemented() && !plan.IsBlank)
+            {
+                warnings.Add(
+                    $"{iteration.Name()} 还没实现，但条件表里已经有内容（本轮会被忽略）。");
+            }
+        }
+
+        return warnings;
+    }
+
+    /// <summary>层键是否合法（<c>L4</c> / <c>L0</c> / <c>L*</c>）。</summary>
+    public static bool IsValidLayerKey(string layerKey)
+    {
+        if (string.IsNullOrEmpty(layerKey) || layerKey.Length < 2)
+        {
+            return false;
+        }
+
+        if (layerKey[0] is not ('L' or 'l'))
+        {
+            return false;
+        }
+
+        if (layerKey == G5IterationPlan.WholeShapeLayer)
+        {
+            return true;
+        }
+
+        for (int index = 1; index < layerKey.Length; index++)
+        {
+            if (!char.IsAsciiDigit(layerKey[index]))
+            {
+                return false;
+            }
+        }
+
+        return layerKey.Length > 1;
+    }
+
+    private static bool EvaluateCellType(
+        G5PredicateDef definition,
+        G5EvalContext context,
+        out bool value,
+        out string error)
+    {
+        value = false;
+
+        if (!TryParseAt(definition.Arg("at"), context, out int layer, out int part,
+                out bool allParts, out error))
+        {
+            return false;
+        }
+
+        string expectedText = definition.Arg("value", "empty");
+
+        G5CellPattern expected;
+
+        try
+        {
+            expected = G5Patterns.ParseCell(ParseTypeChar(expectedText));
+        }
+        catch (FormatException exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+
+        if (expected == G5CellPattern.Any)
+        {
+            error = "cellType 的 value 不能是「任意」（要写具体的 empty / pin / crystal / shape）";
+            return false;
+        }
+
+        bool all = IsAll(definition, allParts);
+
+        bool result = all;
+
+        foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
+        {
+            bool matched = ActualCell(context, layer, quadrant) == expected;
+
+            result = all ? result && matched : result || matched;
+        }
+
+        value = result;
+
+        return true;
+    }
+
+    private static bool EvaluateStripped(
+        G5PredicateDef definition,
+        G5EvalContext context,
+        out bool value,
+        out string error)
+    {
+        value = false;
+
+        if (!TryParseAt(definition.Arg("at"), context, out int layer, out int part,
+                out bool allParts, out error))
+        {
+            return false;
+        }
+
+        if (!TryParseBool(definition.Arg("value", "true"), out bool expected, out error))
+        {
+            return false;
+        }
+
+        bool all = IsAll(definition, allParts);
+
+        bool result = all;
+
+        foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
+        {
+            bool actual =
+                context.Stripped is not null &&
+                layer >= 0 &&
+                layer < context.Stripped.GetLength(0) &&
+                quadrant >= 0 &&
+                quadrant < context.Stripped.GetLength(1) &&
+                context.Stripped[layer, quadrant];
+
+            result = all ? result && actual == expected : result || actual == expected;
+        }
+
+        value = result;
+
+        return true;
+    }
+
+    private static bool EvaluateSupport(
+        G5PredicateDef definition,
+        G5EvalContext context,
+        out bool value,
+        out string error)
+    {
+        value = false;
+
+        if (context.Pre is null)
+        {
+            error = "support 谓词需要预计算（I0 的整图伪层不能用）";
+            return false;
+        }
+
+        if (!TryParseAt(definition.Arg("at"), context, out int layer, out int part,
+                out bool allParts, out error))
+        {
+            return false;
+        }
+
+        if (!G5SupportFlags.TryParseFlag(definition.Arg("flag"), out int flag))
+        {
+            error = "support 谓词的 flag 应为 left / right / diagLeft / diagRight";
+            return false;
+        }
+
+        if (!TryParseBool(definition.Arg("value", "true"), out bool expected, out error))
+        {
+            return false;
+        }
+
+        bool all = IsAll(definition, allParts);
+
+        bool result = all;
+
+        foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
+        {
+            bool actual = context.Pre.Support(layer, quadrant)[flag];
+
+            result = all ? result && actual == expected : result || actual == expected;
+        }
+
+        value = result;
+
+        return true;
+    }
+
+    private static bool EvaluateTower(
+        G5PredicateDef definition,
+        G5EvalContext context,
+        out bool value,
+        out string error)
+    {
+        value = false;
+
+        if (context.Pre is null)
+        {
+            error = "tower 谓词需要预计算（I0 的整图伪层不能用）";
+            return false;
+        }
+
+        if (!TryParseAt(definition.Arg("at"), context, out int layer, out int part,
+                out bool allParts, out error))
+        {
+            return false;
+        }
+
+        string mode = definition.Arg("value", "mainCrystal").Trim().ToLowerInvariant();
+
+        bool knownMode = mode is "maincrystal" or "main_crystal" or "crystal" or "main" or "none";
+
+        if (!knownMode)
+        {
+            error = "tower 谓词的 value 应为 mainCrystal / main / none";
+            return false;
+        }
+
+        bool all = IsAll(definition, allParts);
+
+        bool result = all;
+
+        foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
+        {
+            bool matched = mode switch
+            {
+                "maincrystal" or "main_crystal" or "crystal" =>
+                    context.Pre.MainCrystalTowerPart == quadrant &&
+                    CellAt(context, layer, quadrant) is not CellType.Empty,
+
+                "main" =>
+                    context.Pre.MainPart == quadrant &&
+                    CellAt(context, layer, quadrant) is not CellType.Empty,
+
+                _ =>
+                    context.Pre.MainPart != quadrant &&
+                    context.Pre.MainCrystalTowerPart != quadrant
+            };
+
+            result = all ? result && matched : result || matched;
+        }
+
+        value = result;
+
+        return true;
+    }
+
+    private static bool EvaluateSwappable(
+        G5PredicateDef definition,
+        G5EvalContext context,
+        out bool value,
+        out string error)
+    {
+        value = false;
+        error = string.Empty;
+
+        string mode = definition.Arg("value", "ac").Trim().ToLowerInvariant();
+
+        switch (mode)
+        {
+            case "ac":
+                value = G5Judge.IsAc(context.Shape);
+                return true;
+
+            case "swappable":
+                value = G5Judge.IsSwappable(context.Shape);
+                return true;
+
+            default:
+                error = "swappable 谓词的 value 应为 ac / swappable";
+                return false;
+        }
+    }
+
+    /// <summary>把谓词参数里的类型写法转成键用的单字符。</summary>
+    private static char ParseTypeChar(string text)
+    {
+        return text.Trim().ToLowerInvariant() switch
+        {
+            "empty" or "空" => '.',
+            "pin" or "针" or "顶针" => 'P',
+            "crystal" or "晶体" => 'c',
+            "shape" or "普通" or "普通块" => 'T',
+            _ => text.Trim().Length == 1
+                ? text.Trim()[0]
+                : throw new FormatException(
+                    $"cellType 的 value \"{text}\" 不认识（应为 empty / pin / crystal / shape）。")
+        };
+    }
+
+    private static bool IsAll(G5PredicateDef definition, bool allParts)
+    {
+        if (!allParts)
+        {
+            return false;
+        }
+
+        return definition.Arg("quant", "any").Trim().ToLowerInvariant() is "all" or "全";
+    }
+
+    private static IEnumerable<int> Quadrants(int part, bool allParts, int partCount)
+    {
+        if (!allParts)
+        {
+            yield return part;
+            yield break;
+        }
+
+        for (int quadrant = 0; quadrant < partCount; quadrant++)
+        {
+            yield return quadrant;
+        }
+    }
+
+    private static G5CellPattern ActualCell(G5EvalContext context, int layer, int part)
+    {
+        if (layer < 0 || layer >= context.Shape.LayerCount)
+        {
+            // 越界层按空处理（「顶层上方」当作空）。
+            return G5CellPattern.Empty;
+        }
+
+        if (part < 0 || part >= context.Shape.PartCount)
+        {
+            return G5CellPattern.Empty;
+        }
+
+        return G5Patterns.FromCell(context.Shape[layer, part].Type);
+    }
+
+    private static CellType CellAt(G5EvalContext context, int layer, int part)
+    {
+        if (layer < 0 || layer >= context.Shape.LayerCount ||
+            part < 0 || part >= context.Shape.PartCount)
+        {
+            return CellType.Empty;
+        }
+
+        return context.Shape[layer, part].Type;
+    }
+
+    private static bool TryParseBool(string? text, out bool value, out string error)
+    {
+        value = false;
+        error = string.Empty;
+
+        switch (text?.Trim().ToLowerInvariant())
+        {
+            case "true":
+            case "1":
+            case "yes":
+            case "是":
+                value = true;
+                return true;
+
+            case "false":
+            case "0":
+            case "no":
+            case "否":
+                value = false;
+                return true;
+
+            default:
+                error = $"布尔参数 \"{text}\" 不认识（应为 true / false）。";
+                return false;
+        }
+    }
+
+    /// <summary>解析 <c>at</c> 参数。</summary>
+    private static bool TryParseAt(
+        string? at,
+        G5EvalContext context,
+        out int layer,
+        out int part,
+        out bool allParts,
+        out string error)
+    {
+        layer = -1;
+        part = 0;
+        allParts = false;
+        error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(at))
+        {
+            error = "缺少 at 参数（例如 \"L-1:q2\"）";
+            return false;
+        }
+
+        string text = at.Trim();
+
+        if (text is "*" or "整图")
+        {
+            layer = context.Layer;
+            allParts = true;
+            return true;
+        }
+
+        int colon = text.IndexOf(':');
+
+        if (colon <= 0 || colon == text.Length - 1)
+        {
+            error = $"位置 \"{text}\" 应写成 层:象限（例如 \"L-1:q2\"）";
+            return false;
+        }
+
+        string layerText = text[..colon].Trim();
+        string partText = text[(colon + 1)..].Trim();
+
+        if (!TryParseLayer(layerText, context, out layer, out error))
+        {
+            return false;
+        }
+
+        if (partText is "*" or "?" or "全")
+        {
+            allParts = true;
+            return true;
+        }
+
+        if (partText.Length < 2 || partText[0] is not ('q' or 'Q' or 'p' or 'P'))
+        {
+            error = $"象限 \"{partText}\" 应写成 q0 … q3（或 q*）";
+            return false;
+        }
+
+        if (!int.TryParse(
+                partText[1..],
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out part))
+        {
+            error = $"象限 \"{partText}\" 的编号不是整数";
+            return false;
+        }
+
+        if (part < 0 || part >= context.Shape.PartCount)
+        {
+            error = $"象限 q{part} 越界（本图 {context.Shape.PartCount} 象限）";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>解析层写法：<c>L</c> / <c>L+1</c> / <c>L-1</c> / <c>L3</c> / 裸数字。</summary>
+    private static bool TryParseLayer(
+        string text,
+        G5EvalContext context,
+        out int layer,
+        out string error)
+    {
+        layer = context.Layer;
+        error = string.Empty;
+
+        if (text.Length == 0)
+        {
+            error = "层写法为空";
+            return false;
+        }
+
+        if (text is "L" or "l")
+        {
+            return true;
+        }
+
+        string digits;
+
+        if (text[0] is 'L' or 'l')
+        {
+            digits = text[1..].Trim();
+        }
+        else if (char.IsAsciiDigit(text[0]) || text[0] is '+' or '-')
+        {
+            digits = text;
+        }
+        else
+        {
+            error = $"层写法 \"{text}\" 不认识（应为 L / L-1 / L+1 / L3）";
+            return false;
+        }
+
+        if (digits.Length == 0)
+        {
+            error = $"层写法 \"{text}\" 缺少层号";
+            return false;
+        }
+
+        if (digits[0] is '+' or '-')
+        {
+            if (!int.TryParse(
+                    digits,
+                    NumberStyles.AllowLeadingSign,
+                    CultureInfo.InvariantCulture,
+                    out int delta))
+            {
+                error = $"层偏移 \"{text}\" 不是整数";
+                return false;
+            }
+
+            if (context.Layer < 0)
+            {
+                error = $"整图伪层不能用相对层写法 \"{text}\"";
+                return false;
+            }
+
+            layer = context.Layer + delta;
+            return true;
+        }
+
+        if (!int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out layer))
+        {
+            error = $"层号 \"{text}\" 不是整数";
+            return false;
+        }
+
+        return true;
+    }
+}
