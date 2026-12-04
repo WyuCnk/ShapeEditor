@@ -681,12 +681,22 @@ public sealed class G5Evaluator
         ShapeDocument current,
         G5Precompute? pre)
     {
-        var context = new G5PipelineContext(iteration, target, current, pre);
+        var context = new G5PipelineContext(iteration, target, current, pre, pre?.Stack);
 
         G5PipelineResult result = pipeline.Run(context);
 
         if (result.Success)
         {
+            // 恒等构造不算 BC 证书：既没填晶体、也没堆层、也没用顶针，
+            // 说明前态本来就是目标（那是 I2 该给的 AC 结论）。
+            if (context.FilledCount == 0 && context.StackedLayers == 0 && result.Rank == 0)
+            {
+                return G5IterationResult.Skip(
+                    iteration,
+                    $"{iteration.Name()} 没有做任何构造（填充 0 格、堆叠 0 层、rank 0），" +
+                    "前态 = 目标 ⇒ 不当作 BC 证书。");
+            }
+
             return new G5IterationResult(
                 iteration,
                 true,
@@ -747,7 +757,8 @@ public sealed class G5Evaluator
     {
         int parts = document.PartCount;
 
-        var stripped = new bool[document.LayerCount, parts];
+        // hybrid 是「会增长的块集合」：strip 进来的块并入，deny 的块移出。
+        G5Hybrid hybrid = pre.Hybrid;
 
         var enable = new bool[] { true, true, true, true };
 
@@ -768,7 +779,7 @@ public sealed class G5Evaluator
 
             var enableSnapshot = (bool[])enable.Clone();
 
-            var context = new G5EvalContext(document, pre, layer, enableSnapshot, stripped);
+            var context = new G5EvalContext(document, pre, layer, enableSnapshot, hybrid);
 
             G5KeyFacts facts = BuildFacts(pre, document, layer, enableSnapshot);
 
@@ -812,18 +823,19 @@ public sealed class G5Evaluator
             {
                 for (int quadrant = 0; quadrant < parts; quadrant++)
                 {
-                    if ((mask & (1 << quadrant)) != 0)
+                    if ((mask & (1 << quadrant)) != 0 &&
+                        document[layer, quadrant].Type != CellType.Empty)
                     {
-                        stripped[layer, quadrant] = true;
+                        // 拆掉的块并入 hybrid（只记非空格）
+                        hybrid.Add(layer, quadrant);
                     }
                 }
 
                 lastStrip = probe;
 
-                ShapeDocument current = G5Judge.ApplyStrip(document, stripped);
-
-                // 逐层校验：每拆完一层立刻判一次「原图 − 已拆」是否可交换，
+                // 逐层校验：每拆完一层立刻判一次「原图 − 当前 hybrid」是否可交换，
                 // 成立就立即停止返回（不是拆到底才校验）。
+                ShapeDocument current = pre.BuildSwapOnly();
                 if (G5Judge.IsAc(current))
                 {
                     return new G5IterationResult(
@@ -857,13 +869,13 @@ public sealed class G5Evaluator
                 ChainHit.Default(G5Action.Keep),
                 plan.LayerOrDefault(LayerKey(fallbackLayer)),
                 enable,
-                new G5EvalContext(document, pre, fallbackLayer, enable, stripped));
+                new G5EvalContext(document, pre, fallbackLayer, enable, hybrid));
 
-            ShapeDocument current = G5Judge.ApplyStrip(document, stripped);
+            ShapeDocument current = pre.BuildSwapOnly();
 
             var slotNotes = new List<string>();
 
-            IReadOnlyList<G5SlotOutcome> slots = G5SlotHooks.Apply(plan.Slots, slotNotes);
+            IReadOnlyList<G5SlotOutcome> slots = G5SlotHooks.Apply(plan.Slots, hybrid, slotNotes);
 
             string slotText = slots.Count == 0
                 ? "S1/S2 未配置"
@@ -898,11 +910,11 @@ public sealed class G5Evaluator
         }
 
         {
-            ShapeDocument current = G5Judge.ApplyStrip(document, stripped);
+            ShapeDocument current = pre.BuildSwapOnly();
 
             var slotNotes = new List<string>();
 
-            IReadOnlyList<G5SlotOutcome> slots = G5SlotHooks.Apply(plan.Slots, slotNotes);
+            IReadOnlyList<G5SlotOutcome> slots = G5SlotHooks.Apply(plan.Slots, hybrid, slotNotes);
 
             string slotText = slots.Count == 0
                 ? "S1/S2 未配置"

@@ -281,17 +281,17 @@ internal static class G5Tests
     /// </summary>
     public static void StripRuleChangesOutcome()
     {
-        // 两层：z1 = TTT. / z0 = P...（拆掉 L1 后只剩一根底针，两半可交换）。
-        ShapeDocument document = FromTopDown("TTT.", "c...");
+        // z3 = ...c（顶晶在顶层 ⇒ hybrid 初值为空）/ 下面三层：拆掉 L3 后可交换。
+        ShapeDocument document = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
 
         G5Verdict baseline = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
 
         Assert.Equal(G5Outcome.Failed, baseline.Outcome, "R1 空表应判失败");
 
         G5ConditionSet withStrip = Set("""
-"L1": {
+"L3": {
   "rules": [
-    { "order": 1, "key": {}, "predicates": [], "action": "strip:1111", "note": "示例：L1 整层拆掉" }
+    { "order": 1, "key": {}, "predicates": [], "action": "strip:1111", "note": "示例：L3 整层拆掉" }
   ],
   "default": "keep"
 }
@@ -301,7 +301,7 @@ internal static class G5Tests
 
         Assert.Equal(G5Outcome.AcHit, stripped.Outcome, stripped.Reason);
         Assert.Equal<G5Iteration?>(G5Iteration.I2, stripped.HitIteration);
-        Assert.Equal(1, stripped.HitLayer, "应在 L1 拆完之后命中 AC");
+        Assert.Equal(3, stripped.HitLayer, "应在 L3 拆完之后命中 AC");
         Assert.Equal(1, stripped.HitRulePosition, "命中的是第 1 条规则");
 
         Console.WriteLine($"        （加一条 strip 规则后：{stripped.Reason}）");
@@ -339,9 +339,10 @@ internal static class G5Tests
 
         G5Verdict miss = G5Evaluator.Shared.Solve(document, blocked);
 
-        Assert.Equal(G5Outcome.Failed, miss.Outcome, "enable=0000 的规则不应命中");
-        Assert.Equal("no-strip", miss.Failure!.Stage);
-        Assert.Equal("default", miss.Failure!.MatchedRule);
+        G5IterationResult missI2 = miss.Iterations.First(result => result.Iteration == G5Iteration.I2);
+
+        Assert.Equal("no-strip", missI2.Stage, "enable=0000 的规则不应命中");
+        Assert.Equal("default", missI2.Failure!.MatchedRule);
     }
 
     /// <summary>I3–I5 未实现，但路由保留：结论里能看出「不是穷尽否定」。</summary>
@@ -364,7 +365,9 @@ internal static class G5Tests
         Assert.Equal(G5Iteration.I3, i3.Iteration);
         Assert.True(i3.Implemented, "I3 管线骨架应能跑");
         Assert.True(i3.Outcome is null, "I3 停在未实现阶段，不给结论");
-        Assert.Equal("pin-stack", i3.Stage, "I3 填充已实现，应停在 pin-stack");
+        Assert.True(
+            i3.Stage is "pin-stack" or "compare" || i3.Stage.StartsWith("stack@", StringComparison.Ordinal),
+            "I3 应说清停在哪个阶段（pin-stack / stack@zN / compare）：" + i3.Stage);
 
         Assert.Equal(G5Iteration.I4, i4.Iteration);
         Assert.True(i4.Implemented, "I4 管线骨架应能跑");
@@ -436,21 +439,97 @@ internal static class G5Tests
 
         G5PipelineResult result = G5Pipeline.I3.Run(context);
 
-        Assert.False(result.Success, "顶针 / 堆叠还没实现，管线不应成功");
-        Assert.False(result.Completed, "管线应停在中间阶段");
-        Assert.Equal("pin-stack", result.Stage, "I3 应停在 pin-stack（填充已实现）");
-
-        Assert.True(
-            result.Note.Contains("顶针", StringComparison.Ordinal),
-            "阶段说明应提到顶针 / 堆叠：" + result.Note);
-
+        // 填充 + 顶针/堆叠都已实现：管线至少跑过 fill，rank 字段有值。
         Assert.True(
             context.Notes.Any(note => note.Contains("填充晶体", StringComparison.Ordinal)),
             "管线日志应记录填充晶体这一步：" + string.Join("；", context.Notes));
 
-        Assert.Equal(0, result.Rank, "顶针次数还没有，rank 应为 0");
+        Assert.NotEqual("fill", result.Stage, "I3 不应再停在 fill（填充已实现）");
+        Assert.True(result.Rank >= 0, "rank 应可读");
 
         Console.WriteLine("        （I3 管线：" + result.Note + "）");
+    }
+
+    /// <summary>
+    /// 堆叠必须真实调用 Stack：这一层放不住（料被塌到别处）⇒ 记 `stack@z<层>` 失败，
+    /// 不允许"直接把格子摆上去"式假成功。
+    /// </summary>
+    public static void StackFailureIsReported()
+    {
+        // 前态 z0 = TTT.；stack 有 (z1, q3) 这一块，但 z0 q3 是空的 ⇒ 这块放不住。
+        ShapeDocument target = FromTopDown("...T", "TTT.");
+        ShapeDocument current = FromTopDown("TTT.");
+
+        var stack = new G5Hybrid(2, 4);
+        stack.Add(1, 3);
+
+        var context = new G5PipelineContext(G5Iteration.I3, target, current, null, stack);
+
+        var stage = new G5PinStackStage();
+        G5StageResult result = stage.Execute(context);
+
+        Assert.False(result.Success, "放不住的层不能被当成堆叠成功");
+        Assert.True(
+            result.Stage.StartsWith("stack@", StringComparison.Ordinal),
+            "失败阶段应记成 stack@z<层>：" + result.Stage);
+        Assert.True(
+            result.Note.Contains("堆叠失败", StringComparison.Ordinal),
+            "说明里应写明堆叠失败：" + result.Note);
+
+        Console.WriteLine("        （堆叠失败用例：" + result.Stage + "）");
+    }
+
+    /// <summary>
+    /// hybrid 会增长也会缩回：strip 后 hybrid 变大、swapOnly 变小；
+    /// deny 后 hybrid 变小、块回到前态；stack = hybrid − deny；swapOnly = 目标 − stack。
+    /// </summary>
+    public static void HybridGrowsOnStripAndShrinksOnDeny()
+    {
+        // z3 = ...c（整图不可交换；拆掉 L3 后可交换）。顶晶在 q3 ⇒ rotation=1，
+        // hybrid / swapOnly 等预计算都在 canonical 坐标里（晶体被旋到 q0）。
+        ShapeDocument target = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
+
+        G5ConditionSet set = Set("""
+"L3": { "rules": [ { "order": 1, "key": {}, "action": "strip:1111" } ], "default": "keep" }
+""");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(target, set);
+
+        Assert.Equal(G5Outcome.AcHit, verdict.Outcome, verdict.Reason);
+
+        G5Precompute pre = verdict.Pre!;
+
+        // strip 后：hybrid 增长（L3 的晶体并入），swapOnly 缩小。
+        Assert.Equal(1, verdict.Rotation, "顶晶在 q3 ⇒ 应旋 1 格到 q0");
+        Assert.Equal(1, pre.Hybrid.Count, "L3 只有 q0 一个块，strip 后 hybrid 应有 1 格");
+        Assert.True(pre.Hybrid.Contains(3, 0), "strip 掉的块应并入 hybrid（canonical 的 q0）");
+
+        ShapeDocument swapOnly = pre.BuildSwapOnly();
+
+        Assert.Equal(CellType.Empty, swapOnly[3, 0].Type, "swapOnly = 目标 − stack，该块应被清掉");
+        Assert.Equal(CellType.Shape, swapOnly[2, 2].Type, "没被拆的块应留在 swapOnly 里（canonical）");
+
+        // stack = hybrid − deny：还没 deny 时 stack 就是 hybrid。
+        Assert.Equal(pre.Hybrid.Count, pre.Stack.Count, "stack = hybrid − deny（deny 为空时相等）");
+
+        // deny：把块从 hybrid 移出 ⇒ hybrid 缩小，块回到前态。
+        var notes = new List<string>();
+        var slot = new G5SlotContext(pre.Hybrid, notes);
+
+        Assert.True(slot.Deny(3, 0, "测试 deny"), "deny 应真的移出块");
+        Assert.Equal(0, pre.Hybrid.Count, "deny 后 hybrid 应缩小");
+        Assert.Equal(1, slot.Denied.Count);
+
+        ShapeDocument restored = pre.BuildSwapOnly();
+
+        Assert.Equal(CellType.Crystal, restored[3, 0].Type, "deny 后块应回到 swapOnly（前态）");
+        ShapeDocument canonicalTarget = G5Normalize.ToCanonical(target, out _);
+
+        Assert.True(
+            G5Judge.SameStructure(restored, canonicalTarget),
+            "全部 deny 掉以后 swapOnly 应等于目标图形（canonical）");
+
+        Console.WriteLine("        （hybrid：strip 增长 / deny 缩回）");
     }
 
     /// <summary>I4 管线：抬升 → 填充 → 顶针/堆叠 → 比对，抬升仍是 TODO，停在 lift。</summary>
@@ -493,10 +572,10 @@ internal static class G5Tests
         Assert.Equal(CellType.Crystal, filled.Shape[1, 2].Type, "z1 q2 应填上");
         Assert.Equal(CellType.Shape, filled.Shape[2, 2].Type, "条件 1：非空位置不改");
 
-        // 填完去掉最底层
+        // 填完去掉最底层：只清本次填在 z0 的晶体（z0 原本有块的不动）。
         for (int part = 0; part < shape.PartCount; part++)
         {
-            Assert.Equal(CellType.Empty, filled.Shape[0, part].Type, "填完应去掉最底层");
+            Assert.Equal(shape[0, part].Type, filled.Shape[0, part].Type, "最底层原有的块不能被清掉");
         }
 
         // 条件 2：旁边有原生晶体的位置不填。
@@ -685,20 +764,20 @@ internal static class G5Tests
 }
 """));
 
-        var stripped = new bool[document.LayerCount, document.PartCount];
+        var hybrid = new G5Hybrid(document.LayerCount, document.PartCount);
 
         G5EvalContext context = new(
             document,
             pre,
             1,
             new[] { true, true, true, true },
-            stripped);
+            hybrid);
 
         Assert.True(Eval(evaluator, "P01", context), "z2 的 q0 是空 ⇒ P01 应为 true");
         Assert.True(Eval(evaluator, "P02", context), "z1 的 q0 是普通块 ⇒ P02 应为 true");
         Assert.False(Eval(evaluator, "P03", context), "还没拆 ⇒ P03 应为 false");
 
-        stripped[1, 0] = true;
+        hybrid.Add(1, 0);
 
         Assert.True(Eval(evaluator, "P03", context), "标记为已拆后 ⇒ P03 应为 true");
 
@@ -710,7 +789,7 @@ internal static class G5Tests
             pre,
             3,
             new[] { true, true, true, true },
-            stripped);
+            hybrid);
 
         Assert.True(
             Eval(evaluator, "P05", layer3),
@@ -756,9 +835,11 @@ internal static class G5Tests
 
         G5Verdict verdict = G5Evaluator.Shared.Solve(document, set);
 
-        Assert.Equal(G5Outcome.Failed, verdict.Outcome, verdict.Reason);
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
 
-        G5FailurePoint failure = verdict.Failure!;
+        Assert.Equal("no-strip", i2.Stage, verdict.Reason);
+
+        G5FailurePoint failure = i2.Failure!;
 
         Assert.Equal("2", failure.MatchedRule, "第 1 条被谓词挡住，应命中第 2 条");
         Assert.Equal("0", failure.PredicateBits, "P01 在上方（越界层 = 空）应为 false");

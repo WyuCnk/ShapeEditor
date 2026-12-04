@@ -1,5 +1,6 @@
 using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Models;
+using ShapeEditor.Core.Physics;
 
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
 
@@ -7,7 +8,7 @@ namespace ShapeEditor.Core.Analysis.Tmam.G5;
 /// 预留槽位钩子的一次调用结果（S1 多层条件 / S2 跨层 deny / 咸鱼）。
 ///
 /// <para>现阶段两个槽位都是<b>空实现</b>：能调用、能在日志里留痕（「走了 S2」），
-/// 但不会调整已拆集合。<see cref="Changed"/> 恒为 false，留给后续实现。</para>
+/// 但不会自己 deny 任何块。<see cref="Deny"/> 是给后续实现（和测试）用的 API。</para>
 /// </summary>
 public sealed class G5SlotOutcome
 {
@@ -31,15 +32,69 @@ public sealed class G5SlotOutcome
     /// <summary>说明（写进日志）。</summary>
     public string Note { get; }
 
-    /// <summary>是否改动了已拆集合（现在恒 false）。</summary>
-    public bool Changed { get; init; }
+    /// <summary>本次 deny 掉（从 hybrid 移出）的块数。</summary>
+    public int DeniedCount { get; init; }
+
+    /// <summary>是否改动了 hybrid / 已拆集合。</summary>
+    public bool Changed => DeniedCount > 0;
+}
+
+/// <summary>
+/// deny 的落地对象：把块从 <see cref="G5Hybrid"/> 移出（还回前态），并记录日志。
+///
+/// <para>S1 / S2 钩子拿到的就是这个上下文；实现钩子时调用
+/// <see cref="Deny"/> 即可把多拆的块还回去。</para>
+/// </summary>
+public sealed class G5SlotContext
+{
+    public G5SlotContext(G5Hybrid? hybrid, IReadOnlyList<string>? notes)
+    {
+        Hybrid = hybrid;
+
+        if (notes is List<string> list)
+        {
+            Notes = list;
+        }
+    }
+
+    /// <summary>当前 hybrid（= stack）。deny 会直接从里面移出块。</summary>
+    public G5Hybrid? Hybrid { get; }
+
+    /// <summary>日志。</summary>
+    public List<string> Notes { get; } = new();
+
+    /// <summary>本次真正 deny 掉的块。</summary>
+    public List<(int Layer, int Part)> Denied { get; } = new();
+
+    /// <summary>
+    /// 把一格从 hybrid 移出（还回前态）。返回是否真的移出。
+    /// </summary>
+    public bool Deny(int layer, int part, string reason)
+    {
+        if (Hybrid is null)
+        {
+            return false;
+        }
+
+        if (!Hybrid.Remove(layer, part))
+        {
+            return false;
+        }
+
+        Denied.Add((layer, part));
+        Notes.Add($"deny L{layer} q{part}（{reason}）：从 hybrid 移出，回到 swapOnly。");
+
+        return true;
+    }
 }
 
 /// <summary>
 /// S1 / S2 槽位钩子：I2 拆到底仍不可交换时按 <c>S2（跨层 deny / 咸鱼）→ S1（多层条件）</c>
-/// 的顺序调用，然后把「已拆集合」传给 I3。
+/// 的顺序调用，然后把「stack = hybrid − deny」传给 I3。
 ///
-/// <para>现在只做留痕：不改已拆集合、不改变结论。调用顺序固定 S2 → S1。</para>
+/// <para>现在只做留痕：钩子不 deny 任何块（<see cref="Apply"/> 里没有 deny 调用），
+/// 但 <see cref="G5SlotContext.Deny"/> 这条 API 已就位，后续实现与测试都可以用。
+/// 调用顺序固定 S2 → S1。</para>
 /// </summary>
 public static class G5SlotHooks
 {
@@ -48,6 +103,7 @@ public static class G5SlotHooks
     /// </summary>
     public static IReadOnlyList<G5SlotOutcome> Apply(
         G5SlotPlan? slots,
+        G5Hybrid? hybrid,
         IReadOnlyList<string>? notes)
     {
         var outcomes = new List<G5SlotOutcome>();
@@ -57,8 +113,15 @@ public static class G5SlotHooks
             return outcomes;
         }
 
-        ApplyOne("S2", slots.S2, "跨层 deny / 咸鱼", outcomes, notes);
-        ApplyOne("S1", slots.S1, "多层条件", outcomes, notes);
+        var context = new G5SlotContext(hybrid, notes);
+
+        ApplyOne("S2", slots.S2, "跨层 deny / 咸鱼", context, outcomes);
+        ApplyOne("S1", slots.S1, "多层条件", context, outcomes);
+
+        if (notes is List<string> list)
+        {
+            list.AddRange(context.Notes);
+        }
 
         return outcomes;
     }
@@ -67,22 +130,27 @@ public static class G5SlotHooks
         string slot,
         string? content,
         string description,
-        List<G5SlotOutcome> outcomes,
-        IReadOnlyList<string>? notes)
+        G5SlotContext context,
+        List<G5SlotOutcome> outcomes)
     {
         if (string.IsNullOrWhiteSpace(content))
         {
             return;
         }
 
+        // 钩子目前是空实现：能调用、留痕，但不 deny。
         string note = $"{slot} {description}（\"{content}\"）未实现：已拆集合不变。";
 
-        outcomes.Add(new G5SlotOutcome(slot, invoked: true, implemented: false, note));
-
-        if (notes is List<string> list)
+        outcomes.Add(new G5SlotOutcome(
+            slot,
+            invoked: true,
+            implemented: false,
+            note)
         {
-            list.Add($"走了 {slot}：{description}未实现，已拆集合不变。");
-        }
+            DeniedCount = 0
+        });
+
+        context.Notes.Add($"走了 {slot}：{description}未实现，已拆集合不变。");
     }
 }
 
@@ -93,12 +161,14 @@ public sealed class G5PipelineContext
         G5Iteration iteration,
         ShapeDocument target,
         ShapeDocument current,
-        G5Precompute? pre = null)
+        G5Precompute? pre = null,
+        G5Hybrid? stack = null)
     {
         Iteration = iteration;
         Target = target;
         Current = current;
         Pre = pre;
+        Stack = stack;
     }
 
     /// <summary>本管线属于哪个 iteration（I3 / I4）。</summary>
@@ -113,8 +183,17 @@ public sealed class G5PipelineContext
     /// <summary>预计算（填充晶体要用主水晶塔象限 / 顶层；可为 null）。</summary>
     public G5Precompute? Pre { get; }
 
-    /// <summary>顶针次数 rank（管线里由顶针 / 堆叠步骤累加；现在恒 0）。</summary>
+    /// <summary>stack = hybrid − deny（要堆回去的块）；可为 null。</summary>
+    public G5Hybrid? Stack { get; }
+
+    /// <summary>顶针次数 rank（管线里由顶针 / 堆叠步骤给出）。</summary>
     public int Rank { get; set; }
+
+    /// <summary>填充晶体填了几格（判定「有没有真的做构造」用）。</summary>
+    public int FilledCount { get; set; }
+
+    /// <summary>堆叠了几层（判定「有没有真的做构造」用）。</summary>
+    public int StackedLayers { get; set; }
 
     /// <summary>管线日志（每一步的说明，写进 run.log）。</summary>
     public List<string> Notes { get; } = new();
@@ -230,6 +309,8 @@ public sealed class G5FillCrystalsStage : G5PipelineStage
             part.Value,
             context.Pre!.TopLayer);
 
+        context.FilledCount += filled.FilledCount;
+
         return G5StageResult.Ok(
             Name,
             string.Join("；", filled.Notes),
@@ -238,19 +319,261 @@ public sealed class G5FillCrystalsStage : G5PipelineStage
 }
 
 /// <summary>
-/// I3 的②顶针 / 堆叠（TODO）。
+/// I3 的②顶针 / 堆叠：<b>前态 → 顶针（rank 次）→ 把 stack 按层从低到高堆回去</b>。
+///
+/// <list type="bullet">
+/// <item>顶针用现有 <see cref="ShapePhysics.Pin"/>，rank 从 0 试到 pin_bound；</item>
+/// <item>堆叠用现有 <see cref="ShapePhysics.Stack"/>，按层从低到高，把 stack 的块加回去；</item>
+/// <item>选第一个「与目标逐格一致」的 rank；都不一致就交还最后一个候选，让 compare 判失败。</item>
+/// </list>
+///
+/// <para>失败阶段名：顶针做不出来 ⇒ <c>pin</c>；堆叠做不出来 ⇒ <c>stack</c>。</para>
 /// </summary>
 public sealed class G5PinStackStage : G5PipelineStage
 {
     public override string Name => "pin-stack";
 
-    public override bool IsImplemented => false;
+    public override bool IsImplemented => true;
 
-    public override string Describe => "顶针 / 堆叠";
+    public override string Describe => "顶针（rank 次）+ 堆叠 stack";
 
     public override G5StageResult Execute(G5PipelineContext context)
     {
-        return G5StageResult.NotImplemented(Name, "顶针 / 堆叠规则待接入；当前阶段留空。");
+        int bound = G5PinBound.Compute(context.Target);
+
+        int parts = context.Current.PartCount;
+        int heightLimit = context.Target.LayerCount;
+        int layers = context.Target.LayerCount;
+
+        ShapeDocument? fallback = null;
+        int fallbackRank = 0;
+        string pinError = string.Empty;
+        int failedStackLayer = -1;
+        string stackError = string.Empty;
+        bool anyCandidate = false;
+
+        for (int rank = 0; rank <= bound; rank++)
+        {
+            ShapeDocument pinned = context.Current;
+
+            bool pinFailed = false;
+
+            for (int step = 0; step < rank; step++)
+            {
+                PhysicsResult pin = ShapePhysics.Pin(pinned);
+
+                if (!pin.Success || pin.Document is null)
+                {
+                    pinError = $"rank {rank}：顶针失败（{pin.Error}）";
+                    pinFailed = true;
+                    break;
+                }
+
+                pinned = pin.Document;
+            }
+
+            if (pinFailed)
+            {
+                continue;
+            }
+
+            ShapeDocument stacked = pinned;
+            int stackedLayers = 0;
+            bool stackFailed = false;
+
+            for (int layer = 0; layer < layers; layer++)
+            {
+                if (context.Stack is null || !LayerHasMaterial(context.Stack, layer, parts))
+                {
+                    continue;
+                }
+
+                var material = new ShapeDocument(1, parts);
+
+                for (int part = 0; part < parts; part++)
+                {
+                    if (context.Stack!.Contains(layer, part))
+                    {
+                        material[0, part] = context.Target[layer, part].Clone();
+                    }
+                }
+
+                // 真实堆叠：把这一层当成一层料调用 ShapePhysics.Stack，绝不直接写格子。
+                // 先把底料裁到「内容高度」，Stack 才会把料放在内容顶上一层（而不是空层之上）。
+                int contentHeight = G5Judge.HighestNonEmptyLayer(stacked) + 1;
+
+                if (contentHeight <= 0)
+                {
+                    contentHeight = 1;
+                }
+
+                ShapeDocument baseDocument = stacked.Resize(contentHeight, parts);
+
+                PhysicsResult stack = ShapePhysics.Stack(baseDocument, material, heightLimit);
+
+                if (!stack.Success || stack.Document is null)
+                {
+                    stackError = $"L{layer} 堆叠返回失败（{stack.Error}）";
+                    failedStackLayer = layer;
+                    stackFailed = true;
+                    break;
+                }
+
+                ShapeDocument next = stack.Document;
+
+                // 堆叠必须真的把这一层加高（否则说明放不住 / 被截断）。
+                if (next.LayerCount <= contentHeight)
+                {
+                    stackError = $"L{layer} 放不住（堆叠后层数没有增加）";
+                    failedStackLayer = layer;
+                    stackFailed = true;
+                    break;
+                }
+
+                // 这一层的块必须真的出现在堆叠结果的顶层。
+                if (!TopLayerContains(next, material, parts))
+                {
+                    stackError = $"L{layer} 堆叠后内容不符（料没有留在顶层）";
+                    failedStackLayer = layer;
+                    stackFailed = true;
+                    break;
+                }
+
+                stacked = next;
+                stackedLayers++;
+            }
+
+            if (stackFailed)
+            {
+                continue;
+            }
+
+            anyCandidate = true;
+
+            if (G5Judge.SameStructure(
+                    stacked.Resize(context.Target.LayerCount, parts),
+                    context.Target))
+            {
+                context.Rank = rank;
+                context.StackedLayers = stackedLayers;
+
+                return G5StageResult.Ok(
+                    Name,
+                    $"顶针 {rank} 次 + 堆叠 {stackedLayers} 层（真实 Stack）：与目标一致（rank={rank}）。",
+                    stacked.Resize(context.Target.LayerCount, parts));
+            }
+
+            if (fallback is null)
+            {
+                fallback = stacked;
+                fallbackRank = rank;
+            }
+        }
+
+        if (!anyCandidate)
+        {
+            if (failedStackLayer >= 0)
+            {
+                return G5StageResult.Failed(
+                    $"stack@z{failedStackLayer}",
+                    $"I3 堆叠失败@z{failedStackLayer}：{stackError}；" +
+                    $"rank 0..{bound} 都试过了。");
+            }
+
+            return G5StageResult.Failed(
+                "pin",
+                "rank 0.." + bound + " 的顶针都失败" +
+                (pinError.Length > 0 ? "：" + pinError : "。"));
+        }
+
+        context.Rank = fallbackRank;
+
+        return G5StageResult.Ok(
+            Name,
+            $"顶针 {fallbackRank} 次 + 堆叠完成，但与目标不一致（交给 compare）。",
+            fallback);
+    }
+
+    /// <summary>该层的 stack 里是否有块。</summary>
+    private static bool LayerHasMaterial(G5Hybrid stack, int layer, int parts)
+    {
+        for (int part = 0; part < parts; part++)
+        {
+            if (stack.Contains(layer, part))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>堆叠结果的顶层是否真的包含这一层料（类型一致）。</summary>
+    private static bool TopLayerContains(ShapeDocument stacked, ShapeDocument material, int parts)
+    {
+        int top = stacked.LayerCount - 1;
+
+        for (int part = 0; part < parts; part++)
+        {
+            CellType expected = material[0, part].Type;
+
+            if (expected == CellType.Empty)
+            {
+                continue;
+            }
+
+            if (stacked[top, part].Type != expected)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+/// <summary>
+/// 顶针次数上界 pin_bound（理论 II §1.5）：
+/// <c>min(最低晶体层, max(0, 最高晶体层 − 1))</c>；五层再收紧
+/// （z4 含晶体 ⇒ ≤ 2，否则 ≤ 1）。没有晶体 ⇒ 0。
+/// </summary>
+public static class G5PinBound
+{
+    public static int Compute(ShapeDocument target)
+    {
+        int lowest = -1;
+        int highest = -1;
+
+        for (int layer = 0; layer < target.LayerCount; layer++)
+        {
+            for (int part = 0; part < target.PartCount; part++)
+            {
+                if (target[layer, part].Type != CellType.Crystal)
+                {
+                    continue;
+                }
+
+                if (lowest < 0)
+                {
+                    lowest = layer;
+                }
+
+                highest = layer;
+            }
+        }
+
+        if (lowest < 0)
+        {
+            return 0;
+        }
+
+        int bound = Math.Min(lowest, Math.Max(0, highest - 1));
+
+        if (target.LayerCount == 5)
+        {
+            bound = Math.Min(bound, highest == 4 ? 2 : 1);
+        }
+
+        return Math.Max(0, bound);
     }
 }
 

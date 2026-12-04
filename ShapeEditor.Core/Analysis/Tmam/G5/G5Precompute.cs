@@ -266,6 +266,7 @@ public sealed class G5Precompute
     private readonly ShapeDocument _shape;
     private readonly bool[] _hybridLayer;
     private readonly G5SupportFlags[,] _supports;
+    private readonly ShapeDocument _initialSwapOnly;
     private int? _swappableLayer;
 
     private G5Precompute(
@@ -278,11 +279,15 @@ public sealed class G5Precompute
         int? topCrystalPart,
         int? mainCrystalTowerPart,
         int? mainPart,
-        G5SupportFlags[,] supports)
+        G5SupportFlags[,] supports,
+        G5Hybrid hybrid,
+        ShapeDocument initialSwapOnly)
     {
         _shape = shape;
         _hybridLayer = hybridLayer;
         _supports = supports;
+        _initialSwapOnly = initialSwapOnly;
+        Hybrid = hybrid;
         TopLayer = topLayer;
         HybridBottom = hybridBottom;
         HybridTop = hybridTop;
@@ -347,25 +352,50 @@ public sealed class G5Precompute
         return _supports[layer, part];
     }
 
-    /// <summary>swapOnly 图形（hybrid 层清空）。</summary>
+    /// <summary>
+    /// hybrid：<b>会增长的块集合</b>。初始化 = 顶部连续、不含晶体的非空层；
+    /// I2 每层 strip 掉的块并入；deny 把多拆的块移出。
+    ///
+    /// <para><c>stack = hybrid − deny</c>，而 deny 直接从集合里移出，
+    /// 所以<b>当前 <see cref="Hybrid"/> 就是 stack</b>；
+    /// <c>swapOnly = 目标 − stack</c>。</para>
+    /// </summary>
+    public G5Hybrid Hybrid { get; }
+
+    /// <summary>stack = hybrid − deny（当前 hybrid 即 stack）。</summary>
+    public G5Hybrid Stack => Hybrid;
+
+    /// <summary>swapOnly = 目标图形 − stack（按<b>当前</b> hybrid 实时算）。</summary>
     public ShapeDocument SwapOnlyShape()
     {
-        if (!HasHybrid)
+        return BuildSwapOnly();
+    }
+
+    /// <summary>按当前 hybrid 清空后得到 swapOnly（= 原图 − stack）。</summary>
+    public ShapeDocument BuildSwapOnly()
+    {
+        if (Hybrid.IsEmpty)
         {
             return _shape.Clone();
         }
 
         ShapeDocument result = _shape.Clone();
 
-        for (int layer = HybridBottom; layer <= HybridTop; layer++)
+        foreach ((int layer, int part) in Hybrid.Cells())
         {
-            for (int part = 0; part < result.PartCount; part++)
-            {
-                result[layer, part] = ShapeCell.Empty();
-            }
+            result[layer, part] = ShapeCell.Empty();
         }
 
         return result;
+    }
+
+    /// <summary>当前 hybrid 的块数（日志用）。</summary>
+    public int HybridCellCount => Hybrid.Count;
+
+    /// <summary>初始 swapOnly（层初始化后、未拆之前），swappableLayer 在它上面算。</summary>
+    public ShapeDocument InitialSwapOnlyShape()
+    {
+        return _initialSwapOnly.Clone();
     }
 
     /// <summary>
@@ -378,8 +408,9 @@ public sealed class G5Precompute
     public string Describe()
     {
         string hybrid = HasHybrid
-            ? $"L{HybridBottom}–L{HybridTop}（{HybridTop - HybridBottom + 1} 层）"
-            : "无（顶层含晶体或全空）";
+            ? $"初值 L{HybridBottom}–L{HybridTop}（{HybridTop - HybridBottom + 1} 层），" +
+              $"当前 {Hybrid.Count} 格"
+            : $"无（顶层含晶体或全空），当前 {Hybrid.Count} 格";
 
         string crystal = TopCrystalPart is null
             ? "无晶体"
@@ -445,6 +476,17 @@ public sealed class G5Precompute
 
         G5SupportFlags[,] supports = ComputeSupports(swapOnly);
 
+        // hybrid：会增长的块集合；初值 = 顶部连续、不含晶体的非空层（整层的块并入）。
+        var hybridCells = new G5Hybrid(layers, parts);
+
+        for (int layer = hybridBottom; layer <= hybridTop; layer++)
+        {
+            if (layer >= 0)
+            {
+                hybridCells.AddLayer(shape, layer);
+            }
+        }
+
         return new G5Precompute(
             shape,
             topLayer,
@@ -455,7 +497,9 @@ public sealed class G5Precompute
             topCrystalPart,
             mainCrystalTowerPart,
             mainPart,
-            supports);
+            supports,
+            hybridCells,
+            swapOnly);
     }
 
     /// <summary>某层是否含晶体。</summary>
@@ -705,7 +749,9 @@ public sealed class G5Precompute
 
     private int ComputeSwappableLayer()
     {
-        ShapeDocument current = SwapOnlyShape();
+        // swappableLayer 是「一次算好」的指标：用层初始化后的初始 swapOnly，
+        // 不受后续拆块 / deny 影响。
+        ShapeDocument current = _initialSwapOnly.Clone();
 
         int high = G5Judge.HighestNonEmptyLayer(current) + 1;
 

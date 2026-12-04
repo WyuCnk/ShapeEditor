@@ -18,7 +18,7 @@ public sealed class G5EvalContext
         G5Precompute? pre,
         int layer,
         IReadOnlyList<bool>? enable,
-        bool[,]? stripped)
+        G5Hybrid? hybrid)
     {
         Shape = shape;
         Pre = pre;
@@ -35,7 +35,7 @@ public sealed class G5EvalContext
         }
 
         Enable = enableBits;
-        Stripped = stripped;
+        Hybrid = hybrid;
     }
 
     /// <summary>原图。</summary>
@@ -50,8 +50,14 @@ public sealed class G5EvalContext
     /// <summary>当前 enable（四象限「上方已被拆」）。</summary>
     public bool[] Enable { get; }
 
-    /// <summary>拆除状态（null = 还没拆任何东西）。</summary>
-    public bool[,]? Stripped { get; }
+    /// <summary>当前 hybrid（= stack；null = 还没拆任何东西）。<c>stripped</c> 谓词查的就是它。</summary>
+    public G5Hybrid? Hybrid { get; }
+
+    /// <summary>该格是否已被拆（在 hybrid 里）。</summary>
+    public bool IsStripped(int layer, int part)
+    {
+        return Hybrid is not null && Hybrid.Contains(layer, part);
+    }
 
     /// <summary>整图伪层上下文（I0）。</summary>
     public static G5EvalContext WholeShape(ShapeDocument shape)
@@ -368,13 +374,7 @@ public sealed class G5PredicateEvaluator
 
         foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
         {
-            bool actual =
-                context.Stripped is not null &&
-                layer >= 0 &&
-                layer < context.Stripped.GetLength(0) &&
-                quadrant >= 0 &&
-                quadrant < context.Stripped.GetLength(1) &&
-                context.Stripped[layer, quadrant];
+            bool actual = context.IsStripped(layer, quadrant);
 
             result = all ? result && actual == expected : result || actual == expected;
         }

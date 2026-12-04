@@ -128,15 +128,27 @@ public static class G5CrystalFill
             filled++;
         }
 
-        // 填完去掉最底层
+        // 填完去掉最底层：只移除**本次填在 z0 的晶体**（不碰前态原有的块，
+        // 否则前态会被破坏，后面堆 stack 就对不上目标）。
+        int removedBottom = 0;
+
         for (int column = 0; column < parts; column++)
         {
-            result[0, column] = ShapeCell.Empty();
+            if (shape[0, column].Type != CellType.Empty)
+            {
+                continue;
+            }
+
+            if (result[0, column].Type == CellType.Crystal)
+            {
+                result[0, column] = ShapeCell.Empty();
+                removedBottom++;
+            }
         }
 
         var notes = new List<string>
         {
-            $"填充晶体：列 q{part}，填 {filled} 格；填完去掉最底层。"
+            $"填充晶体：列 q{part}，填 {filled} 格；去掉最底层 {removedBottom} 格。"
         };
 
         return new G5CrystalFillResult(result, filled, notes);
