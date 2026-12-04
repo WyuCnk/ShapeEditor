@@ -48,15 +48,17 @@ public sealed class G5CrystalFillResult
 /// <list type="number">
 /// <item>顶层 q2：不可填 ⇒ 失败；可填 ⇒ 填 1 颗；</item>
 /// <item><b>竖直蔓延</b>：某空位可填，且正上方相邻格是<b>本次填进去的晶体</b> ⇒ 填；</item>
-/// <item><b>同层连通</b>：与本次已填晶体同层连通（左右环邻接 q3 ↔ q0，路径上全部可填）的空位 ⇒ 也填；</item>
+/// <item><b>同层连通</b>：与本次已填晶体同层连通（左右环邻接 q±1，路径上全部可填）的空位 ⇒ 也填；</item>
 /// <item>无条件去掉最底层、整体下移一层，在新顶层 q2 再填 1 颗（不可填 ⇒ 失败）。</item>
 /// </list>
 ///
 /// <para>①② 对所有象限生效（不再只对主列 q2）：从已填晶体出发做连通填充，
-/// 竖直只往下、同层沿 <b>主列 → q3 → q0</b> 的右侧环邻接走；
-/// 非主列（如 q3）填上以后也会继续往下长。</para>
+/// 竖直只往下、同层向<b>左右两个方向</b>（q−1 / q+1，环邻接）扩散；
+/// 非主列（如 q3 / q1）填上以后也会继续往下长。</para>
 ///
 /// <para>「可填」= 原 6 条禁填条件（非空 / 四邻原生晶体 / 下方全空 / 顶针上方 / 晶体上下空位）。
+/// 横向蔓延的目的格按<b>左右两个环邻接</b>算四邻（q1 旁边的 q0 是原生晶体就填不了）；
+/// 竖直蔓延保持原口径（环邻接只认 q3 ↔ q0 接缝）。
 /// 同层连通只在<b>原本有内容的层</b>上扩散：文档顶层可能只是一层用来起头的空层，
 /// 起始种子不往旁边的空层里横向铺开。</para>
 /// </summary>
@@ -107,13 +109,8 @@ public static class G5CrystalFill
         var filled = new bool[layers, shape.PartCount];
         filled[top, part] = true;
 
-        // 同层环邻接：主列 q2 的右邻是 q3，q3 的右邻是 q0（象限环的接缝）。
-        // 填充只沿「主列 → q3 → q0」这条右侧链走，不往 q1 方向长。
-        int ringRight = (part + 1) % shape.PartCount;
-        int ringSeam = (part + 2) % shape.PartCount;
-
-        // ② 连通填充：从已填晶体出发，竖直只往下，同层走右侧环邻接。
-        //     用队列而不是按列向下扫：q3 这类非主列填上以后，也要能继续往下蔓延
+        // ② 连通填充：从已填晶体出发，竖直只往下，同层向左右两个环邻接方向扩散。
+        //     用队列而不是按列向下扫：q3 / q1 这类非主列填上以后，也要能继续往下蔓延
         //     （旧实现只把「正上方是本次晶体」用在 q2 上，所以其他象限会漏填）。
         var queue = new Queue<(int Layer, int Part)>();
         queue.Enqueue((top, part));
@@ -126,30 +123,27 @@ public static class G5CrystalFill
             // 对所有象限生效；只蔓延到 L1，L0 不填。
             TryFill(layer - 1, currentPart);
 
-            // 规则 2：同层连通——沿右侧环邻接扩散（路径上全部可填）。
+            // 规则 2：同层连通——向左右两侧的环邻接（q±1）扩散（路径上全部可填）。
             // 原本没有内容的层不横向铺开：文档顶层可能只是起始种子的落脚点。
             if (!shape.IsLayerEmpty(layer))
             {
-                if (currentPart == part)
-                {
-                    TryFill(layer, ringRight);
-                }
-                else if (currentPart == ringRight)
-                {
-                    TryFill(layer, ringSeam);
-                }
+                int parts = shape.PartCount;
+
+                TryFill(layer, (currentPart + parts - 1) % parts, lateral: true);
+                TryFill(layer, (currentPart + 1) % parts, lateral: true);
             }
         }
 
         // 填一格并把它放进队列，让后续蔓延从这颗新晶体继续。
         // L0 不填（layer >= 1）；已填 / 非空 / 不可填都不填。
-        void TryFill(int layer, int index)
+        // lateral：横向蔓延时目的格左右两侧的环邻接都要检查原生晶体。
+        void TryFill(int layer, int index, bool lateral = false)
         {
             if (layer < 1 || layer >= layers ||
                 index < 0 || index >= shape.PartCount ||
                 filled[layer, index] ||
                 result[layer, index].Type != CellType.Empty ||
-                !CanFill(native, result, layer, index))
+                !CanFill(native, result, layer, index, lateral))
             {
                 return;
             }
@@ -240,11 +234,16 @@ public static class G5CrystalFill
     }
 
     /// <summary>6 条禁填条件（任一命中即不可填）。</summary>
+    /// <param name="lateral">
+    /// true = 横向蔓延：目的格的<b>左右两个</b>环邻接都算进「四邻」；
+    /// false = 竖直蔓延 / 起始种子：保持原口径（环邻接只认 q3 ↔ q0 接缝）。
+    /// </param>
     public static bool CanFill(
         bool[,] native,
         ShapeDocument current,
         int layer,
-        int part)
+        int part,
+        bool lateral = false)
     {
         if (layer < 0 || layer >= current.LayerCount ||
             part < 0 || part >= current.PartCount)
@@ -259,7 +258,7 @@ public static class G5CrystalFill
         }
 
         // ② 四邻有原生晶体（原图里就是晶体，不是我们填的）
-        foreach (int neighbour in Neighbours(current, layer, part))
+        foreach (int neighbour in Neighbours(current, layer, part, lateral))
         {
             if (native[neighbour / current.PartCount, neighbour % current.PartCount])
             {
@@ -314,9 +313,17 @@ public static class G5CrystalFill
     }
 
     /// <summary>
-    /// 四邻：上下（同象限、相邻层）+ <b>环邻接 q3 ↔ q0</b>（象限环的接缝）。
+    /// 四邻：上下（同象限、相邻层）+ <b>环邻接</b>。
+    ///
+    /// <para><paramref name="bothRingSides"/> = false 时环邻接只认 q3 ↔ q0 接缝
+    /// （与原实现一致，主列竖直蔓延不会因为同层 q1 有原生晶体而被挡）；
+    /// true 时左右两个环邻接都算（横向蔓延用，目的格两侧都要检查原生晶体）。</para>
     /// </summary>
-    private static IEnumerable<int> Neighbours(ShapeDocument shape, int layer, int part)
+    private static IEnumerable<int> Neighbours(
+        ShapeDocument shape,
+        int layer,
+        int part,
+        bool bothRingSides)
     {
         int parts = shape.PartCount;
 
@@ -330,14 +337,35 @@ public static class G5CrystalFill
             }
         }
 
-        // 环邻接：q3 的左右邻居里有 q0，q0 的左右邻居里有 q3。
-        if (part == parts - 1)
+        if (parts <= 1)
         {
-            yield return layer * parts;
+            yield break;
         }
-        else if (part == 0)
+
+        if (!bothRingSides)
         {
-            yield return layer * parts + (parts - 1);
+            // 原口径：环邻接只认 q3 ↔ q0 这一条接缝。
+            if (part == parts - 1)
+            {
+                yield return layer * parts;
+            }
+            else if (part == 0)
+            {
+                yield return layer * parts + (parts - 1);
+            }
+
+            yield break;
+        }
+
+        // 横向蔓延：同层左右各一个象限（q±1），两侧都可能是原生晶体。
+        int left = (part + parts - 1) % parts;
+        int right = (part + 1) % parts;
+
+        yield return layer * parts + left;
+
+        if (right != left)
+        {
+            yield return layer * parts + right;
         }
     }
 

@@ -747,6 +747,44 @@ internal static class G5Tests
     }
 
     /// <summary>
+    /// 同层横向蔓延两侧都走：主列 q2 填上后向 q1 / q3 两个方向扩散；
+    /// q1 填上后继续竖直向下（z2q1 → z1q1）。
+    /// </summary>
+    public static void CrystalFillSpreadsBothSides()
+    {
+        // R19 I4 抬升后的前态（canonical，顶层在前）。
+        ShapeDocument input = FromTopDown(
+            "....",
+            "cT.T",
+            "T..P",
+            "...P",
+            ".PPP");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+
+        ShapeDocument expected = FromTopDown(
+            "..c.",
+            "..c.",
+            "cTcT",
+            "TccP",
+            ".ccP");
+
+        Assert.True(
+            G5Judge.SameStructure(filled.Shape, expected),
+            "两侧横向蔓延后应与期望逐格一致，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+
+        // 前态 z2q1、z1q1 都填上了；z1q1 是竖直从（下移后的）z2q1 下来的。
+        Assert.Equal(CellType.Crystal, filled.Shape[1, 1].Type, "前态 z2q1 应被横向填上");
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 1].Type, "前态 z1q1 应由竖直蔓延填上");
+        Assert.Equal(7, filled.FilledCount, "共填 7 颗（含下移后新顶层那颗）");
+
+        Console.WriteLine($"        （两侧横向蔓延：{filled.Note}）");
+    }
+
+    /// <summary>
     /// AC 的堆回验证：hybrid 用真实 Stack 堆得回去（且与目标一致）才成立；
     /// 悬空晶体堆不回去 ⇒ 不能算 AC。
     /// </summary>
