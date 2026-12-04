@@ -191,6 +191,12 @@ public sealed class G5PipelineContext
     /// <summary>I4 的抬升表（I3 为 null）。</summary>
     public G5LiftPlan? LiftPlan { get; }
 
+    /// <summary>半边白名单（I3 / I4 的成功判据；null = 没加载）。</summary>
+    public HalfWhitelist? Halves { get; init; }
+
+    /// <summary>管线轨迹：每一步的图形（给 failures.md / 单图形模式用）。</summary>
+    public List<G5TraceStep> Trace { get; } = new();
+
     /// <summary>顶针次数 rank（管线里由顶针 / 堆叠步骤给出）。</summary>
     public int Rank { get; set; }
 
@@ -327,16 +333,18 @@ public sealed class G5FillCrystalsStage : G5PipelineStage
             return G5StageResult.Ok(Name, "没有晶体 ⇒ 跳过填充晶体。", context.Current);
         }
 
-        G5CrystalFillResult filled = G5CrystalFill.Fill(
-            context.Current,
-            part.Value,
-            context.Pre!.TopLayer);
+        G5CrystalFillResult filled = G5CrystalFill.Fill(context.Current, part.Value);
+
+        if (!filled.Success)
+        {
+            return G5StageResult.Failed("fill", filled.Error);
+        }
 
         context.FilledCount += filled.FilledCount;
 
         return G5StageResult.Ok(
             Name,
-            string.Join("；", filled.Notes),
+            filled.Note,
             filled.Shape);
     }
 }
@@ -601,27 +609,39 @@ public static class G5PinBound
 }
 
 /// <summary>
-/// I3 的③与目标图形逐格比对：一致 ⇒ 成功（BC 类）。
+/// I3 的③半边白名单判定：两方向（q0q1|q2q3、q1q2|q3q0）任一成立 ⇒ 可交换 ⇒ 成功（AC 类）。
 ///
-/// <para>按<b>格子类型</b>逐格比较（层数 / 象限数 / 空·针·晶·普通），
-/// 形状码与颜色不参与判定（与 TMAM 的口径一致）。</para>
+/// <para>复用 <see cref="HalfWhitelist"/>（halves.bin）与 <see cref="G5Halves"/> 的拆分，
+/// 不再与目标图形逐格比对。</para>
 /// </summary>
-public sealed class G5CompareStage : G5PipelineStage
+public sealed class G5HalvesStage : G5PipelineStage
 {
-    public override string Name => "compare";
+    public override string Name => "halves";
 
     public override bool IsImplemented => true;
 
-    public override string Describe => "与目标图形逐格比对";
+    public override string Describe => "两方向半边白名单判定";
 
     public override G5StageResult Execute(G5PipelineContext context)
     {
-        if (G5Judge.SameStructure(context.Current, context.Target))
+        if (context.Halves is null)
         {
-            return G5StageResult.Ok(Name, "与目标逐格一致 ⇒ 成功（BC 类）。", context.Current);
+            return G5StageResult.Failed(
+                "halves",
+                "没有加载半边白名单（halves.bin），无法判定。");
         }
 
-        return G5StageResult.Failed(Name, "与目标不一致（管线产物 ≠ 目标）。", context.Current);
+        G5HalfResult result = G5Halves.Check(context.Current, context.Halves);
+
+        if (result.IsAc)
+        {
+            return G5StageResult.Ok(
+                Name,
+                result.Text + " ⇒ 成功（AC 类）。",
+                context.Current);
+        }
+
+        return G5StageResult.Failed(Name, result.Text, context.Current);
     }
 }
 
@@ -664,11 +684,11 @@ public sealed class G5PipelineResult
 }
 
 /// <summary>
-/// I3 / I4 的管线：<b>抬升 → 填充 → 顶针/堆叠 → 比对</b>，每一步可插拔。
+/// I3 / I4 的管线：<b>（抬升 →）填充 → 半边白名单判定</b>，每一步可插拔。
 ///
 /// <list type="bullet">
-/// <item><b>I3</b>：填充 → 顶针/堆叠 → 比对（<see cref="I3"/>）；</item>
-/// <item><b>I4</b>：抬升 → 填充 → 顶针/堆叠 → 比对（<see cref="I4"/>）。</item>
+/// <item><b>I3</b>：填充 → 半边白名单（<see cref="I3"/>）；</item>
+/// <item><b>I4</b>：抬升 → 填充 → 半边白名单（<see cref="I4"/>）。</item>
 /// </list>
 ///
 /// <para>现在填充 / 顶针 / 抬升三步都返回「未实现」，管线停在对应阶段并记录阶段名；
@@ -686,15 +706,13 @@ public sealed class G5Pipeline
     /// <summary>I3 管线：填充 → 顶针/堆叠 → 比对。</summary>
     public static G5Pipeline I3 { get; } = new(
         new G5FillCrystalsStage(),
-        new G5PinStackStage(),
-        new G5CompareStage());
+        new G5HalvesStage());
 
     /// <summary>I4 管线：抬升 → 填充 → 顶针/堆叠 → 比对。</summary>
     public static G5Pipeline I4 { get; } = new(
         new G5LiftStage(),
         new G5FillCrystalsStage(),
-        new G5PinStackStage(),
-        new G5CompareStage());
+        new G5HalvesStage());
 
     /// <summary>各阶段名（日志里打印管线结构）。</summary>
     public IReadOnlyList<string> StageNames
@@ -715,6 +733,11 @@ public sealed class G5Pipeline
     /// <summary>按顺序跑管线：遇到未实现 / 失败的步骤就停，返回停在哪一步。</summary>
     public G5PipelineResult Run(G5PipelineContext context)
     {
+        if (context.Trace.Count == 0)
+        {
+            context.Trace.Add(new G5TraceStep("前态", "进入管线时的图形", context.Current.Clone()));
+        }
+
         if (_stages.Length == 0)
         {
             return new G5PipelineResult(false, true, "-", "空管线。", context.Current);
@@ -744,6 +767,14 @@ public sealed class G5Pipeline
             G5StageResult step = stage.Execute(context);
 
             context.Notes.Add($"{context.Iteration.Name()} {stage.Name}：{step.Note}");
+
+            if (step.Shape is not null)
+            {
+                context.Trace.Add(new G5TraceStep(
+                    stage.Name,
+                    step.Note,
+                    step.Shape.Clone()));
+            }
 
             if (step.Shape is not null)
             {

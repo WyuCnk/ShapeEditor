@@ -150,6 +150,63 @@ internal static class G5FailureMarkdown
         }
 
         builder.AppendLine();
+        AppendTrace(builder, entry);
+    }
+
+    /// <summary>
+    /// 管线轨迹：I2 的逐层行 + I3/I4 每一步的图形（竖式图复用 Solver4Text），
+    /// 并在最后一步与目标不一致处标出差异位置。
+    /// </summary>
+    private static void AppendTrace(StringBuilder builder, G5FailureMarkdownEntry entry)
+    {
+        G5Verdict verdict = entry.Verdict;
+        ShapeDocument? target = verdict.Pre?.Shape;
+
+        builder.AppendLine("== 管线轨迹 ==");
+
+        foreach (G5IterationResult iteration in verdict.Iterations)
+        {
+            if (iteration.Trace.Count == 0)
+            {
+                continue;
+            }
+
+            builder.AppendLine($"{G5Iterations.Name(iteration.Iteration)}：");
+
+            ShapeDocument? lastShape = null;
+
+            foreach (G5TraceStep step in iteration.Trace)
+            {
+                string shape = step.Shape is null
+                    ? string.Empty
+                    : "  " + Solver4Text.DescribeTopDown(step.Shape);
+
+                string detail = step.Detail.Length == 0 ? string.Empty : "  " + step.Detail;
+
+                builder.AppendLine($"  {step.Title}{detail}{shape}");
+
+                if (step.Shape is not null)
+                {
+                    lastShape = step.Shape;
+                }
+            }
+
+            // 差异只对「与目标逐格比对」的旧阶段有意义；现在 I3/I4 判半边白名单，
+            // 构造产物本来就不等于目标，不再打印目标差异。
+            bool compareStage = iteration.Trace.Any(step => step.Title == "compare");
+
+            if (compareStage && lastShape is not null && target is not null)
+            {
+                string diff = G5ShapeDiff.Describe(target, lastShape);
+
+                if (diff.Length > 0)
+                {
+                    builder.AppendLine($"  差异 {diff}");
+                }
+            }
+
+            builder.AppendLine();
+        }
     }
 
     private static G5KeyFacts? FindTrail(G5FailureMarkdownEntry entry, int layer)

@@ -6,6 +6,7 @@ using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Bitwise;
 using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
+using ShapeEditor.Core.Services;
 using ShapeEditor.Core.Storage;
 
 namespace ShapeEditor.Tests;
@@ -100,8 +101,15 @@ internal static class G5Probe
             "[--out artifacts/g5/R1]");
     }
 
+    private static HalfWhitelist? _halves;
+
     private static int Run(Options options)
     {
+        if (!string.IsNullOrEmpty(options.Shape))
+        {
+            return RunSingle(options);
+        }
+
         if (string.IsNullOrEmpty(options.File))
         {
             Console.WriteLine("run 需要 --file <bin>。");
@@ -124,6 +132,11 @@ internal static class G5Probe
         string conditionsPath = ResolveConditions(options, outDir);
 
         G5ConditionSet set = G5ConditionSet.Load(conditionsPath);
+
+        // 半边白名单：数据目录里的 halves.bin（有就用，没有就 I3/I4 判不了）。
+        HalfWhitelist? halves = LoadHalves(options.File);
+
+        _halves = halves;
 
         // 产物目录里的 conditions.json 始终是本轮实际使用的条件表。
         string artifactConditions = Path.Combine(outDir, "conditions.json");
@@ -303,7 +316,7 @@ internal static class G5Probe
     {
         ShapeDocument document = ShapeBridge.ToDocument(value, config);
 
-        G5Verdict verdict = G5Evaluator.Shared.Solve(document, set);
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, set, _halves);
 
         return new Row(value, document, verdict);
     }
@@ -779,6 +792,155 @@ internal static class G5Probe
             Path.Combine(report.OutDir, "failures.md"),
             G5FailureMarkdown.Render(summary, entries),
             Utf8NoBom);
+    }
+
+    #endregion
+
+    /// <summary>
+    /// 半边白名单：优先数据目录里的 <c>halves.bin</c>；
+    /// 单图形模式（没有 --file）时用 4q5l 数据集里的那份。
+    /// </summary>
+    private static HalfWhitelist? LoadHalves(string dataFile)
+    {
+        string? path = null;
+
+        if (!string.IsNullOrEmpty(dataFile))
+        {
+            string? directory = Path.GetDirectoryName(dataFile);
+
+            if (!string.IsNullOrEmpty(directory))
+            {
+                path = Path.Combine(directory, "halves.bin");
+            }
+        }
+
+        path ??= DefaultHalves;
+
+        return !string.IsNullOrEmpty(path) && File.Exists(path)
+            ? HalfWhitelist.Load(path)
+            : null;
+    }
+
+    /// <summary>4q5l 数据集的半边白名单（单图形模式的默认值）。</summary>
+    private const string DefaultHalves =
+        @"E:\Shapez2.Next\Shapez2.App\bin\Release\net10.0\data\p4_l5\grouped\halves.bin";
+
+    #region 单图形模式
+
+    /// <summary>
+    /// 单图形模式：<c>--g5 run --shape "&lt;shortCode&gt;"</c>。
+    /// 只跑这一个图形（规范化 → I0..I5），打印结论 + 完整管线轨迹；
+    /// 退出码：可做 0 / 不可做或失败 1。
+    /// </summary>
+    private static int RunSingle(Options options)
+    {
+        string code = options.Shape.Trim();
+
+        int layers = code.Split(':').Length;
+
+        ParseResult parsed = new ShortCodeParser().Parse(code, layers, 4);
+
+        if (!parsed.Success || parsed.Document is null)
+        {
+            Console.WriteLine($"短代码解析失败：{parsed.Error}");
+            return 2;
+        }
+
+        G5ConditionSet set = string.IsNullOrEmpty(options.Conditions)
+            ? G5ConditionSet.Baseline()
+            : G5ConditionSet.Load(options.Conditions);
+
+        HalfWhitelist? halves = LoadHalves(
+            string.IsNullOrEmpty(options.File) ? string.Empty : options.File);
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(parsed.Document, set, halves);
+
+        string text = DescribeSingle(code, parsed.Document, verdict);
+
+        Console.WriteLine(text);
+
+        if (!string.IsNullOrEmpty(options.Out))
+        {
+            Directory.CreateDirectory(options.Out);
+
+            File.WriteAllText(
+                Path.Combine(options.Out, "single.md"),
+                text,
+                Utf8NoBom);
+        }
+
+        bool solvable = verdict.Outcome is
+            G5Outcome.AcHit or G5Outcome.BcHit or G5Outcome.SimpleSolved;
+
+        return solvable ? 0 : 1;
+    }
+
+    /// <summary>单图形的结论 + 管线轨迹（每步都有竖式图，复用 Solver4Text）。</summary>
+    private static string DescribeSingle(string code, ShapeDocument document, G5Verdict verdict)
+    {
+        var builder = new StringBuilder();
+
+        builder.AppendLine("# G5 单图形结果");
+        builder.AppendLine();
+        builder.AppendLine($"shortCode  {code}");
+        builder.AppendLine($"竖式图      {Solver4Text.DescribeTopDown(document)}");
+        builder.AppendLine($"层 × 象限   {document.LayerCount} × {document.PartCount}");
+        builder.AppendLine($"结论        {verdict.Outcome}");
+        builder.AppendLine($"原因        {verdict.Reason}");
+
+        if (verdict.HitIteration is not null)
+        {
+            builder.AppendLine(
+                $"命中        {verdict.HitIteration.Value.Name()}（层 {verdict.HitLayer}）");
+        }
+
+        builder.AppendLine($"规范化      rotation={verdict.Rotation}");
+        builder.AppendLine($"rank        {verdict.Rank}");
+        builder.AppendLine();
+
+        ShapeDocument? target = verdict.Pre?.Shape;
+
+        foreach (G5IterationResult iteration in verdict.Iterations)
+        {
+            if (iteration.Trace.Count == 0)
+            {
+                continue;
+            }
+
+            builder.AppendLine($"== {G5Iterations.Name(iteration.Iteration)} ==");
+
+            ShapeDocument? lastShape = null;
+
+            foreach (G5TraceStep step in iteration.Trace)
+            {
+                string shape = step.Shape is null
+                    ? string.Empty
+                    : "  " + Solver4Text.DescribeTopDown(step.Shape);
+
+                builder.AppendLine($"  {step.Title}  {step.Detail}{shape}");
+
+                if (step.Shape is not null)
+                {
+                    lastShape = step.Shape;
+                }
+            }
+
+            bool compareStage = iteration.Trace.Any(step => step.Title == "compare");
+
+            if (compareStage && lastShape is not null && target is not null)
+            {
+                string diff = G5ShapeDiff.Describe(target, lastShape);
+
+                if (diff.Length > 0)
+                {
+                    builder.AppendLine($"  差异 {diff}");
+                }
+            }
+
+            builder.AppendLine();
+        }
+
+        return builder.ToString();
     }
 
     #endregion
@@ -1341,6 +1503,8 @@ internal static class G5Probe
 
         public string Out { get; private init; } = string.Empty;
 
+        public string Shape { get; private init; } = string.Empty;
+
         public static Options Parse(string[] args, int start)
         {
             var options = new Options();
@@ -1349,6 +1513,7 @@ internal static class G5Probe
             string conditions = string.Empty;
             string mode = "failfast";
             string outPath = string.Empty;
+            string shape = string.Empty;
             int limit = 0;
             int threads = 1;
             int maxFailures = 100_000;
@@ -1369,6 +1534,10 @@ internal static class G5Probe
 
                 switch (name)
                 {
+                    case "--shape":
+                        shape = Next(name);
+                        break;
+
                     case "--file":
                         file = Next(name);
                         break;
@@ -1415,7 +1584,8 @@ internal static class G5Probe
                 Limit = Math.Max(0, limit),
                 Threads = Math.Max(1, threads),
                 MaxFailures = Math.Max(1, maxFailures),
-                Out = outPath
+                Out = outPath,
+                Shape = shape
             };
 
             return options;

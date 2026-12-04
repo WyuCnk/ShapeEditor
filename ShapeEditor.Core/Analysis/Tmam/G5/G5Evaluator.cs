@@ -47,7 +47,8 @@ public sealed class G5IterationResult
         ShapeDocument? strippedShape = null,
         IReadOnlyList<G5SlotOutcome>? slots = null,
         int rank = 0,
-        IReadOnlyList<G5KeyFacts>? layerTrail = null)
+        IReadOnlyList<G5KeyFacts>? layerTrail = null,
+        IReadOnlyList<G5TraceStep>? trace = null)
     {
         Iteration = iteration;
         Implemented = implemented;
@@ -63,6 +64,7 @@ public sealed class G5IterationResult
         Slots = slots ?? Array.Empty<G5SlotOutcome>();
         Rank = rank;
         LayerTrail = layerTrail ?? Array.Empty<G5KeyFacts>();
+        Trace = trace ?? Array.Empty<G5TraceStep>();
     }
 
     /// <summary>iteration。</summary>
@@ -109,6 +111,9 @@ public sealed class G5IterationResult
 
     /// <summary>I2 逐层查表经过的层事实（canonical 坐标，从上到下；给失败报告用）。</summary>
     public IReadOnlyList<G5KeyFacts> LayerTrail { get; }
+
+    /// <summary>管线轨迹（I2 的逐层行 / I3、I4 每一步的图形）。</summary>
+    public IReadOnlyList<G5TraceStep> Trace { get; }
 
     /// <summary>未实现。</summary>
     public static G5IterationResult NotImplemented(G5Iteration iteration, string note)
@@ -383,7 +388,10 @@ public sealed class G5Evaluator
     public static G5Evaluator Shared { get; } = new();
 
     /// <summary>按 I0 → I5 依次尝试，命中即返回（I0 的两个结论都直接结束）。</summary>
-    public G5Verdict Solve(ShapeDocument document, G5ConditionSet set)
+    public G5Verdict Solve(
+        ShapeDocument document,
+        G5ConditionSet set,
+        HalfWhitelist? halves = null)
     {
         if (document.PartCount != 4)
         {
@@ -470,7 +478,8 @@ public sealed class G5Evaluator
                         canonical,
                         strippedShape ?? canonical,
                         pre,
-                        plan);
+                        plan,
+                        halves);
 
                     break;
 
@@ -482,7 +491,8 @@ public sealed class G5Evaluator
                         canonical,
                         strippedShape ?? canonical,
                         pre,
-                        plan);
+                        plan,
+                        halves);
 
                     break;
 
@@ -558,13 +568,13 @@ public sealed class G5Evaluator
         {
             reason =
                 $"全部 iteration 未命中：{failure.Iteration.Name()} 停在 {failure.Stage}" +
-                $"（层 {failure.LayerKey}）。I3–I5 还没做完（填充 / 顶针 / 抬升规则待定），" +
+                $"（层 {failure.LayerKey}）。I3/I4 已跑完（填充 / 顶针 / 堆叠 / 抬升），I5 还没接，" +
                 "所以这不是穷尽否定。";
         }
         else
         {
             reason =
-                "全部 iteration 未命中；I3–I5 还没做完（填充 / 顶针 / 抬升规则待定），" +
+                "全部 iteration 未命中；I3/I4 已跑完（填充 / 顶针 / 堆叠 / 抬升），I5 还没接，" +
                 "所以这不是穷尽否定。";
         }
 
@@ -730,7 +740,8 @@ public sealed class G5Evaluator
         ShapeDocument target,
         ShapeDocument current,
         G5Precompute? pre,
-        G5IterationPlan? plan)
+        G5IterationPlan? plan,
+        HalfWhitelist? halves)
     {
         var context = new G5PipelineContext(
             iteration,
@@ -738,9 +749,14 @@ public sealed class G5Evaluator
             current,
             pre,
             pre?.Stack,
-            plan?.LiftPlan);
+            plan?.LiftPlan)
+        {
+            Halves = halves
+        };
 
         G5PipelineResult result = pipeline.Run(context);
+
+
 
         if (result.Success)
         {
@@ -768,7 +784,8 @@ public sealed class G5Evaluator
                     ? "（" + string.Join("；", context.Notes) + "）"
                     : string.Empty),
                 null,
-                rank: result.Rank);
+                rank: result.Rank,
+                trace: context.Trace);
         }
 
         return new G5IterationResult(
@@ -782,7 +799,8 @@ public sealed class G5Evaluator
             -1,
             result.Note,
             null,
-            rank: result.Rank);
+            rank: result.Rank,
+            trace: context.Trace);
     }
 
     #endregion
@@ -826,6 +844,7 @@ public sealed class G5Evaluator
         LayerProbe? lastStrip = null;
 
         var trail = new List<G5KeyFacts>();
+        var trace = new List<G5TraceStep>();
 
         string stopReason = string.Empty;
         int stopLayer = -1;
@@ -839,6 +858,10 @@ public sealed class G5Evaluator
 
         if (G5Judge.IsAc(initialSwapOnly))
         {
+            trace.Add(new G5TraceStep(
+                "层初始化（拆 0 层）",
+                $"hybrid {hybrid.Count} 格 → AC 是"));
+
             return new G5IterationResult(
                 G5Iteration.I2,
                 true,
@@ -849,7 +872,8 @@ public sealed class G5Evaluator
                 0,
                 -1,
                 "I2：层初始化后（拆 0 层）两半可交换 ⇒ AC 类。",
-                null);
+                null,
+                trace: trace);
         }
 
         for (int layer = pre.TopLayer; layer >= 1; layer--)
@@ -895,6 +919,8 @@ public sealed class G5Evaluator
                     "命中 reject 规则：本图形在当前条件表下不可做。" +
                     (chain.GroupNote.Length > 0 ? "（" + chain.GroupNote + "）" : string.Empty);
 
+                trace.Add(new G5TraceStep($"L{layer} 表命中 {chain.Text}", "reject"));
+
                 G5FailurePoint failure = BuildFailure(
                     G5Iteration.I2,
                     "reject",
@@ -914,7 +940,8 @@ public sealed class G5Evaluator
                     probe.Layer,
                     note,
                     failure,
-                    layerTrail: trail);
+                    layerTrail: trail,
+                    trace: trace);
             }
 
             int mask = chain.Action.Kind == G5ActionKind.Strip ? chain.Action.Mask : 0;
@@ -936,7 +963,14 @@ public sealed class G5Evaluator
                 // 逐层校验：每拆完一层立刻判一次「原图 − 当前 hybrid」是否可交换，
                 // 成立就立即停止返回（不是拆到底才校验）。
                 ShapeDocument current = pre.BuildSwapOnly();
-                if (G5Judge.IsAc(current))
+
+                bool ac = G5Judge.IsAc(current);
+
+                trace.Add(new G5TraceStep(
+                    $"L{layer} 表命中 {chain.Text}",
+                    $"{DescribeAction(chain)} → hybrid {hybrid.Count} 格 → AC {(ac ? "是" : "否")}"));
+
+                if (ac)
                 {
                     return new G5IterationResult(
                         G5Iteration.I2,
@@ -948,8 +982,16 @@ public sealed class G5Evaluator
                         chain.Position,
                         layer,
                         $"I2：拆到 L{layer}（{DescribeAction(chain)}）后，原图剩余部分两半可交换 ⇒ AC 类（逐层校验，提前停止）。",
-                        null);
+                        null,
+                        layerTrail: trail,
+                        trace: trace);
                 }
+            }
+            else
+            {
+                trace.Add(new G5TraceStep(
+                    $"L{layer} 表命中 {chain.Text}",
+                    $"{DescribeAction(chain)} → hybrid {hybrid.Count} 格 → 不拆"));
             }
 
             // 累积：上层可拆是下层可拆的前提。
@@ -989,6 +1031,10 @@ public sealed class G5Evaluator
                 $"进入 L{stopLayer} 时 enable 全 0（q1-q3 上方都没拆）⇒ 停止拆层；" +
                 $"先走 {slotText}；已拆集合传给 I3。";
 
+            trace.Add(new G5TraceStep(
+                $"进入 L{stopLayer} 前剪枝",
+                $"enable 全 0（q1-q3）⇒ 停止拆层；hybrid {hybrid.Count} 格"));
+
             G5FailurePoint failure = BuildFailure(
                 G5Iteration.I2,
                 "enable-zero",
@@ -1010,7 +1056,8 @@ public sealed class G5Evaluator
                 failure,
                 current,
                 slots,
-                layerTrail: trail);
+                layerTrail: trail,
+                trace: trace);
         }
 
         if (lastStrip is null)
@@ -1061,7 +1108,8 @@ public sealed class G5Evaluator
                 failure,
                 current,
                 slots,
-                layerTrail: trail);
+                layerTrail: trail,
+                trace: trace);
         }
 
         {
@@ -1101,7 +1149,8 @@ public sealed class G5Evaluator
                 failure,
                 current,
                 slots,
-                layerTrail: trail);
+                layerTrail: trail,
+                trace: trace);
         }
     }
 

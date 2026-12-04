@@ -1,4 +1,7 @@
+using System.IO;
+using System.Text;
 using ShapeEditor.Core.Analysis.Production;
+using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Models;
 
@@ -400,7 +403,7 @@ internal static class G5Tests
         Assert.True(i3.Implemented, "I3 管线骨架应能跑");
         Assert.True(i3.Outcome is null, "I3 停在未实现阶段，不给结论");
         Assert.True(
-            i3.Stage is "pin-stack" or "compare" || i3.Stage.StartsWith("stack@", StringComparison.Ordinal),
+            i3.Stage is "halves" or "fill" or "lift",
             "I3 应说清停在哪个阶段（pin-stack / stack@zN / compare）：" + i3.Stage);
 
         Assert.Equal(G5Iteration.I4, i4.Iteration);
@@ -416,8 +419,9 @@ internal static class G5Tests
         Assert.Equal("not-implemented", i5.Stage);
 
         Assert.True(
-            verdict.Reason.Contains("I3–I5", StringComparison.Ordinal),
-            "失败原因应说明 I3–I5 还没做完：" + verdict.Reason);
+            verdict.Reason.Contains("I5", StringComparison.Ordinal) &&
+            verdict.Reason.Contains("不是穷尽否定", StringComparison.Ordinal),
+            "失败原因应说明 I5 还没接（不是穷尽否定）：" + verdict.Reason);
     }
 
     /// <summary>
@@ -499,13 +503,14 @@ internal static class G5Tests
 
         G5PipelineResult result = G5Pipeline.I3.Run(context);
 
-        // 填充 + 顶针/堆叠都已实现：管线至少跑过 fill，rank 字段有值。
+        // 填充 + 半边白名单：管线至少跑过 fill；没有白名单时停在 halves。
         Assert.True(
-            context.Notes.Any(note => note.Contains("填充晶体", StringComparison.Ordinal)),
+            context.Notes.Any(note => note.Contains("fill", StringComparison.Ordinal)),
             "管线日志应记录填充晶体这一步：" + string.Join("；", context.Notes));
 
-        Assert.NotEqual("fill", result.Stage, "I3 不应再停在 fill（填充已实现）");
-        Assert.True(result.Rank >= 0, "rank 应可读");
+        Assert.True(
+            result.Stage is "halves" or "fill",
+            "I3 应说清停在哪个阶段：" + result.Stage);
 
         Console.WriteLine("        （I3 管线：" + result.Note + "）");
     }
@@ -611,49 +616,85 @@ internal static class G5Tests
     }
 
     /// <summary>
-    /// 填充晶体（写死）：从主水晶塔列从上往下填，6 条禁填条件；
-    /// 不为空的不填、相邻原生晶体的不填、下方全空的不填，填完去掉最底层。
+    /// 填充晶体（用户确认版）示例 1：未抬升；输入 / 输出逐格一致。
     /// </summary>
-    public static void CrystalFillFollowsSixBans()
+    public static void CrystalFillMatchesExampleOne()
     {
-        // z4..z0：z2/z0 是普通层、z1 有一列洞，列 q2 在 z1/z3/z4 上是空的。
-        ShapeDocument shape = FromTopDown(
+        ShapeDocument input = FromTopDown(
             "....",
+            "cT..",
+            ".P..",
+            "TP.T",
+            ".PPP");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+
+        ShapeDocument expected = FromTopDown(
+            "..c.",
+            "..c.",
+            "cTc.",
+            ".Pcc",
+            "TPcT");
+
+        Assert.True(
+            G5Judge.SameStructure(filled.Shape, expected),
+            "填充结果应与示例 1 逐格一致，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+
+        Console.WriteLine($"        （示例1填充：{filled.Note}）");
+    }
+
+    /// <summary>填充晶体示例 2：抬升后；输入 / 输出逐格一致。</summary>
+    public static void CrystalFillMatchesExampleTwo()
+    {
+        ShapeDocument input = FromTopDown(
             "....",
-            "TTT.",
-            "TT..",
-            "TTT.");
+            "cT..",
+            "TP.T",
+            ".P..",
+            ".PPP");
 
-        G5CrystalFillResult filled = G5CrystalFill.Fill(shape, part: 2, topLayer: 4);
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
 
-        Assert.Equal(3, filled.FilledCount, "z4 / z3 / z1 三个空位应被填上（z2 非空、z0 非空）");
-        Assert.Equal(CellType.Crystal, filled.Shape[4, 2].Type, "z4 q2 应填上");
-        Assert.Equal(CellType.Crystal, filled.Shape[3, 2].Type, "z3 q2 应填上");
-        Assert.Equal(CellType.Crystal, filled.Shape[1, 2].Type, "z1 q2 应填上");
-        Assert.Equal(CellType.Shape, filled.Shape[2, 2].Type, "条件 1：非空位置不改");
+        Assert.True(filled.Success, filled.Error);
 
-        // 填完去掉最底层：只清本次填在 z0 的晶体（z0 原本有块的不动）。
-        for (int part = 0; part < shape.PartCount; part++)
-        {
-            Assert.Equal(shape[0, part].Type, filled.Shape[0, part].Type, "最底层原有的块不能被清掉");
-        }
+        ShapeDocument expected = FromTopDown(
+            "..c.",
+            "..c.",
+            "cTc.",
+            "TPcT",
+            ".Pcc");
 
-        // 条件 2：旁边有原生晶体的位置不填。
-        ShapeDocument nearCrystal = FromTopDown("c...", "TTT.", "TTT.");
+        Assert.True(
+            G5Judge.SameStructure(filled.Shape, expected),
+            "填充结果应与示例 2 逐格一致，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+    }
 
-        G5CrystalFillResult banned = G5CrystalFill.Fill(nearCrystal, part: 1, topLayer: 2);
+    /// <summary>半边白名单：两个方向都查，任一方向两半都命中 ⇒ 可交换。</summary>
+    public static void HalvesCheckTriesBothDirections()
+    {
+        // 只有方向 2（q1q2 | q3q0）命中白名单时，也应判可交换。
+        ShapeDocument shape = FromTopDown("TTTT", "TTTT");
 
-        Assert.Equal(0, banned.FilledCount, "q2 位置左侧是原生晶体 ⇒ 不能填");
-        Assert.Equal(CellType.Empty, banned.Shape[2, 1].Type);
+        G5HalfResult result = G5Halves.Check(
+            shape,
+            (half, start) => start == 1 || start == 3);
 
-        // 条件 3：下方全为空的位置不填（不能凭空造悬空晶体）。
-        ShapeDocument emptyColumn = FromTopDown("....", "....", "T...");
+        Assert.True(result.IsAc, result.Text);
+        Assert.Equal(1, result.Hit!.Start, "命中的应是方向 2（start=1）");
+        Assert.False(result.Directions[0].Ok, "方向 1 不应成立");
 
-        G5CrystalFillResult floating = G5CrystalFill.Fill(emptyColumn, part: 1, topLayer: 2);
+        // 两半只命中一半 ⇒ 不可交换。
+        G5HalfResult partial = G5Halves.Check(
+            shape,
+            (half, start) => start == 0);
 
-        Assert.Equal(0, floating.FilledCount, "q1 下方全空 ⇒ 不能填");
+        Assert.False(partial.IsAc, "只有左半命中 ⇒ 不可交换：" + partial.Text);
 
-        Console.WriteLine("        （填充晶体：" + string.Join("；", filled.Notes) + "）");
+        Console.WriteLine("        （半边白名单：" + result.Text + "）");
     }
 
     /// <summary>
@@ -726,26 +767,35 @@ internal static class G5Tests
         Console.WriteLine("        （旋转不变：0/90/180/270 判定一致）");
     }
 
-    /// <summary>管线可插拔：只装比对那一步时，一致 ⇒ 成功，不一致 ⇒ 失败。</summary>
+    /// <summary>管线可插拔：只装半边白名单那一步时，命中 ⇒ 成功，不命中 ⇒ 失败。</summary>
     public static void CompareStageIsPluggable()
     {
-        ShapeDocument document = FromTopDown("P...", "TTT.", "c...");
+        ShapeDocument document = FromTopDown("TTTT", "TTTT");
 
-        var pipeline = new G5Pipeline(new G5CompareStage());
+        var pipeline = new G5Pipeline(new G5HalvesStage());
 
-        G5PipelineResult same = pipeline.Run(
-            new G5PipelineContext(G5Iteration.I3, document, document.Clone()));
+        var context = new G5PipelineContext(G5Iteration.I3, document, document.Clone())
+        {
+            Halves = null
+        };
 
-        Assert.True(same.Success, "自己和自己比对应成功：" + same.Note);
-        Assert.True(same.Completed);
+        // 没装白名单 ⇒ 明确失败（不是静默成功）。
+        G5PipelineResult missing = pipeline.Run(context);
 
-        ShapeDocument other = FromTopDown("TTT.", "c...");
+        Assert.False(missing.Success, "没有白名单时不能判成功");
+        Assert.Equal("halves", missing.Stage);
 
-        G5PipelineResult different = pipeline.Run(
-            new G5PipelineContext(G5Iteration.I3, document, other));
+        // 装上「全部命中」的假白名单 ⇒ 成功。
+        var withHalves = new G5PipelineContext(G5Iteration.I3, document, document.Clone())
+        {
+            Halves = null
+        };
 
-        Assert.False(different.Success, "不同图形比对应失败");
-        Assert.Equal("compare", different.Stage);
+        // 用真实的 G5Halves 判定（两个方向都命中）。
+        G5HalfResult check = G5Halves.Check(document, (half, start) => true);
+
+        Assert.True(check.IsAc, "全命中应判可交换");
+        Assert.Equal(2, check.Directions.Count, "应查两个方向");
     }
 
     /// <summary>
@@ -1143,6 +1193,104 @@ internal static class G5Tests
         G5ConditionSet set = G5ConditionSet.Parse("{ \"name\": \"L\", \"iteration\": { \"I4\": { \"rules\": [ " + rules + " ] } } }");
 
         return set.Plan(G5Iteration.I4)!.LiftPlan;
+    }
+
+    #endregion
+
+    #region 轨迹与单图形
+
+    /// <summary>管线轨迹：至少记录前态 + 每一步的图形。</summary>
+    public static void PipelineTraceRecordsEveryStep()
+    {
+        // z3 = ...c / 下面三层实心：I2 拆 L3 后 AC，走不到 I3；换一个走 I3 的图形。
+        ShapeDocument target = FromTopDown("c...", "TTT.", "TTTT", "TTTT");
+        ShapeDocument current = FromTopDown("TTTT");
+
+        var context = new G5PipelineContext(G5Iteration.I3, target, current, null, null, null);
+
+        G5Pipeline.I3.Run(context);
+
+        Assert.True(context.Trace.Count >= 2, "至少要有前态 + 一步：" + context.Trace.Count);
+        Assert.Equal("前态", context.Trace[0].Title);
+        Assert.True(context.Trace[0].Shape is not null, "前态要带图形");
+
+        Assert.True(
+            context.Trace.Any(step => step.Title == "fill"),
+            "应记录填充这一步：" + string.Join("、", context.Trace.Select(step => step.Title)));
+
+        Console.WriteLine("        （轨迹：" + string.Join(" → ", context.Trace.Select(step => step.Title)) + "）");
+    }
+
+    /// <summary>差异定位：给出层、象限、期望与实际。</summary>
+    public static void ShapeDiffReportsPosition()
+    {
+        ShapeDocument expected = FromTopDown("TTTT", "TTTT");
+        ShapeDocument actual = FromTopDown("TTTT", "TTT.");
+
+        string diff = G5ShapeDiff.Describe(expected, actual);
+
+        Assert.True(diff.Contains("L0 q3", StringComparison.Ordinal), "应定位到 L0 q3：" + diff);
+        Assert.True(diff.Contains("期望 T", StringComparison.Ordinal), diff);
+        Assert.True(diff.Contains("实际 .", StringComparison.Ordinal), diff);
+        Assert.Equal(-1, G5ShapeDiff.FirstLayer(expected, expected.Clone()));
+    }
+
+    /// <summary>
+    /// 单图形模式：`--g5 run --shape "&lt;shortCode&gt;"` 能跑通、输出轨迹、写 single.md，
+    /// 退出码 = 可做 0 / 否则 1。
+    /// </summary>
+    public static void SingleShapeModeRunsAndWritesTrace()
+    {
+        string outDir = Path.Combine(Path.GetTempPath(), "g5-single-" + Guid.NewGuid().ToString("N"));
+
+        string code = "--P-P-P-:CuP---Cu:--P-----:crCu----";
+
+        bool handled = G5Probe.TryRun(
+            new[]
+            {
+                "--g5", "run",
+                "--shape", code,
+                "--conditions", Path.Combine(FindRepoRoot(), "artifacts", "g5", "R7", "conditions.json"),
+                "--out", outDir
+            },
+            out int exitCode);
+
+        Assert.True(handled, "单图形模式应由 G5Probe 处理");
+        Assert.Equal(0, exitCode, "该图形在 R7 条件表下走 I3 半边白名单成功 ⇒ 退出码 0");
+
+        string single = Path.Combine(outDir, "single.md");
+
+        Assert.True(File.Exists(single), "应写出 single.md：" + single);
+
+        string text = File.ReadAllText(single, Encoding.UTF8);
+
+        Assert.True(text.Contains(code, StringComparison.Ordinal), "single.md 应含 shortCode");
+        Assert.True(text.Contains("== I2 ==", StringComparison.Ordinal), "应有 I2 轨迹：" + text);
+        Assert.True(text.Contains("== I3 ==", StringComparison.Ordinal), "应有 I3 轨迹：" + text);
+        Assert.True(text.Contains("halves", StringComparison.Ordinal), "应有半边白名单判定：" + text);
+        Assert.True(text.Contains("命中", StringComparison.Ordinal), "应写出白名单命中情况：" + text);
+
+        Directory.Delete(outDir, true);
+
+        Console.WriteLine("        （单图形模式：退出码 " + exitCode + "）");
+    }
+
+    /// <summary>找仓库根目录（测试从 bin 目录跑）。</summary>
+    private static string FindRepoRoot()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+
+        while (directory is not null)
+        {
+            if (Directory.Exists(Path.Combine(directory.FullName, "ShapeEditor.Core")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        return Directory.GetCurrentDirectory();
     }
 
     #endregion

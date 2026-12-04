@@ -255,10 +255,19 @@ I4:  lift（抬升，TODO）→ fill → pin-stack → compare
   「成功 + 层数真的增加 + 料留在顶层」，任一不满足就记 `stack@z<层>` 失败；
 - 新增一步只要继承 `G5PipelineStage` 并塞进管线，其它逻辑不用动。
 
-### 4.1 填充晶体（写死，不配置）
+### 4.1 填充晶体（写死，不配置；用户确认版）
 
-从【主水晶塔象限】（= 顶晶的对角象限，canonical 下恒为 q2）开始，从上往下逐层填，
-每个位置按 6 条禁填条件判断（任一命中即不填），**填完去掉最底层**：
+在【主水晶塔象限】（canonical 下恒为 q2）这一列上：
+
+```
+① 文档顶层 q2：不可填 ⇒ 失败；可填 ⇒ 填 1 颗
+② 往下逐层（到 L1，L0 不填）：该象限空 且 正上方是本次填进去的晶体 ⇒ 填
+③ 环邻接（q3 与 q0 相邻）：最下面那层已填层上，q3 空且可填 ⇒ 填 1 颗
+   （若 q3 不可填，就往上找下一层，直到填成一颗或找完）
+④ 无条件去掉最底层、整体下移一层，在新顶层 q2 再填 1 颗（不可填 ⇒ 失败）
+```
+
+禁填（「可填」= 6 条都不命中）：
 
 1. 不为空的位置不能填；
 2. 上下左右有相邻**原生**晶体的位置不能填（原生 = 原图里的晶体，不含本次填的）；
@@ -382,7 +391,8 @@ ShapeEditor.Tests.exe --g5 run --file <bin> --mode full --threads 8 --max-failur
 | `conditions.json` | 本轮条件表（从 `--conditions` 复制；缺失时写内置 R1 基线） |
 | `run.log` | 表规模、谓词表（predicateBits 位序）、自检、判定分布、iteration 命中分布、失败阶段、尝试次数、命中位置分布、失败层分布、首例失败、机器可读指标；末尾指向 `failures.md` |
 | `failures.csv` | 机器读：`index,hex,shortCode,iteration,layer,localKey,predicateBits,matchedRule,candidateRules`（FailFast 1 行；Full 全部） |
-| `failures.md` | **人读**：顶部汇总 + 每条失败的竖式图（顶层在前、标出失败层）+ 每层局部键表（`types` / `enable` / `tower` / 四个支撑标记 `1:0110` 形式），方便手写条件 |
+| `failures.md` | **人读**：顶部汇总 + 每条失败的竖式图（顶层在前、标出失败层）+ 每层局部键表（`types` / `enable` / `tower` / 四个支撑标记 `1:0110` 形式）+ **管线轨迹**（I2 逐层行、I3/I4 每一步的图形、第一处差异） |
+| `single.md` | 单图形模式的输出（结论 + 同上格式的管线轨迹） |
 | `summary.md` | 判定分布、表规模、失败阶段、首例失败、**与上轮差异**、下一步建议 |
 
 `candidateRules` 是反事实提示：
@@ -489,6 +499,58 @@ candidateRules R1键差2位; R3键差1位; R4键差1位; R5键差1位; R6键差1
 ```
 
 轨迹：I0 不适用 → I1 i1-not-swappable → I2 ac-miss → I3 停在 compare → **I4 停在 compare**（抬升已执行，管线继续）→ I5 未实现。
+## 9.5 I3 / I4 的成功判据：半边白名单（R7 起）
+
+```
+填充后：
+  方向1：两半 = (q0,q1) | (q2,q3)
+  方向2：两半 = (q1,q2) | (q3,q0)
+  任一方向上两半都 ∈ halves.bin（HalfWhitelist）⇒ 可交换 ⇒ 成功
+  两方向都不满足 ⇒ 该 iteration 失败
+```
+
+- 复用 `HalfWhitelist.Contains(half, start)`（内部按 start 旋回 q0q1 再归一化），没有另写编码；
+- 半边拆分与文本由 `G5Halves` 负责（`Extract(shape, start)` / `Describe`）；
+- **不再**「与目标逐格比对」，也**不再**跑顶针 / 堆叠（那是构造配方的活）；
+- 轨迹里记录：填充结果、两个方向各自的两半、命中情况（`failures.md` / `single.md` 都有）。
+## 9.3 单图形模式（新的默认实验方式）
+
+```
+--g5 run --shape "<shortCode>" [--conditions <json>] [--out artifacts/g5/R<n>]
+```
+
+- 自动按 `:` 分组数判断层数（象限固定 4），解析用现有 `ShortCodeParser`；
+- 只跑这一个图形（规范化 → I0..I5），打印结论 + 完整管线轨迹；
+- 退出码：可做（AC / BC / simple）⇒ 0，不可做或失败 ⇒ 1；
+- 给了 `--out` 就同时写 `<out>/single.md`，否则只打印。
+
+推荐流程：
+
+```
+① 用户给新条件 → ② 改 conditions.json
+③ 先单图形跑当前失败图形（--shape），看轨迹
+④ 通过 ⇒ 再跑 2.5 亿 failfast；不通过 ⇒ 看轨迹继续改
+```
+
+## 9.4 管线轨迹格式
+
+`failures.md` 和 `single.md` 里都有：
+
+```
+== 管线轨迹 ==
+I2：
+  L3 表命中 C00  C00: R2 ⇒ strip:0010；合计 strip:0011 → hybrid 0 格 → AC 否
+I3：
+  前态  进入管线时的图形  ....|cT..|.P..|TP.T|.PPP
+  fill  填充晶体：列 q2，填 3 格  ....|cTc.|.Pc.|TPcT|.PPP
+  pin-stack  顶针 0 次 + 堆叠完成  ....|cTc.|.Pc.|TPcT|.PPP
+  compare  与目标不一致  ....|cTc.|.Pc.|TPcT|.PPP
+  差异 L1 q2：期望 .，实际 c
+```
+
+- 每一步都复用 `Solver4Text.DescribeTopDown`（`a|b|c` 的竖式图，顶层在前）；
+- 差异用 `G5ShapeDiff` 定位到「层 + 象限 + 期望与实际」；
+- I2 的逐层行还带组并集说明（`C00: R2 ⇒ strip:0010；…；合计 strip:0011`）。
 ## 10. 已知边界（本轮不做的）
 
 - **范围**：G5 只讨论「含晶体且含间隙」的图形；不含晶体的图形由 I0 给结论

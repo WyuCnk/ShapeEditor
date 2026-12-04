@@ -5,194 +5,291 @@ namespace ShapeEditor.Core.Analysis.Tmam.G5;
 /// <summary>填充晶体的结果。</summary>
 public sealed class G5CrystalFillResult
 {
-    public G5CrystalFillResult(ShapeDocument shape, int filledCount, IReadOnlyList<string>? notes)
+    public G5CrystalFillResult(
+        bool success,
+        ShapeDocument shape,
+        int filledCount,
+        string note,
+        string error)
     {
+        Success = success;
         Shape = shape;
         FilledCount = filledCount;
-        Notes = notes ?? Array.Empty<string>();
+        Note = note;
+        Error = error;
     }
 
-    /// <summary>填充后（并去掉最底层）的图形。</summary>
+    /// <summary>是否成功（顶层 / 新顶层 q2 不可填 ⇒ 失败）。</summary>
+    public bool Success { get; }
+
+    /// <summary>填充后的图形（失败时返回原图副本）。</summary>
     public ShapeDocument Shape { get; }
 
-    /// <summary>实际填了几格。</summary>
+    /// <summary>填了几颗晶体。</summary>
     public int FilledCount { get; }
 
     /// <summary>说明。</summary>
-    public IReadOnlyList<string> Notes { get; }
+    public string Note { get; }
+
+    /// <summary>失败原因。</summary>
+    public string Error { get; }
+
+    /// <summary>失败结果。</summary>
+    public static G5CrystalFillResult Fail(ShapeDocument shape, string error)
+    {
+        return new G5CrystalFillResult(false, shape.Clone(), 0, error, error);
+    }
 }
 
 /// <summary>
-/// 填充晶体（<b>写死，不配置</b>）：从【主水晶塔象限】= 顶晶的对角象限开始，从上往下逐层填，
-/// 每个位置按 6 条禁填条件判断（任一命中即不填），填完去掉最底层。
+/// 填充晶体（I3 / I4 共用，写死不可配置）。
 ///
-/// <para>原理：能填的都填，消掉间隙、减少不稳定结构。</para>
-///
+/// <para>算法（用户确认版）：</para>
 /// <list type="number">
-/// <item>不为空的位置不能填；</item>
-/// <item>上下左右有相邻<b>原生</b>晶体（原图里的晶体，不含本次填的）的位置不能填；</item>
-/// <item>下方全为空的位置不能填（不能凭空造悬空晶体）；</item>
-/// <item>若「非顶针非空的块」上方相邻为顶针，则该顶针<b>上方</b>均不能填；</item>
-/// <item>若原生晶体上方相邻为空，则该空<b>上方</b>均不能填；</item>
-/// <item>若原生晶体下方相邻为空，则该空<b>下方</b>均不能填。</item>
+/// <item>顶层 q2：不可填 ⇒ 失败；可填 ⇒ 填 1 颗；</item>
+/// <item>往下逐层（到 L1，L0 不填）：该象限空 且 正上方是<b>本次填进去的晶体</b> ⇒ 填；</item>
+/// <item>环邻接：在最下面那层已填层上，q3 空且可填 ⇒ 填 1 颗（q3 与 q0 相邻）；</item>
+/// <item>无条件去掉最底层、整体下移一层，在新顶层 q2 再填 1 颗（不可填 ⇒ 失败）。</item>
 /// </list>
 ///
-/// <para><b>坐标</b>：本方法在 canonical（规范化）图形上调用；<paramref name="part"/> 是
-/// <see cref="G5Precompute.MainCrystalTowerPart"/>（canonical 下恒为 q2）。</para>
+/// <para>「可填」= 原 6 条禁填条件（非空 / 四邻原生晶体 / 下方全空 / 顶针上方 / 晶体上下空位）。</para>
 /// </summary>
 public static class G5CrystalFill
 {
-    /// <summary>填充晶体的颜色占位（判定只看格子类型，颜色不参与）。</summary>
-    public const char FillColor = 'r';
-
-    /// <summary>
-    /// 在 <paramref name="part"/> 列上从上往下填晶体，返回「填完并去掉最底层」的图形。
-    /// </summary>
-    public static G5CrystalFillResult Fill(ShapeDocument shape, int part, int topLayer)
+    /// <summary>在 <paramref name="part"/> 列上按算法填晶体。</summary>
+    public static G5CrystalFillResult Fill(ShapeDocument shape, int part)
     {
+        if (part < 0 || part >= shape.PartCount)
+        {
+            return G5CrystalFillResult.Fail(shape, $"象限 q{part} 越界。");
+        }
+
         int layers = shape.LayerCount;
-        int parts = shape.PartCount;
 
-        if (part < 0 || part >= parts || layers <= 0)
+        if (HighestNonEmptyLayer(shape) < 0)
         {
-            return new G5CrystalFillResult(
-                shape.Clone(),
-                0,
-                new[] { "填充晶体：列越界，跳过。" });
+            return G5CrystalFillResult.Fail(shape, "空图没法填充。");
         }
 
-        int top = Math.Min(topLayer, layers - 1);
+        // ① 从「文档顶层」开始（即使那层现在是空的，也先填一颗）。
+        int top = layers - 1;
 
-        // ── 条件 4/5/6 的纵向禁填区间（只看原图的原生格子）
-        int banAboveFrom = int.MaxValue; // 层号 >= banAboveFrom 一律不能填
-        int banBelowUntil = -1;          // 层号 <= banBelowUntil 一律不能填
+        var result = shape.Clone();
+        var filled = new bool[layers, shape.PartCount];
 
-        for (int layer = 0; layer <= top; layer++)
+        // 原生晶体（只有原图里的晶体才算；本次填的不算）
+        var native = new bool[layers, shape.PartCount];
+
+        for (int layer = 0; layer < layers; layer++)
         {
-            CellType cell = shape[layer, part].Type;
-
-            // 条件 4：非顶针非空的块，上方相邻是顶针 ⇒ 该顶针上方均不能填
-            if (cell is CellType.Shape or CellType.Crystal &&
-                layer + 1 <= top &&
-                shape[layer + 1, part].Type == CellType.Pin)
+            for (int index = 0; index < shape.PartCount; index++)
             {
-                banAboveFrom = Math.Min(banAboveFrom, layer + 2);
-            }
-
-            // 条件 5：原生晶体，上方相邻为空 ⇒ 该空上方均不能填
-            if (cell == CellType.Crystal &&
-                (layer + 1 > top || shape[layer + 1, part].Type == CellType.Empty))
-            {
-                banAboveFrom = Math.Min(banAboveFrom, layer + 2);
-            }
-
-            // 条件 6：原生晶体，下方相邻为空 ⇒ 该空下方均不能填
-            if (cell == CellType.Crystal &&
-                (layer - 1 < 0 || shape[layer - 1, part].Type == CellType.Empty))
-            {
-                banBelowUntil = Math.Max(banBelowUntil, layer - 2);
+                native[layer, index] = shape[layer, index].Type == CellType.Crystal;
             }
         }
 
-        ShapeDocument result = shape.Clone();
-
-        int filled = 0;
-
-        for (int layer = top; layer >= 0; layer--)
+        // ① 顶层 q2
+        if (!CanFill(native, result, top, part))
         {
-            // 条件 1：不为空的位置不能填
-            if (shape[layer, part].Type != CellType.Empty)
-            {
-                continue;
-            }
-
-            // 条件 4/5/6
-            if (layer >= banAboveFrom || layer <= banBelowUntil)
-            {
-                continue;
-            }
-
-            // 条件 2：上下左右有相邻原生晶体
-            if (HasAdjacentNativeCrystal(shape, layer, part))
-            {
-                continue;
-            }
-
-            // 条件 3：下方全为空
-            if (ColumnBelowAllEmpty(shape, layer, part))
-            {
-                continue;
-            }
-
-            result[layer, part] = ShapeCell.Crystal(FillColor);
-            filled++;
+            return G5CrystalFillResult.Fail(shape, $"顶层 z{top} q{part} 不可填。");
         }
 
-        // 填完去掉最底层：只移除**本次填在 z0 的晶体**（不碰前态原有的块，
-        // 否则前态会被破坏，后面堆 stack 就对不上目标）。
-        int removedBottom = 0;
+        result[top, part] = Crystal();
+        filled[top, part] = true;
 
-        for (int column = 0; column < parts; column++)
+        int count = 1;
+
+        // ② 往下逐层（到 L1，L0 不填）
+        for (int layer = top - 1; layer >= 1; layer--)
         {
-            if (shape[0, column].Type != CellType.Empty)
+            if (result[layer, part].Type != CellType.Empty ||
+                !filled[layer + 1, part] ||
+                !CanFill(native, result, layer, part))
             {
                 continue;
             }
 
-            if (result[0, column].Type == CellType.Crystal)
+            result[layer, part] = Crystal();
+            filled[layer, part] = true;
+            count++;
+        }
+
+        // ②b 环邻接：最下面那层已填层，q3 空且可填 ⇒ 填 1 颗
+        for (int layer = 1; layer <= top; layer++)
+        {
+            if (!filled[layer, part])
             {
-                result[0, column] = ShapeCell.Empty();
-                removedBottom++;
+                continue;
+            }
+
+            int neighbour = (part + 1) % shape.PartCount;
+
+            if (result[layer, neighbour].Type == CellType.Empty &&
+                CanFill(native, result, layer, neighbour))
+            {
+                result[layer, neighbour] = Crystal();
+                filled[layer, neighbour] = true;
+                count++;
+                break;
             }
         }
 
-        var notes = new List<string>
-        {
-            $"填充晶体：列 q{part}，填 {filled} 格；去掉最底层 {removedBottom} 格。"
-        };
+        // ③ 去掉最底层、整体下移一层，在新顶层再填 1 颗（原生晶体网格一起下移）
+        var shiftedNative = new bool[layers, shape.PartCount];
 
-        return new G5CrystalFillResult(result, filled, notes);
+        for (int layer = 0; layer < layers - 1; layer++)
+        {
+            for (int index = 0; index < shape.PartCount; index++)
+            {
+                shiftedNative[layer, index] = native[layer + 1, index];
+            }
+        }
+
+        var shifted = new ShapeDocument(layers, shape.PartCount);
+
+        for (int layer = 0; layer < layers - 1; layer++)
+        {
+            for (int index = 0; index < shape.PartCount; index++)
+            {
+                shifted[layer, index] = result[layer + 1, index].Clone();
+            }
+        }
+
+        int newTop = layers - 1;
+
+        if (!CanFill(shiftedNative, shifted, newTop, part))
+        {
+            return G5CrystalFillResult.Fail(shape, $"下移后的新顶层 z{newTop} q{part} 不可填。");
+        }
+
+        shifted[newTop, part] = Crystal();
+        count++;
+
+        return new G5CrystalFillResult(
+            true,
+            shifted,
+            count,
+            $"填充晶体：列 q{part}，共 {count} 格（顶层填、下移后再填）。",
+            string.Empty);
     }
 
-    /// <summary>条件 2：上下左右是否有相邻的原生晶体。</summary>
-    private static bool HasAdjacentNativeCrystal(ShapeDocument shape, int layer, int part)
+    /// <summary>最高非空层（没有返回 −1）。</summary>
+    public static int HighestNonEmptyLayer(ShapeDocument shape)
     {
-        if (LayerCellIsCrystal(shape, layer + 1, part) ||
-            LayerCellIsCrystal(shape, layer - 1, part))
+        for (int layer = shape.LayerCount - 1; layer >= 0; layer--)
         {
-            return true;
+            if (!shape.IsLayerEmpty(layer))
+            {
+                return layer;
+            }
         }
 
-        int parts = shape.PartCount;
-
-        int left = ((part - 1) % parts + parts) % parts;
-        int right = (part + 1) % parts;
-
-        return LayerCellIsCrystal(shape, layer, left) ||
-               LayerCellIsCrystal(shape, layer, right);
+        return -1;
     }
 
-    private static bool LayerCellIsCrystal(ShapeDocument shape, int layer, int part)
+    /// <summary>6 条禁填条件（任一命中即不可填）。</summary>
+    public static bool CanFill(
+        bool[,] native,
+        ShapeDocument current,
+        int layer,
+        int part)
     {
-        if (layer < 0 || layer >= shape.LayerCount)
+        if (layer < 0 || layer >= current.LayerCount ||
+            part < 0 || part >= current.PartCount)
         {
             return false;
         }
 
-        return shape[layer, part].Type == CellType.Crystal;
-    }
-
-    /// <summary>条件 3：该列下方（同象限，层 0..layer−1）是不是全为空。</summary>
-    private static bool ColumnBelowAllEmpty(ShapeDocument shape, int layer, int part)
-    {
-        for (int below = 0; below < layer; below++)
+        // ① 非空
+        if (current[layer, part].Type != CellType.Empty)
         {
-            if (shape[below, part].Type != CellType.Empty)
+            return false;
+        }
+
+        // ② 四邻有原生晶体（原图里就是晶体，不是我们填的）
+        foreach (int neighbour in Neighbours(current, layer, part))
+        {
+            if (native[neighbour / current.PartCount, neighbour % current.PartCount])
             {
                 return false;
             }
         }
 
+        // ③ 下方全是空
+        bool belowEmpty = true;
+
+        for (int other = layer - 1; other >= 0; other--)
+        {
+            if (current[other, part].Type != CellType.Empty)
+            {
+                belowEmpty = false;
+                break;
+            }
+        }
+
+        if (belowEmpty)
+        {
+            return false;
+        }
+
+        // ④ 正上方是顶针 ⇒ 不能再填（顶针上方禁填）
+        if (layer + 1 < current.LayerCount &&
+            current[layer + 1, part].Type == CellType.Pin)
+        {
+            return false;
+        }
+
+        // ⑤ 正上方是**原生**晶体、再上面是空 ⇒ 晶体上方空位禁填
+        //    （本次填进去的晶体不算：填充本来就要贴着它们往下走）
+        if (layer + 1 < current.LayerCount &&
+            native[layer + 1, part] &&
+            layer + 2 < current.LayerCount &&
+            current[layer + 2, part].Type == CellType.Empty)
+        {
+            return false;
+        }
+
+        // ⑥ 正下方是**原生**晶体、再下面是空 ⇒ 晶体下方空位禁填
+        if (layer - 1 >= 0 &&
+            native[layer - 1, part] &&
+            layer - 2 >= 0 &&
+            current[layer - 2, part].Type == CellType.Empty)
+        {
+            return false;
+        }
+
         return true;
+    }
+
+    /// <summary>四邻（上下层同象限 + 同层左右象限）。</summary>
+    private static IEnumerable<int> Neighbours(ShapeDocument shape, int layer, int part)
+    {
+        int parts = shape.PartCount;
+
+        foreach (int offset in new[] { -1, 1 })
+        {
+            int other = layer + offset;
+
+            if (other >= 0 && other < shape.LayerCount)
+            {
+                yield return other * parts + part;
+            }
+        }
+
+        foreach (int offset in new[] { -1, 1 })
+        {
+            int other = part + offset;
+
+            if (other >= 0 && other < parts)
+            {
+                yield return layer * parts + other;
+            }
+        }
+    }
+
+    /// <summary>晶体格子。</summary>
+    private static ShapeCell Crystal()
+    {
+        return ShapeCell.Crystal('r');
     }
 }
