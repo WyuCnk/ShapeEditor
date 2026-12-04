@@ -165,9 +165,10 @@ P01, P02 ... 每条 = 位置 + 类型断言
 ### 3.4 术语
 
 ```
-顶针次数 = rank
-hybrid    = 顶部连续不含晶体的非空层
-swapOnly  = 拆掉 hybrid 后剩下的图形
+rank     = 顶针次数
+hybrid   = 初始为顶部连续无晶体层，随拆除增长、随 deny 收缩（最终需要堆叠的块）
+stack    = hybrid − deny
+swapOnly = 目标图形 − stack
 ```
 
 ---
