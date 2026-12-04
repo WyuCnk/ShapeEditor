@@ -69,21 +69,22 @@ public static class G5Iterations
     }
 
     /// <summary>
-    /// 是否已经有实现：I0（简单图形）/ I1（初始可交换）/ I2（拆 hybrid）有；
-    /// I5 还没接（管线骨架之外的兜底迭代）。
+    /// 是否已经有实现：I0（简单图形）/ I1（初始可交换）/ I2（拆 hybrid）/
+    /// I3–I4（管线）/ I5（特殊集固定链）都已接上。
     /// </summary>
     public static bool IsImplemented(this G5Iteration iteration)
     {
-        return iteration is G5Iteration.I0 or G5Iteration.I1 or G5Iteration.I2 or G5Iteration.I3 or G5Iteration.I4;
+        return iteration is G5Iteration.I0 or G5Iteration.I1 or G5Iteration.I2 or
+            G5Iteration.I3 or G5Iteration.I4 or G5Iteration.I5;
     }
 
     /// <summary>
     /// 是否是<b>固定判据</b>的 iteration（不看条件表、不进层表）：
-    /// I0 判简单图形，I1 判原图两半可交换。
+    /// I0 判简单图形，I1 判原图两半可交换，I5 跑特殊集固定链。
     /// </summary>
     public static bool IsFixed(this G5Iteration iteration)
     {
-        return iteration is G5Iteration.I0 or G5Iteration.I1;
+        return iteration is G5Iteration.I0 or G5Iteration.I1 or G5Iteration.I5;
     }
 
     /// <summary>是否是<b>表驱动</b>的 iteration（目前只有 I2：按层查表拆 hybrid）。</summary>

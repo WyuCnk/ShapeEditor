@@ -3,6 +3,8 @@ using System.Text;
 using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Analysis.Tmam.G5;
+using ShapeEditor.Core.Bitwise;
+using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Tests;
@@ -60,7 +62,7 @@ internal static class G5Tests
             Assert.Equal(G5ActionKind.Keep, layer.Default.Kind, $"{layerKey} 默认应为 keep");
         }
 
-        // I3–I4：管线已实现（R7 起），I5 仍是兜底空位。
+        // I3–I5：管线 / 特殊集固定链都已实现（R7 起；I5 只对 5 层 × 4 象限生效）。
         foreach (G5Iteration iteration in new[] { G5Iteration.I3, G5Iteration.I4 })
         {
             G5IterationPlan? plan = set.Plan(iteration);
@@ -69,7 +71,8 @@ internal static class G5Tests
             Assert.True(iteration.IsImplemented(), iteration.Name() + " 应已实现");
         }
 
-        Assert.False(G5Iteration.I5.IsImplemented(), "I5 仍是未实现");
+        Assert.True(G5Iteration.I5.IsImplemented(), "I5 特殊集固定链应已实现");
+        Assert.True(G5Iteration.I5.IsFixed(), "I5 是固定链（无层表）");
 
         Assert.Equal(6, G5Iterations.All.Length, "iteration 应为 I0–I5 六个");
 
@@ -115,8 +118,8 @@ internal static class G5Tests
 
         Assert.True(
             warnings.Any(warning => warning.Contains("I5", StringComparison.Ordinal) &&
-                                    warning.Contains("还没实现", StringComparison.Ordinal)),
-            "应报出 I5 还没实现却有内容：" + string.Join("；", warnings));
+                                    warning.Contains("固定判据", StringComparison.Ordinal)),
+            "应报出 I5 是固定链却有层表：" + string.Join("；", warnings));
 
         Assert.Throws<FormatException>(() => G5Action.Parse("strip:9999"));
         Assert.Throws<FormatException>(() => G5Action.Parse("拆掉"));
@@ -205,9 +208,13 @@ internal static class G5Tests
         Assert.True(verdict.Iterations[1].Implemented, "I1 应被执行");
         Assert.True(verdict.Iterations[2].Implemented, "I2 应被执行");
         Assert.True(verdict.Pre is not null, "含晶体 ⇒ 走 hybrid / 支撑标记预计算");
-        Assert.True(verdict.Failure is not null, "含晶体 ⇒ 有条件表失败定位");
-        Assert.Equal(G5Iteration.I2, verdict.Failure!.Iteration);
-        Assert.Equal("enable-zero", verdict.Failure!.Stage);
+
+        // I5 现在接上了，最终结论可能由 I5 给出；这里只钉住 I2 自己的失败定位。
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
+
+        Assert.True(i2.Failure is not null, "I2 空表应留下失败定位");
+        Assert.Equal(G5Iteration.I2, i2.Failure!.Iteration);
+        Assert.Equal("enable-zero", i2.Failure.Stage);
     }
 
     #endregion
@@ -252,11 +259,12 @@ internal static class G5Tests
 
         G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
 
-        Assert.Equal(G5Outcome.Failed, verdict.Outcome, verdict.Reason);
+        // I5 接上后最终结论可能由 I5 给出；本用例只钉 I2 空表的剪枝。
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
 
-        G5FailurePoint? failure = verdict.Failure;
+        G5FailurePoint? failure = i2.Failure;
 
-        Assert.True(failure is not null, "失败时必须有失败定位");
+        Assert.True(failure is not null, "I2 空表必须有失败定位");
         Assert.Equal(G5Iteration.I2, failure!.Iteration);
         Assert.Equal("enable-zero", failure.Stage);
         Assert.Equal(2, failure.Layer, "失败定位放在最后查过表的 L2");
@@ -382,7 +390,7 @@ internal static class G5Tests
         Assert.NotEqual("reject", i2.Stage);
     }
 
-    /// <summary>I3–I5 未实现，但路由保留：结论里能看出「不是穷尽否定」。</summary>
+    /// <summary>I3–I5 都已路由：I3/I4 管线骨架，I5 特殊集固定链。</summary>
     public static void UnimplementedIterationsAreRouted()
     {
         ShapeDocument document = FromTopDown("....", "c...", "P...", "TTT.", "P...");
@@ -395,33 +403,83 @@ internal static class G5Tests
         Assert.True(verdict.Iterations[1].Implemented, "I1 已实现");
         Assert.True(verdict.Iterations[2].Implemented, "I2 已实现");
 
-        // I3 / I4 是管线骨架：能跑、能记阶段名，但填充 / 顶针 / 抬升仍未实现。
+        // I3 / I4 是管线骨架：能跑、能记阶段名。
         G5IterationResult i3 = verdict.Iterations[3];
         G5IterationResult i4 = verdict.Iterations[4];
 
         Assert.Equal(G5Iteration.I3, i3.Iteration);
         Assert.True(i3.Implemented, "I3 管线骨架应能跑");
-        Assert.True(i3.Outcome is null, "I3 停在未实现阶段，不给结论");
+        Assert.True(i3.Outcome is null, "I3 停在未完成阶段，不给结论");
         Assert.True(
             i3.Stage is "halves" or "fill" or "lift",
             "I3 应说清停在哪个阶段（pin-stack / stack@zN / compare）：" + i3.Stage);
 
         Assert.Equal(G5Iteration.I4, i4.Iteration);
         Assert.True(i4.Implemented, "I4 管线骨架应能跑");
-        Assert.True(i4.Outcome is null, "I4 停在未实现阶段，不给结论");
+        Assert.True(i4.Outcome is null, "I4 停在未完成阶段，不给结论");
         Assert.Equal("lift", i4.Stage, "I4 应停在 lift");
 
-        // I5 兜底还没实现。
+        // I5 特殊集固定链：5 层 × 4 象限 ⇒ 一定给出结论（可做或失败）。
         G5IterationResult i5 = verdict.Iterations[5];
 
         Assert.Equal(G5Iteration.I5, i5.Iteration);
-        Assert.False(i5.Implemented, "I5 尚未实现");
-        Assert.Equal("not-implemented", i5.Stage);
-
+        Assert.True(i5.Implemented, "I5 特殊集固定链应已实现");
         Assert.True(
-            verdict.Reason.Contains("I5", StringComparison.Ordinal) &&
-            verdict.Reason.Contains("不是穷尽否定", StringComparison.Ordinal),
-            "失败原因应说明 I5 还没接（不是穷尽否定）：" + verdict.Reason);
+            i5.Outcome is G5Outcome.AcHit or G5Outcome.Failed,
+            "I5 应给出可做 / 失败结论，而不是继续空转：" + i5.Outcome);
+        Assert.True(
+            verdict.Reason.Contains("特殊集固定链", StringComparison.Ordinal),
+            "结论原因应写明 I5 特殊集固定链：" + verdict.Reason);
+    }
+
+    /// <summary>
+    /// I5 接上后的主链样例：4,872 特殊集里的
+    /// <c>--P-P---:--P-Cu--:Cucr----:cr----Cu:CuCuCuP-</c>（index 2844，canonical）
+    /// 走完 I0–I4 后在 I5 判可做。
+    /// </summary>
+    public static void SpecialChainIsReachedAndSolvesSample()
+    {
+        var config = new ShapeConfig(G5Special.LayerCount, G5Special.PartCount);
+
+        ShapeDocument document = ShapeBridge.ToDocument(
+            ShapeBridge.FromShortCode(
+                "--P-P---:--P-Cu--:Cucr----:cr----Cu:CuCuCuP-",
+                config),
+            config);
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
+
+        Assert.Equal(G5Outcome.AcHit, verdict.Outcome, verdict.Reason);
+        Assert.Equal<G5Iteration?>(G5Iteration.I5, verdict.HitIteration, "应由 I5 命中");
+        Assert.True(
+            verdict.Reason.Contains("特殊集固定链", StringComparison.Ordinal),
+            "原因应写「特殊集固定链」：" + verdict.Reason);
+
+        G5IterationResult i5 = verdict.Iterations[5];
+
+        Assert.Equal(G5Iteration.I5, i5.Iteration);
+        Assert.True(i5.Implemented, "I5 应已实现");
+        Assert.Equal(G5Outcome.AcHit, i5.Outcome);
+        Assert.Equal(1, i5.Rank);
+        Assert.True(i5.Trace.Count >= 5, "I5 应记录目标 / 拆后 / 下移 / 填充 / 顶针 / 堆回轨迹");
+    }
+
+    /// <summary>I5 只对 5 层 × 4 象限生效：4 层图形走 I5 时跳过并记录原因。</summary>
+    public static void SpecialChainSkipsNonFiveLayerShapes()
+    {
+        ShapeDocument document = FromTopDown("c...", "TTT.", "P...", "....");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
+
+        G5IterationResult i5 = verdict.Iterations[5];
+
+        Assert.Equal(G5Iteration.I5, i5.Iteration);
+        Assert.True(i5.Implemented, "I5 路由应已实现");
+        Assert.True(i5.Outcome is null, "非 5 层图形 I5 应跳过，不给结论");
+        Assert.True(
+            i5.Note.Contains("5 层", StringComparison.Ordinal) &&
+            i5.Note.Contains("跳过", StringComparison.Ordinal),
+            "I5 跳过原因应写清 5 层限制：" + i5.Note);
     }
 
     /// <summary>
@@ -963,19 +1021,19 @@ internal static class G5Tests
 
         G5Verdict verdict = G5Evaluator.Shared.Solve(document, set);
 
-        Assert.Equal(G5Outcome.Failed, verdict.Outcome, verdict.Reason);
-        Assert.Equal("enable-zero", verdict.Failure!.Stage);
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
+
+        Assert.True(i2.Failure is not null, "I2 空表应留下失败定位");
+        Assert.Equal("enable-zero", i2.Failure!.Stage);
 
         Assert.True(
-            verdict.Failure!.Note.Contains("S2", StringComparison.Ordinal) &&
-            verdict.Failure!.Note.Contains("S1", StringComparison.Ordinal),
-            "失败记录应注明走了 S2 / S1：" + verdict.Failure!.Note);
+            i2.Failure.Note.Contains("S2", StringComparison.Ordinal) &&
+            i2.Failure.Note.Contains("S1", StringComparison.Ordinal),
+            "失败记录应注明走了 S2 / S1：" + i2.Failure.Note);
 
         Assert.True(
             verdict.Notes.Any(note => note.Contains("走了 S2", StringComparison.Ordinal)),
             "结论备注应留痕走了 S2：" + string.Join("；", verdict.Notes));
-
-        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
 
         Assert.Equal(2, i2.Slots.Count, "S2 与 S1 都应被调用");
         Assert.Equal("S2", i2.Slots[0].Slot, "先走 S2");

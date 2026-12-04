@@ -13,7 +13,10 @@ public enum G5Outcome
     /// <summary>BC 类：需要 I2/I3 的填充 / 抬升路径（本轮未实现，不会出现）。</summary>
     BcHit,
 
-    /// <summary>当前条件表下判失败（注意：I2–I4 未实现时这不是穷尽否定）。</summary>
+    /// <summary>
+    /// 当前条件表 / 固定链下判失败（5 层 × 4 象限时 I0–I5 都已跑完，属穷尽否定；
+    /// 其它尺寸 I5 会跳过）。
+    /// </summary>
     Failed,
 
     /// <summary>不在框架覆盖范围（G5 是 4 象限特化）。</summary>
@@ -371,7 +374,8 @@ public sealed class G5Verdict
 ///      两个结论都直接结束，不进层表、不算支撑标记、不进 I1–I5
 ///   I1 初始可交换（固定判据）：原图两半直接可交换 ⇒ 可做
 ///   I2 拆 hybrid（表驱动）：层初始化 → 预计算 → 从上到下逐层查表 → AC 校验
-///   I3/I4/I5：未实现（空壳，路由保留）
+///   I3/I4 管线（填充 / 抬升 / 顶针 / 堆叠）
+///   I5 特殊集固定链（G5Special；只对 5 层 × 4 象限生效）
 /// </code>
 ///
 /// <para><b>范围</b>：G5 只讨论「含晶体且含间隙」的图形；无晶体的简单图形
@@ -497,6 +501,12 @@ public sealed class G5Evaluator
 
                     break;
 
+                case G5Iteration.I5:
+                    // I5：4,872 特殊集的固定链；复用外层 canonical 输入。
+                    result = EvaluateSpecial(canonical);
+
+                    break;
+
                 default:
                     results.Add(G5IterationResult.NotImplemented(
                         iteration,
@@ -569,14 +579,13 @@ public sealed class G5Evaluator
         {
             reason =
                 $"全部 iteration 未命中：{failure.Iteration.Name()} 停在 {failure.Stage}" +
-                $"（层 {failure.LayerKey}）。I3/I4 已跑完（填充 / 顶针 / 堆叠 / 抬升），I5 还没接，" +
-                "所以这不是穷尽否定。";
+                $"（层 {failure.LayerKey}）。I5 是特殊集固定链（只对 5 层 × 4 象限生效）。";
         }
         else
         {
             reason =
-                "全部 iteration 未命中；I3/I4 已跑完（填充 / 顶针 / 堆叠 / 抬升），I5 还没接，" +
-                "所以这不是穷尽否定。";
+                "全部 iteration 未命中：I0–I5 已跑完；" +
+                "I5 是特殊集固定链（只对 5 层 × 4 象限生效，其它尺寸跳过）。";
         }
 
         if (pre.IsEmpty)
@@ -802,6 +811,124 @@ public sealed class G5Evaluator
             null,
             rank: result.Rank,
             trace: context.Trace);
+    }
+
+    #endregion
+
+    #region I5（特殊集固定链）
+
+    /// <summary>
+    /// I5：4,872 个特殊图形的固定链（<see cref="G5Special"/>）。
+    ///
+    /// <para><b>输入</b>：复用外层 <see cref="Solve"/> 已经算好的 canonical 图
+    /// （最高晶体已旋到 q0），所以 I5 内部不再重复规范化；结论里的 rotation
+    /// 仍由外层 <see cref="G5Verdict.Rotation"/> 负责旋回原方向。</para>
+    ///
+    /// <para><b>范围</b>：只对 5 层 × 4 象限生效；其它尺寸直接跳过并记录原因。</para>
+    ///
+    /// <para><b>结论</b>：可做 ⇒ <see cref="G5Outcome.AcHit"/>（iteration = I5，
+    /// 原因写「特殊集固定链」）；失败 ⇒ 阶段 <c>i5-pin</c> / <c>i5-stack</c> /
+    /// <c>i5-compare</c>，带上真实物理原语跑出来的各阶段竖式图。</para>
+    /// </summary>
+    private static G5IterationResult EvaluateSpecial(ShapeDocument canonical)
+    {
+        if (canonical.LayerCount != G5Special.LayerCount ||
+            canonical.PartCount != G5Special.PartCount)
+        {
+            return G5IterationResult.Skip(
+                G5Iteration.I5,
+                $"I5：特殊集固定链只处理 {G5Special.LayerCount} 层 × " +
+                $"{G5Special.PartCount} 象限（当前 {canonical.LayerCount} × " +
+                $"{canonical.PartCount}），跳过。");
+        }
+
+        G5SpecialVerdict special = G5Special.Solve(canonical);
+
+        IReadOnlyList<G5TraceStep> trace = BuildSpecialTrace(special);
+
+        if (special.Solvable)
+        {
+            return new G5IterationResult(
+                G5Iteration.I5,
+                true,
+                G5Outcome.AcHit,
+                string.Empty,
+                0,
+                0,
+                0,
+                -1,
+                $"特殊集固定链：{special.Note}",
+                null,
+                rank: special.Rank,
+                trace: trace);
+        }
+
+        string stage = "i5-" + special.StageKey;
+
+        string note = $"特殊集固定链：{special.Note}" +
+                      (special.Diff.Length > 0 ? "；差异 " + special.Diff : string.Empty);
+
+        var failure = new G5FailurePoint(
+            G5Iteration.I5,
+            stage,
+            -1,
+            "-",
+            $"L4q2={special.L4Q2Hit}；hybrid={special.Hybrid.Count}格",
+            "-",
+            "G5-S",
+            "-",
+            0,
+            0,
+            note);
+
+        return new G5IterationResult(
+            G5Iteration.I5,
+            true,
+            G5Outcome.Failed,
+            stage,
+            0,
+            0,
+            0,
+            -1,
+            note,
+            failure,
+            rank: special.Rank,
+            trace: trace);
+    }
+
+    /// <summary>I5 的竖式图轨迹：目标 / 拆后 / 下移后 / 填充后 / 顶针后 / 堆回后。</summary>
+    private static IReadOnlyList<G5TraceStep> BuildSpecialTrace(G5SpecialVerdict special)
+    {
+        var trace = new List<G5TraceStep>
+        {
+            new("目标 T（canonical）", "I5 特殊集固定链", special.Target),
+            new("拆后 R", $"L4q2 命中 {special.L4Q2Hit}", special.Remainder),
+            new("下移后", $"rank {special.Rank}", special.Shifted),
+            new("填充后", "q2 晶体 + q1/q3 补形", special.Filled)
+        };
+
+        if (special.Pinned is not null)
+        {
+            trace.Add(new G5TraceStep("顶针后", $"真实 Pin ×{special.Rank}", special.Pinned));
+        }
+        else
+        {
+            trace.Add(new G5TraceStep("顶针后", "真实 Pin 失败"));
+        }
+
+        if (special.Stacked is not null)
+        {
+            trace.Add(new G5TraceStep(
+                "堆回后",
+                special.Stage == G5SpecialStage.Ok ? "与目标逐格一致" : special.Note,
+                special.Stacked));
+        }
+        else
+        {
+            trace.Add(new G5TraceStep("堆回后", "堆回失败 / 未执行"));
+        }
+
+        return trace;
     }
 
     #endregion

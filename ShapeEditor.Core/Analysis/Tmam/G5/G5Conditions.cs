@@ -461,6 +461,12 @@ public sealed class G5ConditionSet
 
             builder.Append('\n').Append("  ");
 
+            if (iteration == G5Iteration.I5)
+            {
+                builder.Append(iteration.Name()).Append("：特殊集固定链（无层表，只对 5 层 × 4 象限生效）");
+                continue;
+            }
+
             if (iteration.IsFixed())
             {
                 builder.Append(iteration.Name()).Append("：固定判据（无层表）");
@@ -495,7 +501,7 @@ public sealed class G5ConditionSet
 
     /// <summary>
     /// R1 基线条件表（内置）：
-    /// I0/I1 是固定判据（无层表），I2 五层表全空（default keep），I3–I5 空。
+    /// I0/I1/I5 是固定判据 / 固定链（无层表），I2 五层表全空（default keep），I3–I4 空。
     ///
     /// <para>谓词库放了 4 条常用断言，R1 里没有被任何规则引用，
     /// 只用来把 <c>predicateBits</c> 记进失败清单（下一轮挑谓词时直接看分布）。</para>
@@ -504,7 +510,7 @@ public sealed class G5ConditionSet
 {
   "name": "G5-R1",
   "baseVersion": "tmam-g5-v2",
-  "note": "R1 基线：I0 简单图形 / I1 初始可交换是固定判据，I2 五层表全空（default keep），I3-I5 未启用",
+  "note": "R1 基线：I0 简单图形 / I1 初始可交换 / I5 特殊集固定链是固定判据，I2 五层表全空（default keep），I3-I4 管线未配置",
   "predicates": {
     "P01": { "kind": "cellType", "args": { "at": "L+1:*", "value": "empty", "quant": "any" }, "note": "本层上方至少一象限为空" },
     "P02": { "kind": "cellType", "args": { "at": "L+1:*", "value": "empty", "quant": "all" }, "note": "本层上方全空" },
@@ -531,7 +537,9 @@ public sealed class G5ConditionSet
     },
     "I3": {},
     "I4": {},
-    "I5": {}
+    "I5": {
+      "note": "特殊集固定链（G5Special）：只对 5 层 × 4 象限生效"
+    }
   }
 }
 """;
