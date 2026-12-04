@@ -34,6 +34,16 @@ internal static class Program
         };
 
         /*
+         * TMAM-G5-S（4,872 个特殊图形的固定算法）入口（不是测试项）：
+         *   --g5s run --file <bin> --out artifacts/g5s/R1 [--limit N]
+         * 详见 G5SpecialProbe 的注释。
+         */
+        if (G5SpecialProbe.TryRun(args, out int g5sExitCode))
+        {
+            return g5sExitCode;
+        }
+
+        /*
          * TMAM-G5 实验框架（数据驱动、条件表留空）的入口（不是测试项）：
          *   --g5 run --file <bin> [--conditions <json>] --mode failfast|full --out artifacts/g5/R1
          * 详见 G5Probe 的注释。
@@ -548,6 +558,17 @@ internal static class Program
             ("TMAM:4 层 17 步带前态", TmamVerdictTests.FourLayerStepsAreFlattenedWithPreStates),
             ("TMAM:5 层 19 步末两步顶针", TmamVerdictTests.FiveLayerStepsEndWithTwoPins),
             ("TMAM:共享子配方只展开一次", TmamVerdictTests.SharedRecipeNodeIsExpandedOnce),
+
+            // TMAM-G5-S：4,872 个特殊图形的固定算法（rank → 拆 hybrid → 下移 → 填充 → 顶针 → 堆回）。
+            ("G5-S:rank1 无 hybrid 可做", G5SpecialTests.Rank1WithoutHybridIsConstructible),
+            ("G5-S:rank1 L2q2 hybrid 堆回", G5SpecialTests.Rank1L2Q2HybridIsStackedBack),
+            ("G5-S:rank2 两次顶针", G5SpecialTests.Rank2UsesTwoPins),
+            ("G5-S:L4q2 顶针规则", G5SpecialTests.L4Q2PinRuleIsStripped),
+            ("G5-S:L4q2 第 2 条连带拆 q3", G5SpecialTests.L4Q2SupportRuleTwoStripsCompanion),
+            ("G5-S:L4q2 第 1 条停在 compare", G5SpecialTests.L4Q2SupportRuleOneEndsAtCompare),
+            ("G5-S:L4q2 第 3 条连带拆 q1", G5SpecialTests.L4Q2SupportRuleThreeStripsQ1),
+            ("G5-S:旋转后 canonical 目标一致", G5SpecialTests.RotationNormalizesToSameCanonicalTarget),
+            ("G5-S:非 5 层报不支持", G5SpecialTests.NonFiveLayerShapeIsUnsupported),
 
             // TMAM-G5 实验框架（数据驱动、条件表可编辑、不做 ulong 化）。
             ("G5:条件表解析（R1 基线）", G5Tests.BaselineTableParses),
