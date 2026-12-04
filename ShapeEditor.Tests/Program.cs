@@ -557,6 +557,7 @@ internal static class Program
             ("G5:含晶体跳过 I0", G5Tests.CrystalShapeSkipsSimpleIteration),
             ("G5:I1 初始可交换命中", G5Tests.I1HitsSwappableOriginal),
             ("G5:I2 空表停在顶层", G5Tests.I2EmptyTableStopsAtTopLayer),
+            ("G5:层初始化后直接 AC", G5Tests.LayerInitAcHitsWithoutTable),
             ("G5:I2 逐层校验提前停止", G5Tests.I2VerifiesAfterEveryStripAndStopsEarly),
             ("G5:I3 管线（fill → pin-stack）", G5Tests.I3PipelineStopsAtPinStack),
             ("G5:堆叠失败必须报出来", G5Tests.StackFailureIsReported),

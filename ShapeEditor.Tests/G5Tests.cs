@@ -309,14 +309,16 @@ internal static class G5Tests
 
     /// <summary>
     /// 局部键的 enable 位：上层拆过才允许下层拆（累积）。
-    /// L1 的规则写 enable=1111 会命中，写 enable=0000 不会命中。
+    /// L3 的规则写 enable=1111 会命中，写 enable=0000 不会命中。
+    ///
+    /// <para>图形用「顶晶在顶层」的那张（hybrid 初值为空），避免层初始化直接 AC。</para>
     /// </summary>
     public static void EnableBitGatesTheLowerLayer()
     {
-        ShapeDocument document = FromTopDown("TTT.", "c...");
+        ShapeDocument document = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
 
         G5ConditionSet gated = Set("""
-"L1": {
+"L3": {
   "rules": [
     { "order": 1, "key": { "enable": "1111" }, "predicates": [], "action": "strip:1111" }
   ],
@@ -329,7 +331,7 @@ internal static class G5Tests
         Assert.Equal(G5Outcome.AcHit, hit.Outcome, hit.Reason);
 
         G5ConditionSet blocked = Set("""
-"L1": {
+"L3": {
   "rules": [
     { "order": 1, "key": { "enable": "0000" }, "predicates": [], "action": "strip:1111" }
   ],
@@ -384,6 +386,32 @@ internal static class G5Tests
         Assert.True(
             verdict.Reason.Contains("I3–I5", StringComparison.Ordinal),
             "失败原因应说明 I3–I5 还没做完：" + verdict.Reason);
+    }
+
+    /// <summary>
+    /// 层初始化后即可交换 ⇒ I2 在「拆 0 层」就命中，不进打表。
+    ///
+    /// <para>`cr------:CuCuCu--`（z1 = TTT. 是顶部无晶体层）：层初始化去掉它以后只剩 c...，
+    /// 两半可交换，所以不需要任何打线条件。</para>
+    /// </summary>
+    public static void LayerInitAcHitsWithoutTable()
+    {
+        ShapeDocument document = FromTopDown("TTT.", "c...");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, G5ConditionSet.Baseline());
+
+        Assert.Equal(G5Outcome.AcHit, verdict.Outcome, verdict.Reason);
+        Assert.Equal<G5Iteration?>(G5Iteration.I2, verdict.HitIteration, "应命中 I2");
+        Assert.Equal(-1, verdict.HitLayer, "拆 0 层（层初始化）");
+        Assert.Equal(0, verdict.Attempts, "层初始化命中 ⇒ 没有进打表");
+
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
+
+        Assert.True(
+            i2.Note.Contains("拆 0 层", StringComparison.Ordinal),
+            "I2 结论应写明拆 0 层：" + i2.Note);
+
+        Console.WriteLine("        （层初始化 AC：" + verdict.Reason + "）");
     }
 
     /// <summary>
@@ -815,11 +843,12 @@ internal static class G5Tests
     /// </summary>
     public static void CandidateRulesReportPredicateFlips()
     {
-        ShapeDocument document = FromTopDown("TTT.", "c...");
+        // 顶晶在顶层 ⇒ hybrid 初值为空，层初始化不会直接 AC。
+        ShapeDocument document = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
 
         G5ConditionSet set = Set(
             """
-"L1": {
+"L3": {
   "rules": [
     { "order": 1, "key": {}, "predicates": ["P01"], "action": "strip:1111" },
     { "order": 2, "key": {}, "predicates": [], "action": "keep" }

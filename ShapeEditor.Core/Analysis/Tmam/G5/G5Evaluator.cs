@@ -768,6 +768,28 @@ public sealed class G5Evaluator
         LayerProbe? top = null;
         LayerProbe? lastStrip = null;
 
+        /*
+         * 层初始化之后先校验一次：hybrid 初值 = 顶部连续无晶体层，
+         * 「原图 − 初始 hybrid」就是层初始化后的 swapOnly。
+         * 拆 0 层也算一次拆 —— 这里成立就直接 AC，不需要任何打表条件。
+         */
+        ShapeDocument initialSwapOnly = pre.BuildSwapOnly();
+
+        if (G5Judge.IsAc(initialSwapOnly))
+        {
+            return new G5IterationResult(
+                G5Iteration.I2,
+                true,
+                G5Outcome.AcHit,
+                string.Empty,
+                0,
+                0,
+                0,
+                -1,
+                "I2：层初始化后（拆 0 层）两半可交换 ⇒ AC 类。",
+                null);
+        }
+
         for (int layer = pre.TopLayer; layer >= 1; layer--)
         {
             if (document.IsLayerEmpty(layer))

@@ -447,7 +447,9 @@ public sealed class G5ConditionSet
                 builder.Append(iteration.Name())
                     .Append("：管线 ")
                     .Append(string.Join(" → ", pipeline.StageNames))
-                    .Append("（骨架，填充 / 顶针 / 抬升待实现）");
+                    .Append(iteration == G5Iteration.I4
+                        ? "（lift 待实现，其余已实现）"
+                        : "（已实现）");
 
                 continue;
             }

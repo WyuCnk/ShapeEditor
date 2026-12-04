@@ -45,6 +45,11 @@ swapOnly = 目标图形 − stack
 ### I2 细节
 
 ```
+① 层初始化（hybrid = 顶部无晶体非空层）
+② 先校验一次：Swappable(原图 − 初始 hybrid)？
+     成立 ⇒ I2 成功（拆 0 层就 AC），直接返回
+③ 否则进入逐层循环：
+
 enable = 1111
 for L = 顶层 downto 1:
     currentEnable = Table_L(本层键)

@@ -177,7 +177,14 @@ swapOnly = 目标图形 − stack   // 实时算
 - **I3 的前态** = `swapOnly` = 目标 − stack（可能就是原图，也可能已经少了几层）；
 - 失败记录里仍会带 `stack` / `swapOnly` 的规模（run.log 的预计算行）。
 
-I2 细节：
+I2 细节（**层初始化后先校验一次：拆 0 层也算一次拆**）：
+
+```
+① 层初始化：hybrid = 顶部连续、不含晶体的非空层
+② 立刻校验 Swappable(原图 − 初始 hybrid)
+     成立 ⇒ I2 成功（拆 0 层就 AC，不需要任何打表条件），HitLayer 记 −1
+③ 否则进入逐层循环：每层 strip 后再校验
+```
 
 ```
 hybrid   = 顶部连续的、不含晶体的非空层
@@ -351,20 +358,22 @@ ShapeEditor.Tests.exe --g5 run --file <bin> --mode full --threads 8 --max-failur
 ## 8. R1 基线结果（4q5l FailFast）
 
 ```
-处理 3 条；AC 0；simple 可做 2；simple 不可做 0；失败 1
-首例失败：index 2，hex 0000000000002A03，shortCode cr------:CuCuCu--
-竖式图（顶层在前）....|....|....|TTT.|c...
-I2 / no-strip；层 L1
-localKey       types=TTT.;enable=1111;supports=0000;tower=11;topCrystal=0000
-predicateBits  [1110]
+处理 310 条；I2 命中（AC）159；simple 可做 150；simple 不可做 0；失败 1
+首例失败：index 309，hex 000000000003A905，shortCode P-P-----:P-CuCuCu:cr------
+竖式图（顶层在前）....|....|c...|PTTT|PP..
+I2 / no-strip；层 L2
+localKey       types=c...;enable=1111;supports=0000;tower=01;topCrystal=1000
+predicateBits  [1100]
 matchedRule    default
 candidateRules 层表为空（default keep）：本层需要新增 strip 规则
 ```
 
-index 0 / 1 是不含晶体的简单图形（稳定）⇒ I0 判可做，不写失败清单；
-index 2 是**首例含晶体**的图形，I2 五层表全空 ⇒ 一条都不拆 ⇒ 失败阶段 `no-strip`，
-定位在第一个查表的层，正是「该填第一条拆块条件」的位置。
-run.log 的「首例失败的 iteration 轨迹」还会列出 I3 停在 `stack@z1`（顶层那层真实 Stack 放不住）、I4 停在 lift、I5 未实现。
+- index 0/1 这类**不含晶体**的图形由 I0 判可做，不写失败清单；
+- 158 条**含晶体**的图形在「层初始化后（拆 0 层）」就已可交换，I2 进入循环前的那次校验
+  直接判 AC（例如原来的 index 2 = `cr------:CuCuCu--`），所以首例后移到 309；
+- 首例 309 是 I2 五层表全空、一条都不拆 ⇒ `no-strip`，定位在第一个查表的层 L2，
+  正是「该填第一条拆块条件」的位置。
+- run.log 的「首例失败的 iteration 轨迹」还会列出 I3 停在 `compare`（或 `stack@zN` / `pin`）、I4 停在 lift、I5 未实现。
 
 ## 9. 演示：加一条 strip 规则，首例失败图形变化
 
@@ -374,17 +383,17 @@ run.log 的「首例失败的 iteration 轨迹」还会列出 I3 停在 `stack@z
 | | R1 | R2 |
 |---|---|---|
 | 规则条数 | 0 | 1 |
-| 处理条数（FailFast 到首例失败） | 3 | 310 |
-| I2 命中（AC，含晶体） | 0 | 159 |
-| simple 可做（无晶体） | 2 | 150 |
+| 处理条数（FailFast 到首例失败） | 310 | 310 |
+| I2 命中（AC，含晶体） | 159 | 159 |
+| simple 可做（无晶体） | 150 | 150 |
 | 失败阶段 | `no-strip` | `ac-miss` |
-| 首例失败 index | 2 | **309** |
-| 首例失败 hex | `0000000000002A03` | **`000000000003A905`** |
-| 首例失败图形 | `....\|....\|....\|TTT.\|c...` | `....\|....\|c...\|PTTT\|PP..` |
+| 首例失败 index | 309 | 309 |
+| 首例失败层 | L2 | **L1** |
+| 首例失败 hex | `000000000003A905` | `000000000003A905` |
 
-即：L1 拆掉后，159 条含晶体图形变成 AC 类；第 310 条拆完 L1 仍不可交换 ⇒ `ac-miss`，
-日志里同时记下「先走 S2、S1（未实现，已拆集合不变），再把已拆集合传给 I3」，
-以及 I3 停在 `stack@z1`（那一层真实 Stack 放不住）。
+即：这条规则把首例的失败阶段从「L2 no-strip」推进到「L1 ac-miss」（层往下走了一层），
+日志里同时记下「先走 S2、S1（未实现，已拆集合不变），再把已拆集合传给 I3」。
+首例 index 不变，是因为前 308 条已经被 I0 / 层初始化 AC 拿走，309 这条的 L1 拆完仍不可交换。
 
 ---
 
