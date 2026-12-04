@@ -913,11 +913,7 @@ internal static class G5Probe
 
             foreach (G5TraceStep step in iteration.Trace)
             {
-                string shape = step.Shape is null
-                    ? string.Empty
-                    : "  " + Solver4Text.DescribeTopDown(step.Shape);
-
-                builder.AppendLine($"  {step.Title}  {step.Detail}{shape}");
+                G5Ladder.AppendStep(builder, "  ", step);
 
                 if (step.Shape is not null)
                 {

@@ -177,13 +177,7 @@ internal static class G5FailureMarkdown
 
             foreach (G5TraceStep step in iteration.Trace)
             {
-                string shape = step.Shape is null
-                    ? string.Empty
-                    : "  " + Solver4Text.DescribeTopDown(step.Shape);
-
-                string detail = step.Detail.Length == 0 ? string.Empty : "  " + step.Detail;
-
-                builder.AppendLine($"  {step.Title}{detail}{shape}");
+                G5Ladder.AppendStep(builder, "  ", step);
 
                 if (step.Shape is not null)
                 {

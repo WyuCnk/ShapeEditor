@@ -1221,6 +1221,42 @@ internal static class G5Tests
         Console.WriteLine("        （轨迹：" + string.Join(" → ", context.Trace.Select(step => step.Title)) + "）");
     }
 
+    /// <summary>轨迹里的图形必须用多行竖式图（顶层在前、行内不画 `|`）。</summary>
+    public static void TraceShapeRendersAsMultiLineLadder()
+    {
+        ShapeDocument shape = FromTopDown("....", "cT..", ".P..", "TP.T", ".PPP");
+
+        var builder = new StringBuilder();
+
+        G5Ladder.AppendStep(
+            builder,
+            "  ",
+            new G5TraceStep("前态", "进入管线时的图形", shape));
+
+        string text = builder.ToString();
+        string[] lines = text.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+
+        Assert.True(text.Contains("  前态", StringComparison.Ordinal), text);
+        Assert.False(text.Contains("|"), "竖式图里不应再有 |：" + text);
+
+        // 连续两行形如「    ....」的四字符层行。
+        Assert.True(
+            lines.Any(line => line == "    ...."),
+            "应有一行 `    ....`：" + text);
+
+        Assert.True(
+            lines.Any(line => line == "    cT.."),
+            "应有第二行 `    cT..`：" + text);
+
+        // 顶层在前：第一行是 z4（空），z0 的 `.PPP` 在最后。
+        int top = Array.IndexOf(lines, "    ....");
+        int bottom = Array.IndexOf(lines, "    .PPP");
+
+        Assert.True(top >= 0 && bottom > top, "顶层应在前面：" + text);
+
+        Console.WriteLine("        （轨迹竖式图：多行渲染正常）");
+    }
+
     /// <summary>差异定位：给出层、象限、期望与实际。</summary>
     public static void ShapeDiffReportsPosition()
     {

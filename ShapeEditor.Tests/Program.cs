@@ -580,6 +580,7 @@ internal static class Program
             ("G5:enable 全 0 时停止拆层", G5Tests.EnableZeroStopsBeforeNextLayer),
             ("G5:I3–I5 未实现仍可路由", G5Tests.UnimplementedIterationsAreRouted),
             ("G5:管线轨迹记录每一步", G5Tests.PipelineTraceRecordsEveryStep),
+            ("G5:轨迹图形多行竖式图", G5Tests.TraceShapeRendersAsMultiLineLadder),
             ("G5:差异定位", G5Tests.ShapeDiffReportsPosition),
             ("G5:单图形模式", G5Tests.SingleShapeModeRunsAndWritesTrace),
             ("G5:失败报告含竖式图与支撑标记", G5Tests.FailureMarkdownHasLadderAndSupports),
