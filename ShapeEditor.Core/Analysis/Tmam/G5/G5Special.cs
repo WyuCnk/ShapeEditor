@@ -343,8 +343,8 @@ public static class G5Special
     /// <list type="number">
     /// <item>L4q2 = 顶针 ⇒ 拆 q2（<paramref name="hit"/> = 0）；</item>
     /// <item>L4q2 = 普通 且 标记1=假、标记2=假 ⇒ 拆 q2（1）；</item>
-    /// <item>L4q2 = 普通 且 标记1=真 ⇒ 拆 q2、q3（2）；</item>
-    /// <item>L4q2 = 普通 且 标记2=真 ⇒ 拆 q1、q2（3）；</item>
+    /// <item>L4q2 = 普通 且 标记2=真 ⇒ 拆 q2、q3（2）；</item>
+    /// <item>L4q2 = 普通 且 标记1=真 ⇒ 拆 q1、q2（3）；</item>
     /// <item>L4q2 = 普通 且 标记3=真 ⇒ 拆 q0、q2、q3（4）；</item>
     /// <item>L4q2 = 普通 且 标记4=真 ⇒ 拆 q0、q1、q2（5）；</item>
     /// <item>空 / 晶体 ⇒ 不拆（<paramref name="hit"/> = −1）。</item>
@@ -380,14 +380,15 @@ public static class G5Special
             return new[] { 2 };
         }
 
-        if (flags.Left)
+        // 条件 2 看标记 2（右），条件 3 看标记 1（左）——用户更正后的顺序。
+        if (flags.Right)
         {
             hit = 2;
 
             return new[] { 2, 3 };
         }
 
-        if (flags.Right)
+        if (flags.Left)
         {
             hit = 3;
 

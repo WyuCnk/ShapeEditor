@@ -68,18 +68,15 @@ internal static class G5SpecialTests
         Assert.True(verdict.Solvable, verdict.Note);
     }
 
-    /// <summary>L4q2 命中第 2 条：拆 L4q2、L4q3；本例堆回时料没停回原层。</summary>
+    /// <summary>L4q2 命中第 2 条（标记2=真）：拆 L4q2、L4q3。</summary>
     public static void L4Q2SupportRuleTwoStripsCompanion()
     {
-        G5SpecialVerdict verdict = Solve(0x68870e2414UL);
+        G5SpecialVerdict verdict = Solve(0xa54bc26050UL);
 
         Assert.Equal(2, verdict.L4Q2Hit);
         AssertParts(new[] { 2, 3 }, verdict.L4Q2Parts);
         Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 2)));
         Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 3)));
-        Assert.Equal("stack", verdict.StageKey);
-        Assert.False(verdict.Solvable);
-        Assert.True(verdict.Note.Length > 0);
     }
 
     /// <summary>L4q2 命中第 1 条：只拆 L4q2；本例堆回后与目标不一致。</summary>
@@ -93,10 +90,10 @@ internal static class G5SpecialTests
         Assert.True(verdict.Diff.Length > 0);
     }
 
-    /// <summary>L4q2 命中第 3 条：拆 L4q1、L4q2。</summary>
+    /// <summary>L4q2 命中第 3 条（标记1=真）：拆 L4q1、L4q2。</summary>
     public static void L4Q2SupportRuleThreeStripsQ1()
     {
-        G5SpecialVerdict verdict = Solve(0xa54bc26050UL);
+        G5SpecialVerdict verdict = Solve(0x68870e2414UL);
 
         Assert.Equal(3, verdict.L4Q2Hit);
         AssertParts(new[] { 1, 2 }, verdict.L4Q2Parts);
