@@ -57,14 +57,16 @@ internal static class G5Tests
             Assert.Equal(G5ActionKind.Keep, layer.Default.Kind, $"{layerKey} 默认应为 keep");
         }
 
-        // I3–I5：未实现。
-        foreach (G5Iteration iteration in new[] { G5Iteration.I3, G5Iteration.I4, G5Iteration.I5 })
+        // I3–I4：管线已实现（R7 起），I5 仍是兜底空位。
+        foreach (G5Iteration iteration in new[] { G5Iteration.I3, G5Iteration.I4 })
         {
             G5IterationPlan? plan = set.Plan(iteration);
 
-            Assert.True(plan is null || plan.IsBlank, $"{iteration.Name()} 应为空（未实现）");
-            Assert.False(iteration.IsImplemented(), iteration.Name() + " 本轮不应实现");
+            Assert.True(plan is null || plan.IsBlank, $"{iteration.Name()} 应为空（R1 基线没有管线配置）");
+            Assert.True(iteration.IsImplemented(), iteration.Name() + " 应已实现");
         }
+
+        Assert.False(G5Iteration.I5.IsImplemented(), "I5 仍是未实现");
 
         Assert.Equal(6, G5Iterations.All.Length, "iteration 应为 I0–I5 六个");
 
@@ -93,7 +95,7 @@ internal static class G5Tests
         "L3": { "rules": [], "default": "keep" }
       }
     },
-    "I3": { "layers": { "L2": { "rules": [ { "order": 1, "action": "keep" } ] } } }
+    "I5": { "layers": { "L2": { "rules": [ { "order": 1, "action": "keep" } ] } } }
   }
 }
 """);
@@ -109,9 +111,9 @@ internal static class G5Tests
             "应报出给 I0 写了层表：" + string.Join("；", warnings));
 
         Assert.True(
-            warnings.Any(warning => warning.Contains("I3", StringComparison.Ordinal) &&
+            warnings.Any(warning => warning.Contains("I5", StringComparison.Ordinal) &&
                                     warning.Contains("还没实现", StringComparison.Ordinal)),
-            "应报出 I3 还没实现却有内容：" + string.Join("；", warnings));
+            "应报出 I5 还没实现却有内容：" + string.Join("；", warnings));
 
         Assert.Throws<FormatException>(() => G5Action.Parse("strip:9999"));
         Assert.Throws<FormatException>(() => G5Action.Parse("拆掉"));
@@ -1019,6 +1021,128 @@ internal static class G5Tests
         }
 
         return document;
+    }
+
+    #endregion
+
+    #region I4 抬升
+
+    /// <summary>抬升 1 层：只移动点名的单块（1to2）。</summary>
+    public static void LiftMovesOneLayer()
+    {
+        ShapeDocument shape = FromTopDown("....", "....", "T...", "T...");
+
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1,
+  "conditions": [ { "at": "L1:q0", "value": "shape" }, { "at": "L2:q0", "value": "empty" } ],
+  "action": { "lift": { "q0": "1to2" } } }
+""");
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(CellType.Shape, result.Shape[2, 0].Type, "应抬到 L2");
+        Assert.Equal(CellType.Empty, result.Shape[1, 0].Type, "源层应清空");
+        Assert.Equal(1, result.Moves);
+
+        Console.WriteLine("        （抬升 1 层：" + result.Note + "）");
+    }
+
+    /// <summary>抬升 2 层：1to3。</summary>
+    public static void LiftMovesTwoLayers()
+    {
+        ShapeDocument shape = FromTopDown("....", "....", "T...", "....");
+
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1,
+  "conditions": [ { "at": "L1:q0", "value": "shape" }, { "at": "L3:q0", "value": "empty" } ],
+  "action": { "lift": { "q0": "1to3" } } }
+""");
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(CellType.Shape, result.Shape[3, 0].Type, "应抬到 L3");
+        Assert.Equal(CellType.Empty, result.Shape[1, 0].Type, "源层应清空");
+    }
+
+    /// <summary>C05 与 C06 天然互斥：L3q0 非空走 1to2，全空走 1to3。</summary>
+    public static void LiftRulesAreMutuallyExclusive()
+    {
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1,
+  "conditions": [ { "at": "L1:q0", "value": "shape" }, { "at": "L2:q0", "value": "empty" },
+                  { "at": "L3:q0", "value": "empty", "negate": true } ],
+  "action": { "lift": { "q0": "1to2" } } },
+{ "order": 2,
+  "conditions": [ { "at": "L1:q0", "value": "shape" }, { "at": "L2:q0", "value": "empty" },
+                  { "at": "L3:q0", "value": "empty" } ],
+  "action": { "lift": { "q0": "1to3" } } }
+""");
+
+        ShapeDocument blocked = FromTopDown("T...", "....", "T...", "....");
+        G5LiftResult one = G5Lifter.Apply(blocked, plan);
+
+        Assert.Equal(1, one.Rule!.Order, "L3q0 非空 ⇒ 只能命中 C05（1to2）");
+        Assert.Equal(CellType.Shape, one.Shape[2, 0].Type);
+
+        ShapeDocument free = FromTopDown("....", "....", "T...", "....");
+        G5LiftResult two = G5Lifter.Apply(free, plan);
+
+        Assert.Equal(2, two.Rule!.Order, "L3q0 空 ⇒ 走 C06（1to3）");
+        Assert.Equal(CellType.Shape, two.Shape[3, 0].Type);
+    }
+
+    /// <summary>源块不存在 ⇒ 阶段 lift@qN 失败，而不是假成功。</summary>
+    public static void LiftFailsWhenSourceMissing()
+    {
+        ShapeDocument shape = FromTopDown("....", "....", "....", "....");
+
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1, "conditions": [], "action": { "lift": { "q0": "1to2" } } }
+""");
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, "条件为空 ⇒ 规则命中");
+        Assert.Equal("lift@q0", result.Stage);
+        Assert.True(
+            result.Note.Contains("空", StringComparison.Ordinal),
+            "说明里应写源层是空的：" + result.Note);
+    }
+
+    /// <summary>抬升后管线继续（不因可能不稳定提前判失败）。</summary>
+    public static void LiftStageContinuesPipeline()
+    {
+        ShapeDocument target = FromTopDown("....", "....", "T...", "....");
+
+        var plan = LiftPlanOf("""
+{ "order": 1, "conditions": [ { "at": "L1:q0", "value": "shape" } ],
+  "action": { "lift": { "q0": "1to2" } } }
+""");
+
+        var context = new G5PipelineContext(
+            G5Iteration.I4,
+            target,
+            target.Clone(),
+            null,
+            null,
+            plan);
+
+        G5PipelineResult result = G5Pipeline.I4.Run(context);
+
+        Assert.NotEqual("lift", result.Stage, "抬升成功 ⇒ 不应停在 lift：" + result.Note);
+        Assert.True(
+            context.Notes.Any(note => note.Contains("抬升命中", StringComparison.Ordinal)),
+            "日志应记录抬升这一步：" + string.Join("；", context.Notes));
+    }
+
+    /// <summary>造一份只含一条抬升规则的 I4 抬升表。</summary>
+    private static G5LiftPlan LiftPlanOf(string rules)
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("{ \"name\": \"L\", \"iteration\": { \"I4\": { \"rules\": [ " + rules + " ] } } }");
+
+        return set.Plan(G5Iteration.I4)!.LiftPlan;
     }
 
     #endregion

@@ -459,6 +459,36 @@ candidateRules R2键差0位; R3键差0位; R4键差1位; R5键差1位; R6键差1
 
 即：C00 在 L2 命中了（并集后仍然拆不到可交换），L1 的 enable 变成 `1100`，
 再往下的规则没有被触发 ⇒ 停在 `ac-miss`。`failures.md` 里有完整竖式图 + 支撑标记表。
+## 9.2 R7（I4 抬升表，4q5l FailFast）
+
+I4 的抬升表在 `conditions.json` 的 `I4.rules` 里（独立于 I2 的层表），每条：
+
+```json
+{ "order": 1,
+  "conditions": [ { "at": "L1:q0", "value": "shape" }, { "at": "L3:q0", "value": "empty", "negate": true } ],
+  "action": { "lift": { "q0": "1to2", "q3": "1to2" } } }
+```
+
+- 条件只看**绝对层结构**（`L<层>q<象限>` + `cellType`，可 `negate`，AND），不用支撑标记；
+- `lift` 的值是 源层→目标层（`0to2 / 0to3 / 1to2 / 1to3 / 2to3`；`01to23` 这类按成对层解释）；
+- **只移动点名的单块**；不做额外的目标空检查（条件本身就是判定）；
+- 抬升后照常继续 fill → pin-stack → compare（不因可能不稳定提前判失败，让真实物理步骤暴露）；
+- 失败阶段：源块缺失 / 越界 ⇒ `lift@qN`；没有规则命中 ⇒ `lift`。
+
+R7 结果（`artifacts/g5/R7/`，它是全量跑完才出现失败）：
+
+```
+处理 336,381 条；I2 命中（AC）295,934；simple 可做 40,446；失败 1
+首例失败：index 336,380，hex 000000000B048654，shortCode --P-P-P-:CuP---Cu:--P-----:crCu----
+竖式图（顶层在前）....|cT..|.P..|TP.T|.PPP
+I2 / ac-miss；层 L1
+localKey       types=TP.T;enable=0011;supports=1000;tower=01
+predicateBits  [0000111111110]（P01..P13）
+matchedRule    C00
+candidateRules R1键差2位; R3键差1位; R4键差1位; R5键差1位; R6键差1位; R10键差2位
+```
+
+轨迹：I0 不适用 → I1 i1-not-swappable → I2 ac-miss → I3 停在 compare → **I4 停在 compare**（抬升已执行，管线继续）→ I5 未实现。
 ## 10. 已知边界（本轮不做的）
 
 - **范围**：G5 只讨论「含晶体且含间隙」的图形；不含晶体的图形由 I0 给结论

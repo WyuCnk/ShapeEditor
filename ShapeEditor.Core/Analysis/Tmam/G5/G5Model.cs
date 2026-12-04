@@ -70,11 +70,11 @@ public static class G5Iterations
 
     /// <summary>
     /// 是否已经有实现：I0（简单图形）/ I1（初始可交换）/ I2（拆 hybrid）有；
-    /// I3–I5 本轮只是空壳。
+    /// I5 还没接（管线骨架之外的兜底迭代）。
     /// </summary>
     public static bool IsImplemented(this G5Iteration iteration)
     {
-        return iteration is G5Iteration.I0 or G5Iteration.I1 or G5Iteration.I2;
+        return iteration is G5Iteration.I0 or G5Iteration.I1 or G5Iteration.I2 or G5Iteration.I3 or G5Iteration.I4;
     }
 
     /// <summary>

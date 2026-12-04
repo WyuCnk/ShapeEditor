@@ -162,13 +162,15 @@ public sealed class G5PipelineContext
         ShapeDocument target,
         ShapeDocument current,
         G5Precompute? pre = null,
-        G5Hybrid? stack = null)
+        G5Hybrid? stack = null,
+        G5LiftPlan? liftPlan = null)
     {
         Iteration = iteration;
         Target = target;
         Current = current;
         Pre = pre;
         Stack = stack;
+        LiftPlan = liftPlan;
     }
 
     /// <summary>本管线属于哪个 iteration（I3 / I4）。</summary>
@@ -185,6 +187,9 @@ public sealed class G5PipelineContext
 
     /// <summary>stack = hybrid − deny（要堆回去的块）；可为 null。</summary>
     public G5Hybrid? Stack { get; }
+
+    /// <summary>I4 的抬升表（I3 为 null）。</summary>
+    public G5LiftPlan? LiftPlan { get; }
 
     /// <summary>顶针次数 rank（管线里由顶针 / 堆叠步骤给出）。</summary>
     public int Rank { get; set; }
@@ -267,19 +272,37 @@ public abstract class G5PipelineStage
 }
 
 /// <summary>
-/// I4 的①抬升（TODO：抬升逻辑用户正在重新设计）。
+/// I4 的①抬升：按 <see cref="G5LiftPlan"/> 找第一条条件全成立的规则，
+/// 只移动点名的单块（源层 → 目标层）；抬升后照常继续后续步骤（不做稳定性预判）。
+///
+/// <para>失败阶段：源块不存在 / 越界 ⇒ <c>lift@qN</c>；没有规则命中 ⇒ <c>lift</c>。</para>
 /// </summary>
 public sealed class G5LiftStage : G5PipelineStage
 {
     public override string Name => "lift";
 
-    public override bool IsImplemented => false;
+    public override bool IsImplemented => true;
 
-    public override string Describe => "抬升（规则待用户重新设计）";
+    public override string Describe => "按抬升表把点名的单块上移";
 
     public override G5StageResult Execute(G5PipelineContext context)
     {
-        return G5StageResult.NotImplemented(Name, "抬升规则待用户给出；当前阶段留空。");
+        G5LiftResult result = G5Lifter.Apply(context.Current, context.LiftPlan);
+
+        if (!result.Matched)
+        {
+            return G5StageResult.Failed(
+                "lift",
+                "没有抬升规则命中" +
+                (context.LiftPlan is null || context.LiftPlan.IsBlank ? "（I4 没有配规则）" : "。"));
+        }
+
+        if (result.Stage.Length > 0)
+        {
+            return G5StageResult.Failed(result.Stage, result.Note);
+        }
+
+        return G5StageResult.Ok(Name, result.Note, result.Shape);
     }
 }
 

@@ -198,7 +198,8 @@ public sealed class G5IterationPlan
         G5Iteration iteration,
         IReadOnlyDictionary<string, G5LayerPlan>? layers,
         G5SlotPlan? slots,
-        string? note)
+        string? note,
+        G5LiftPlan? liftPlan = null)
     {
         Iteration = iteration;
         Layers = layers is null
@@ -206,6 +207,7 @@ public sealed class G5IterationPlan
             : new Dictionary<string, G5LayerPlan>(layers, StringComparer.Ordinal);
         Slots = slots ?? G5SlotPlan.Empty;
         Note = note ?? string.Empty;
+        LiftPlan = liftPlan ?? G5LiftPlan.Empty;
     }
 
     /// <summary>本表的 iteration。</summary>
@@ -224,7 +226,10 @@ public sealed class G5IterationPlan
     /// 是否没有内容（既没有层表，也没有槽位内容）。
     /// 对 I0/I1 无所谓；对 I2 表示未配置；对 I3–I5 表示未实现。
     /// </summary>
-    public bool IsBlank => Layers.Count == 0 && Slots.IsEmpty;
+    public bool IsBlank => Layers.Count == 0 && Slots.IsEmpty && LiftPlan.IsBlank;
+
+    /// <summary>抬升表（I4 用；其它 iteration 为空）。</summary>
+    public G5LiftPlan LiftPlan { get; }
 
     /// <summary>规则条数合计。</summary>
     public int RuleCount

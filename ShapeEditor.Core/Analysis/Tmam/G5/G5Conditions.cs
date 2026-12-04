@@ -305,11 +305,18 @@ public sealed class G5ConditionSet
                 G5Json.ReadString(slotSection, "S2"));
         }
 
+        // I4 的抬升表：iteration 级别自己的 "rules"（与 layers 里的层表无关）。
+        G5LiftPlan liftPlan = element.TryGetProperty("rules", out JsonElement liftSection) &&
+                              liftSection.ValueKind == JsonValueKind.Array
+            ? G5LiftPlan.Parse(liftSection)
+            : G5LiftPlan.Empty;
+
         return new G5IterationPlan(
             iteration,
             layers,
             slots,
-            G5Json.ReadString(element, "note"));
+            G5Json.ReadString(element, "note"),
+            liftPlan);
     }
 
     private static G5LayerPlan ParseLayer(string layerKey, JsonElement element)

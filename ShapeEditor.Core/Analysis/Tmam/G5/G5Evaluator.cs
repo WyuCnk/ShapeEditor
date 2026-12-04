@@ -469,7 +469,8 @@ public sealed class G5Evaluator
                         G5Pipeline.I3,
                         canonical,
                         strippedShape ?? canonical,
-                        pre);
+                        pre,
+                        plan);
 
                     break;
 
@@ -480,7 +481,8 @@ public sealed class G5Evaluator
                         G5Pipeline.I4,
                         canonical,
                         strippedShape ?? canonical,
-                        pre);
+                        pre,
+                        plan);
 
                     break;
 
@@ -727,9 +729,16 @@ public sealed class G5Evaluator
         G5Pipeline pipeline,
         ShapeDocument target,
         ShapeDocument current,
-        G5Precompute? pre)
+        G5Precompute? pre,
+        G5IterationPlan? plan)
     {
-        var context = new G5PipelineContext(iteration, target, current, pre, pre?.Stack);
+        var context = new G5PipelineContext(
+            iteration,
+            target,
+            current,
+            pre,
+            pre?.Stack,
+            plan?.LiftPlan);
 
         G5PipelineResult result = pipeline.Run(context);
 
