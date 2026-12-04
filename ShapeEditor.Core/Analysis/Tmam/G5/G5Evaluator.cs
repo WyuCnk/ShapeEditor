@@ -463,7 +463,8 @@ public sealed class G5Evaluator
                         canonical,
                         plan,
                         predicates,
-                        pre ??= G5Precompute.Compute(canonical));
+                        pre ??= G5Precompute.Compute(canonical),
+                        halves);
 
                     // 把「已拆集合」传给 I3 / I4（没拆过就是原图）。
                     strippedShape = result.StrippedShape ?? strippedShape;
@@ -828,7 +829,8 @@ public sealed class G5Evaluator
         ShapeDocument document,
         G5IterationPlan plan,
         G5PredicateEvaluator predicates,
-        G5Precompute pre)
+        G5Precompute pre,
+        HalfWhitelist? halves)
     {
         int parts = document.PartCount;
 
@@ -856,11 +858,13 @@ public sealed class G5Evaluator
          */
         ShapeDocument initialSwapOnly = pre.BuildSwapOnly();
 
-        if (G5Judge.IsAc(initialSwapOnly))
+        G5AcResult initialAc = G5AcCheck.Check(document, pre, halves);
+
+        if (initialAc.Ac)
         {
             trace.Add(new G5TraceStep(
                 "层初始化（拆 0 层）",
-                $"hybrid {hybrid.Count} 格 → AC 是"));
+                $"hybrid {hybrid.Count} 格 → {initialAc.Detail}"));
 
             return new G5IterationResult(
                 G5Iteration.I2,
@@ -876,7 +880,8 @@ public sealed class G5Evaluator
                 trace: trace);
         }
 
-        for (int layer = pre.TopLayer; layer >= 1; layer--)
+        // hybrid 层（层初始化就拆掉的）不再查表：从 swapOnly 的顶层开始。
+        for (int layer = pre.SwapOnlyTop; layer >= 1; layer--)
         {
             if (document.IsLayerEmpty(layer))
             {
@@ -962,15 +967,22 @@ public sealed class G5Evaluator
 
                 // 逐层校验：每拆完一层立刻判一次「原图 − 当前 hybrid」是否可交换，
                 // 成立就立即停止返回（不是拆到底才校验）。
-                ShapeDocument current = pre.BuildSwapOnly();
-
-                bool ac = G5Judge.IsAc(current);
+                G5AcResult ac = G5AcCheck.Check(document, pre, halves);
 
                 trace.Add(new G5TraceStep(
                     $"L{layer} 表命中 {chain.Text}",
-                    $"{DescribeAction(chain)} → hybrid {hybrid.Count} 格 → AC {(ac ? "是" : "否")}"));
+                    $"{DescribeAction(chain)} → hybrid {hybrid.Count} 格 → AC {(ac.Ac ? "是" : "否")}" +
+                    (ac.Ac ? string.Empty : "（" + ac.Detail + "）")));
 
-                if (ac)
+                if (ac.Stacked is not null)
+                {
+                    trace.Add(new G5TraceStep(
+                        "堆回 hybrid",
+                        ac.Detail,
+                        ac.Stacked));
+                }
+
+                if (ac.Ac)
                 {
                     return new G5IterationResult(
                         G5Iteration.I2,
@@ -1062,7 +1074,7 @@ public sealed class G5Evaluator
 
         if (lastStrip is null)
         {
-            int fallbackLayer = Math.Max(pre.TopLayer, 0);
+            int fallbackLayer = Math.Max(pre.SwapOnlyTop, 0);
 
             LayerProbe probe = top ?? new LayerProbe(
                 fallbackLayer,

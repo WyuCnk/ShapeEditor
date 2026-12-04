@@ -459,7 +459,7 @@ internal static class G5Tests
     /// </summary>
     public static void I2VerifiesAfterEveryStripAndStopsEarly()
     {
-        // z3 = ...c（待拆，悬空晶体）/ z2 = TTT. / z1..z0 = TTTT。
+        // z3 = ...c（待拆）/ z2 = TTT. / z1..z0 = TTTT。
         ShapeDocument document = FromTopDown(
             "...c",
             "TTT.",
@@ -706,6 +706,38 @@ internal static class G5Tests
             G5Judge.SameStructure(filled.Shape, expected),
             "填充结果应与示例 2 逐格一致，实际：" +
             Solver4Text.DescribeTopDown(filled.Shape));
+    }
+
+    /// <summary>
+    /// AC 的堆回验证：hybrid 用真实 Stack 堆得回去（且与目标一致）才成立；
+    /// 悬空晶体堆不回去 ⇒ 不能算 AC。
+    /// </summary>
+    public static void AcStackBackUsesRealStacking()
+    {
+        // 正向：晶体正下方是块 ⇒ 堆得回去。
+        ShapeDocument supported = FromTopDown("c...", "TTT.", "TTTT", "TTTT");
+
+        G5Precompute supportedPre = G5Precompute.Compute(supported);
+
+        Assert.True(
+            G5AcCheck.TryStackBack(supported, supportedPre.Hybrid, out ShapeDocument? stacked, out string note),
+            "支撑良好的 hybrid 应能堆回去：" + note);
+
+        Assert.True(
+            G5Judge.SameStructure(stacked!, supported),
+            "堆回后应与目标一致：" + note);
+
+        // 反向：hybrid 要停的层下面隔了一层空层（z4 要堆回 z4，但 z3 是空的）
+        // ⇒ 料落不到该层，堆回失败，不能算 AC。
+        ShapeDocument gap = FromTopDown("TTTT", "....", "c...", "TTTT", "TTTT");
+
+        G5Precompute gapPre = G5Precompute.Compute(gap);
+
+        Assert.False(
+            G5AcCheck.TryStackBack(gap, gapPre.Hybrid, out _, out string gapNote),
+            "料落不到原来的层 ⇒ 堆回必须失败");
+
+        Console.WriteLine("        （堆回验证：正向一致 / 反向落不到该层）");
     }
 
     /// <summary>半边白名单：两个方向都查，任一方向两半都命中 ⇒ 可交换。</summary>
@@ -1238,7 +1270,7 @@ internal static class G5Tests
     public static void PipelineTraceRecordsEveryStep()
     {
         // z3 = ...c / 下面三层实心：I2 拆 L3 后 AC，走不到 I3；换一个走 I3 的图形。
-        ShapeDocument target = FromTopDown("c...", "TTT.", "TTTT", "TTTT");
+        ShapeDocument target = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
         ShapeDocument current = FromTopDown("TTTT");
 
         var context = new G5PipelineContext(G5Iteration.I3, target, current, null, null, null);

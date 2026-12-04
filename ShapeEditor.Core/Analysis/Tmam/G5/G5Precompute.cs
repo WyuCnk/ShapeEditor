@@ -307,6 +307,9 @@ public sealed class G5Precompute
     /// <summary>图形是否全空。</summary>
     public bool IsEmpty => TopLayer < 0;
 
+    /// <summary>swapOnly 是否为空（没有可拆的层）。</summary>
+    public bool HasSwapOnly => SwapOnlyTop >= 0;
+
     /// <summary>hybrid 区间下限（0 起）；没有 hybrid 时 −1。</summary>
     public int HybridBottom { get; }
 

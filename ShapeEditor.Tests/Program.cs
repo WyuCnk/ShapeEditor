@@ -571,6 +571,7 @@ internal static class Program
             ("G5:填充晶体示例1", G5Tests.CrystalFillMatchesExampleOne),
             ("G5:填充环邻接禁填", G5Tests.CrystalFillRespectsRingAdjacency),
             ("G5:填充晶体示例2", G5Tests.CrystalFillMatchesExampleTwo),
+            ("G5:AC 堆回验证", G5Tests.AcStackBackUsesRealStacking),
             ("G5:半边白名单两方向", G5Tests.HalvesCheckTriesBothDirections),
             ("G5:规范化把顶晶旋到 q0", G5Tests.NormalizationMovesTopCrystalToQ0),
             ("G5:旋转不变（判定与 rank）", G5Tests.RotationInvarianceKeepsVerdictAndRank),
