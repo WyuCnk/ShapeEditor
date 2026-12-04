@@ -12,13 +12,17 @@ public sealed class G5Rule
         G5LocalKey? key,
         IReadOnlyList<string>? predicates,
         G5Action? action,
-        string? note)
+        string? note,
+        string? group = null,
+        bool continueAfterHit = false)
     {
         Order = order;
         Key = key ?? G5LocalKey.Any;
         Predicates = predicates is null ? Array.Empty<string>() : ToArray(predicates);
         Action = action ?? G5Action.Keep;
         Note = note ?? string.Empty;
+        Group = string.IsNullOrWhiteSpace(group) ? null : group.Trim();
+        ContinueAfterHit = continueAfterHit;
     }
 
     /// <summary>规则号（数组顺序即优先级；<see cref="Order"/> 只用于显示与核对）。</summary>
@@ -36,6 +40,18 @@ public sealed class G5Rule
     /// <summary>说明（实验迭代用）。</summary>
     public string Note { get; }
 
+    /// <summary>
+    /// OR 组名（可空）。同组规则<b>全部求值</b>，命中动作按位或（strip 掩码并集）；
+    /// 组之间仍按顺序。没有 group 的规则保持「第一条命中生效」。
+    /// </summary>
+    public string? Group { get; }
+
+    /// <summary>
+    /// 命中后是否<b>继续</b>看同层后面的规则（<c>"continue": true</c>）。
+    /// 默认 false = 原行为「第一条生效」；同组里只要有命中规则带 continue 就继续。
+    /// </summary>
+    public bool ContinueAfterHit { get; }
+
     /// <summary>规则文本。</summary>
     public string Describe()
     {
@@ -43,8 +59,10 @@ public sealed class G5Rule
             ? "-"
             : string.Join("+", Predicates);
 
-        return $"order={Order} key[{Key.Text}] preds[{predicates}] " +
-               $"action={Action.Text}" +
+        return $"order={Order}" +
+               (Group is null ? string.Empty : $" group={Group}") +
+               (ContinueAfterHit ? " continue" : string.Empty) +
+               $" key[{Key.Text}] preds[{predicates}] action={Action.Text}" +
                (Note.Length == 0 ? string.Empty : " note=" + Note);
     }
 

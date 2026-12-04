@@ -14,7 +14,8 @@ public sealed class G5PredicateDef
         string id,
         string kind,
         IReadOnlyDictionary<string, string>? args,
-        string? note)
+        string? note,
+        bool negate = false)
     {
         Id = id;
         Kind = kind;
@@ -22,6 +23,7 @@ public sealed class G5PredicateDef
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(args, StringComparer.Ordinal);
         Note = note ?? string.Empty;
+        Negate = negate;
     }
 
     /// <summary>编号 <c>P01</c> …</summary>
@@ -38,6 +40,9 @@ public sealed class G5PredicateDef
 
     /// <summary>说明。</summary>
     public string Note { get; }
+
+    /// <summary>是否对求值结果取反（<c>"negate": true</c>）。</summary>
+    public bool Negate { get; }
 
     /// <summary>取参数（缺省返回 <paramref name="fallback"/>）。</summary>
     public string Arg(string name, string fallback = "")
@@ -67,6 +72,11 @@ public sealed class G5PredicateDef
         }
 
         builder.Append(')');
+
+        if (Negate)
+        {
+            builder.Append(" negate");
+        }
 
         if (Note.Length > 0)
         {
@@ -384,7 +394,16 @@ public sealed class G5ConditionSet
             key,
             predicates,
             action,
-            G5Json.ReadString(element, "note"));
+            G5Json.ReadString(element, "note"),
+            G5Json.ReadString(element, "group"),
+            IsTrue(G5Json.ReadString(element, "continue")));
+    }
+
+    /// <summary>把 JSON 里的 true / 1 / yes / 是 认成 true。</summary>
+    private static bool IsTrue(string? text)
+    {
+        return !string.IsNullOrWhiteSpace(text) &&
+               text.Trim().ToLowerInvariant() is "true" or "1" or "yes" or "是";
     }
 
     private static G5PredicateDef ParsePredicate(string id, JsonElement element)
@@ -410,11 +429,14 @@ public sealed class G5ConditionSet
             }
         }
 
+        bool negate = IsTrue(G5Json.ReadString(element, "negate"));
+
         return new G5PredicateDef(
             id,
             kind.Trim(),
             args,
-            G5Json.ReadString(element, "note"));
+            G5Json.ReadString(element, "note"),
+            negate);
     }
 
     /// <summary>表规模报告（run.log / summary.md 用）。</summary>

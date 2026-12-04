@@ -46,7 +46,8 @@ public sealed class G5IterationResult
         G5FailurePoint? failure,
         ShapeDocument? strippedShape = null,
         IReadOnlyList<G5SlotOutcome>? slots = null,
-        int rank = 0)
+        int rank = 0,
+        IReadOnlyList<G5KeyFacts>? layerTrail = null)
     {
         Iteration = iteration;
         Implemented = implemented;
@@ -61,6 +62,7 @@ public sealed class G5IterationResult
         StrippedShape = strippedShape;
         Slots = slots ?? Array.Empty<G5SlotOutcome>();
         Rank = rank;
+        LayerTrail = layerTrail ?? Array.Empty<G5KeyFacts>();
     }
 
     /// <summary>iteration。</summary>
@@ -104,6 +106,9 @@ public sealed class G5IterationResult
 
     /// <summary>顶针次数 rank（I3 / I4 的管线给；其它 iteration 恒 0）。</summary>
     public int Rank { get; }
+
+    /// <summary>I2 逐层查表经过的层事实（canonical 坐标，从上到下；给失败报告用）。</summary>
+    public IReadOnlyList<G5KeyFacts> LayerTrail { get; }
 
     /// <summary>未实现。</summary>
     public static G5IterationResult NotImplemented(G5Iteration iteration, string note)
@@ -221,6 +226,49 @@ public sealed class G5FailurePoint
                $"localKey[{LocalKey}] predicateBits[{PredicateBits}] " +
                $"matchedRule={MatchedRule} candidateRules[{CandidateRules}]";
     }
+}
+
+/// <summary>一层规则链的求值结果（<see cref="G5Evaluator.EvaluateLayerTable"/> 用）。</summary>
+public sealed class G5ChainResult
+{
+    public G5ChainResult(
+        G5Action action,
+        int position,
+        string matchedRule,
+        string? group,
+        IReadOnlyList<int> groupPositions,
+        string groupNote,
+        int consulted)
+    {
+        Action = action;
+        Position = position;
+        MatchedRule = matchedRule;
+        Group = group;
+        GroupPositions = groupPositions;
+        GroupNote = groupNote;
+        Consulted = consulted;
+    }
+
+    /// <summary>生效的动作（组命中时是掩码并集）。</summary>
+    public G5Action Action { get; }
+
+    /// <summary>命中的规则位置（组命中时是组内第一条的位置）。</summary>
+    public int Position { get; }
+
+    /// <summary>命中显示（规则号 / 组名 / <c>default</c>）。</summary>
+    public string MatchedRule { get; }
+
+    /// <summary>命中的组名（null = 单条规则 / 默认）。</summary>
+    public string? Group { get; }
+
+    /// <summary>组里命中的规则位置。</summary>
+    public IReadOnlyList<int> GroupPositions { get; }
+
+    /// <summary>组并集说明（<c>C00: R1+R2 ⇒ strip:0110</c>）。</summary>
+    public string GroupNote { get; }
+
+    /// <summary>本次咨询了几条候选规则。</summary>
+    public int Consulted { get; }
 }
 
 /// <summary>G5 的求解结论。</summary>
@@ -768,6 +816,11 @@ public sealed class G5Evaluator
         LayerProbe? top = null;
         LayerProbe? lastStrip = null;
 
+        var trail = new List<G5KeyFacts>();
+
+        string stopReason = string.Empty;
+        int stopLayer = -1;
+
         /*
          * 层初始化之后先校验一次：hybrid 初值 = 顶部连续无晶体层，
          * 「原图 − 初始 hybrid」就是层初始化后的 swapOnly。
@@ -797,6 +850,17 @@ public sealed class G5Evaluator
                 continue;
             }
 
+            /*
+             * 前置剪枝：只看 q1/q2/q3 —— 它们上方全都没被拆，
+             * 再往下一层也没有可拆前提，直接停止拆层（走 S1/S2 → I3）。
+             */
+            if ((EnableMask(enable) & 0b1110) == 0)
+            {
+                stopReason = "enable-zero";
+                stopLayer = layer;
+                break;
+            }
+
             G5LayerPlan layerPlan = plan.LayerOrDefault(LayerKey(layer));
 
             var enableSnapshot = (bool[])enable.Clone();
@@ -812,11 +876,15 @@ public sealed class G5Evaluator
 
             var probe = new LayerProbe(layer, facts, chain, layerPlan, enableSnapshot, context);
 
+            trail.Add(facts);
+
             top ??= probe;
 
             if (chain.Action.Kind == G5ActionKind.Reject)
             {
-                string note = "命中 reject 规则：本图形在当前条件表下不可做。";
+                string note =
+                    "命中 reject 规则：本图形在当前条件表下不可做。" +
+                    (chain.GroupNote.Length > 0 ? "（" + chain.GroupNote + "）" : string.Empty);
 
                 G5FailurePoint failure = BuildFailure(
                     G5Iteration.I2,
@@ -836,7 +904,8 @@ public sealed class G5Evaluator
                     0,
                     probe.Layer,
                     note,
-                    failure);
+                    failure,
+                    layerTrail: trail);
             }
 
             int mask = chain.Action.Kind == G5ActionKind.Strip ? chain.Action.Mask : 0;
@@ -869,7 +938,7 @@ public sealed class G5Evaluator
                         width,
                         chain.Position,
                         layer,
-                        $"I2：拆到 L{layer}（{chain.Action.Text}）后，原图剩余部分两半可交换 ⇒ AC 类（逐层校验，提前停止）。",
+                        $"I2：拆到 L{layer}（{DescribeAction(chain)}）后，原图剩余部分两半可交换 ⇒ AC 类（逐层校验，提前停止）。",
                         null);
                 }
             }
@@ -879,6 +948,60 @@ public sealed class G5Evaluator
             {
                 enable[quadrant] &= (mask & (1 << quadrant)) != 0;
             }
+        }
+
+        if (stopReason == "enable-zero")
+        {
+            // 前置剪枝命中：先走 S1/S2（如有），再把已拆集合传给 I3。
+            // 失败定位放在「最后查过表的那一层」（有信息可读）；剪枝的层只写进说明。
+            LayerProbe probe = lastStrip ?? top ?? new LayerProbe(
+                stopLayer,
+                BuildFacts(pre, document, stopLayer, enable),
+                ChainHit.Default(G5Action.Keep),
+                plan.LayerOrDefault(LayerKey(stopLayer)),
+                enable,
+                new G5EvalContext(document, pre, stopLayer, enable, hybrid));
+
+            ShapeDocument current = pre.BuildSwapOnly();
+
+            var slotNotes = new List<string>();
+
+            IReadOnlyList<G5SlotOutcome> slots = G5SlotHooks.Apply(plan.Slots, hybrid, slotNotes);
+
+            string slotText = slots.Count == 0
+                ? "S1/S2 未配置"
+                : string.Join("、", slots.Select(slot => slot.Slot)) +
+                  "（未实现，已拆集合不变）";
+
+            string note =
+                (lastStrip is null
+                    ? "整轮还没拆过任何块；"
+                    : $"拆到 L{lastStrip.Layer} 后，") +
+                $"进入 L{stopLayer} 时 enable 全 0（q1-q3 上方都没拆）⇒ 停止拆层；" +
+                $"先走 {slotText}；已拆集合传给 I3。";
+
+            G5FailurePoint failure = BuildFailure(
+                G5Iteration.I2,
+                "enable-zero",
+                probe,
+                predicates,
+                attempts,
+                note);
+
+            return new G5IterationResult(
+                G5Iteration.I2,
+                true,
+                G5Outcome.Failed,
+                "enable-zero",
+                attempts,
+                width,
+                0,
+                probe.Layer,
+                note,
+                failure,
+                current,
+                slots,
+                layerTrail: trail);
         }
 
         if (lastStrip is null)
@@ -928,7 +1051,8 @@ public sealed class G5Evaluator
                 note,
                 failure,
                 current,
-                slots);
+                slots,
+                layerTrail: trail);
         }
 
         {
@@ -967,7 +1091,8 @@ public sealed class G5Evaluator
                 note,
                 failure,
                 current,
-                slots);
+                slots,
+                layerTrail: trail);
         }
     }
 
@@ -1007,45 +1132,117 @@ public sealed class G5Evaluator
 
     #region 查表
 
-    /// <summary>一次规则链查询的结果。</summary>
+    /// <summary>
+    /// 一次规则链查询的结果。
+    ///
+    /// <para>求值顺序：按数组顺序看规则；命中的规则把 strip 掩码按位或进本层掩码，
+    /// 命中后<b>默认停止</b>（第一条生效）；规则带 <c>"continue": true</c> 时继续看后面的规则。
+    /// 连续的同名 <c>group</c> 规则算一组：组内全部求值、掩码并集，组是否继续看组内命中规则。</para>
+    ///
+    /// <para><c>reject</c> 仍然立即生效。</para>
+    /// </summary>
     private sealed class ChainHit
     {
-        public ChainHit(G5Rule? rule, G5Action action, int position, int consulted)
+        public ChainHit(
+            IReadOnlyList<(int Position, G5Rule Rule)> hits,
+            G5Action action,
+            int consulted,
+            bool isReject)
         {
-            Rule = rule;
+            Hits = hits;
             Action = action;
-            Position = position;
             Consulted = consulted;
+            IsReject = isReject;
         }
 
-        /// <summary>命中的规则（null = 走了默认动作）。</summary>
-        public G5Rule? Rule { get; }
+        /// <summary>命中的规则（按顺序；空 = 走了默认动作）。</summary>
+        public IReadOnlyList<(int Position, G5Rule Rule)> Hits { get; }
 
-        /// <summary>生效的动作。</summary>
+        /// <summary>生效的动作（可能是多条规则掩码的并集）。</summary>
         public G5Action Action { get; }
-
-        /// <summary>位置（第几条规则，1 起；0 = 默认）。</summary>
-        public int Position { get; }
 
         /// <summary>本次查表咨询了多少条候选规则（尝试次数）。</summary>
         public int Consulted { get; }
 
+        /// <summary>是否命中 reject。</summary>
+        public bool IsReject { get; }
+
         /// <summary>默认命中。</summary>
         public static ChainHit Default(G5Action action)
         {
-            return new ChainHit(null, action, 0, 0);
+            return new ChainHit(Array.Empty<(int, G5Rule)>(), action, 0, false);
         }
 
-        /// <summary>命中规则的显示（<c>1</c> / <c>default</c>）。</summary>
-        public string Text =>
-            Position > 0
-                ? Position.ToString(CultureInfo.InvariantCulture)
-                : "default";
+        /// <summary>第一条命中规则的位置（0 = 默认）。</summary>
+        public int Position => Hits.Count == 0 ? 0 : Hits[0].Position;
+
+        /// <summary>
+        /// 命中规则的显示：单条 = 规则号；同组 = 组名；多条 = 用 <c>+</c> 连接
+        /// （例如 <c>C00+C01a</c>）。
+        /// </summary>
+        public string Text
+        {
+            get
+            {
+                if (Hits.Count == 0)
+                {
+                    return "default";
+                }
+
+                var labels = new List<string>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach ((int position, G5Rule rule) in Hits)
+                {
+                    string label = rule.Group ??
+                                   position.ToString(CultureInfo.InvariantCulture);
+
+                    if (seen.Add(label))
+                    {
+                        labels.Add(label);
+                    }
+                }
+
+                return string.Join("+", labels);
+            }
+        }
+
+        /// <summary>
+        /// 命中说明（写进日志）：每条命中规则的来源 + 并集结果，
+        /// 例如 <c>C00: R1+R2 ⇒ strip:0010；C01a: R7 ⇒ strip:0111；合计 strip:0111</c>。
+        /// </summary>
+        public string GroupNote
+        {
+            get
+            {
+                if (Hits.Count == 0)
+                {
+                    return string.Empty;
+                }
+
+                var parts = new List<string>();
+
+                foreach ((int position, G5Rule rule) in Hits)
+                {
+                    string label = rule.Group ??
+                                   position.ToString(CultureInfo.InvariantCulture);
+
+                    string action = rule.Action.Kind == G5ActionKind.Strip
+                        ? rule.Action.Text
+                        : rule.Action.Kind.ToString().ToLowerInvariant();
+
+                    parts.Add($"{label}: R{position} ⇒ {action}");
+                }
+
+                return string.Join("；", parts) + "；合计 " + Action.Text;
+            }
+        }
     }
 
     /// <summary>
-    /// 规则链求值：按数组顺序，第一条「键命中 + 谓词全部为真」的规则生效；
-    /// 都不命中则用默认动作。
+    /// 规则链求值：按数组顺序看规则，命中就把 strip 掩码或进本层掩码；
+    /// 命中后默认停止，带 <c>"continue": true</c> 的规则继续；
+    /// 连续同名 group 组内全部求值、掩码并集。
     ///
     /// <para><paramref name="overrides"/> 只给反事实提示用（强制某些谓词取指定值），
     /// 正常求解永远传 null。</para>
@@ -1058,29 +1255,114 @@ public sealed class G5Evaluator
         IReadOnlyDictionary<string, bool>? overrides)
     {
         int consulted = 0;
+        int mask = 0;
+        var hits = new List<(int Position, G5Rule Rule)>();
+        int index = 0;
 
-        for (int index = 0; index < plan.Rules.Count; index++)
+        while (index < plan.Rules.Count)
         {
             G5Rule rule = plan.Rules[index];
 
-            consulted++;
+            // 没有 group：单条规则。
+            if (rule.Group is null)
+            {
+                consulted++;
 
-            if (!rule.Key.Matches(facts))
+                if (rule.Key.Matches(facts) &&
+                    PredicatesHold(rule, context, predicates, overrides))
+                {
+                    hits.Add((index + 1, rule));
+
+                    if (rule.Action.Kind == G5ActionKind.Reject)
+                    {
+                        return new ChainHit(hits, G5Action.Reject, consulted, true);
+                    }
+
+                    if (rule.Action.Kind == G5ActionKind.Strip)
+                    {
+                        mask |= rule.Action.Mask;
+                    }
+
+                    if (!rule.ContinueAfterHit)
+                    {
+                        break;
+                    }
+                }
+
+                index++;
+                continue;
+            }
+
+            /*
+             * OR 组：连续的同名规则算一组，组内**全部求值**，掩码并集；
+             * 组命中后是否继续，看组内命中规则里有没有 continue。
+             */
+            string group = rule.Group;
+            var matched = new List<(int Position, G5Rule Rule)>();
+
+            int scan = index;
+
+            while (scan < plan.Rules.Count &&
+                   string.Equals(plan.Rules[scan].Group, group, StringComparison.Ordinal))
+            {
+                G5Rule member = plan.Rules[scan];
+
+                consulted++;
+
+                if (member.Key.Matches(facts) &&
+                    PredicatesHold(member, context, predicates, overrides))
+                {
+                    matched.Add((scan + 1, member));
+                }
+
+                scan++;
+            }
+
+            index = scan;
+
+            if (matched.Count == 0)
             {
                 continue;
             }
 
-            if (!PredicatesHold(rule, context, predicates, overrides))
+            bool shouldContinue = false;
+            bool reject = false;
+
+            foreach ((int position, G5Rule member) in matched)
             {
-                continue;
+                hits.Add((position, member));
+
+                if (member.Action.Kind == G5ActionKind.Reject)
+                {
+                    reject = true;
+                }
+
+                if (member.Action.Kind == G5ActionKind.Strip)
+                {
+                    mask |= member.Action.Mask;
+                }
+
+                if (member.ContinueAfterHit)
+                {
+                    shouldContinue = true;
+                }
             }
 
-            return new ChainHit(rule, rule.Action, index + 1, consulted);
+            if (reject)
+            {
+                return new ChainHit(hits, G5Action.Reject, consulted, true);
+            }
+
+            if (!shouldContinue)
+            {
+                break;
+            }
         }
 
-        return new ChainHit(null, plan.Default, 0, consulted);
-    }
+        G5Action action = mask != 0 ? G5Action.Strip(mask) : plan.Default;
 
+        return new ChainHit(hits, action, consulted, false);
+    }
     /// <summary>规则的谓词是否全部为真（AND）。谓词求值出错按「不命中」处理。</summary>
     private static bool PredicatesHold(
         G5Rule rule,
@@ -1113,6 +1395,56 @@ public sealed class G5Evaluator
     #endregion
 
     #region 事实与失败记录
+
+    /// <summary>
+    /// 直接跑一层的规则链（给测试 / 工具看组的并集结果用）。
+    /// </summary>
+    public static G5ChainResult EvaluateLayerTable(
+        G5LayerPlan plan,
+        G5KeyFacts facts,
+        G5EvalContext context,
+        G5PredicateEvaluator predicates)
+    {
+        ChainHit hit = EvaluateChain(plan, facts, context, predicates, null);
+
+        var positions = new int[hit.Hits.Count];
+
+        for (int index = 0; index < positions.Length; index++)
+        {
+            positions[index] = hit.Hits[index].Position;
+        }
+
+        return new G5ChainResult(
+            hit.Action,
+            hit.Position,
+            hit.Text,
+            hit.Hits.Count > 0 ? hit.Hits[0].Rule.Group : null,
+            positions,
+            hit.GroupNote,
+            hit.Consulted);
+    }
+
+    /// <summary>enable 四位压成掩码（bit q = 象限 q）。</summary>
+    private static int EnableMask(IReadOnlyList<bool> enable)
+    {
+        int mask = 0;
+
+        for (int quadrant = 0; quadrant < enable.Count && quadrant < 4; quadrant++)
+        {
+            if (enable[quadrant])
+            {
+                mask |= 1 << quadrant;
+            }
+        }
+
+        return mask;
+    }
+
+    /// <summary>动作说明：组命中写并集（<c>C00: R1+R2 ⇒ strip:0110</c>），单条规则写动作。</summary>
+    private static string DescribeAction(ChainHit chain)
+    {
+        return chain.GroupNote.Length > 0 ? chain.GroupNote : chain.Action.Text;
+    }
 
     /// <summary>层键：<c>L4</c> …</summary>
     public static string LayerKey(int layer)

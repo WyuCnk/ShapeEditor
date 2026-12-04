@@ -135,22 +135,29 @@ public sealed class G5PredicateEvaluator
             return false;
         }
 
+        bool ok;
+
         switch (definition.Kind)
         {
             case "cellType":
-                return EvaluateCellType(definition, context, out value, out error);
+                ok = EvaluateCellType(definition, context, out value, out error);
+                break;
 
             case "stripped":
-                return EvaluateStripped(definition, context, out value, out error);
+                ok = EvaluateStripped(definition, context, out value, out error);
+                break;
 
             case "support":
-                return EvaluateSupport(definition, context, out value, out error);
+                ok = EvaluateSupport(definition, context, out value, out error);
+                break;
 
             case "tower":
-                return EvaluateTower(definition, context, out value, out error);
+                ok = EvaluateTower(definition, context, out value, out error);
+                break;
 
             case "swappable":
-                return EvaluateSwappable(definition, context, out value, out error);
+                ok = EvaluateSwappable(definition, context, out value, out error);
+                break;
 
             default:
                 error =
@@ -158,6 +165,19 @@ public sealed class G5PredicateEvaluator
                     "（支持 cellType / stripped / support / tower / swappable）";
                 return false;
         }
+
+        if (!ok)
+        {
+            return false;
+        }
+
+        // "negate": true ⇒ 对结果取反（断言不成立时该谓词为真）。
+        if (definition.Negate)
+        {
+            value = !value;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -249,6 +269,31 @@ public sealed class G5PredicateEvaluator
                     warnings.Add(
                         $"{iteration.Name()} 是固定判据（不看条件表），" +
                         $"层表 \"{layerKey}\" 会被忽略。");
+                }
+
+                // 组名必须连续出现（同组规则是一个连续块）。
+                var seenGroups = new HashSet<string>(StringComparer.Ordinal);
+                string? previousGroup = null;
+
+                foreach (G5Rule rule in layerPair.Value.Rules)
+                {
+                    if (rule.Group is null)
+                    {
+                        previousGroup = null;
+                        continue;
+                    }
+
+                    bool contiguous = string.Equals(previousGroup, rule.Group, StringComparison.Ordinal);
+
+                    if (!contiguous && seenGroups.Contains(rule.Group))
+                    {
+                        warnings.Add(
+                            $"{iteration.Name()} {layerKey} 的组 \"{rule.Group}\" 不是连续块" +
+                            "（后面的同名规则会被当成另一组）。");
+                    }
+
+                    seenGroups.Add(rule.Group);
+                    previousGroup = rule.Group;
                 }
 
                 foreach (G5Rule rule in layerPair.Value.Rules)

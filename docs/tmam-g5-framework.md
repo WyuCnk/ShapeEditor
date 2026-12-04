@@ -109,7 +109,35 @@ G5PredicateDef
 | `strip:0110` | 拆掉掩码里的象限（第一位 = 象限 0；也可写 `strip:0x6` / `strip:6`） |
 | `reject` | 本图形在当前条件表下不可做 |
 
+**掩码串与象限的对应（第一位 = q0）**：
+
+```
+位串   q0 q1 q2 q3
+0100    .  1  .  .    → 只拆 q1（第 2 象限）
+0010    .  .  1  .    → 只拆 q2（第 3 象限）
+0001    .  .  .  1    → 只拆 q3（第 4 象限）
+0111    .  1  1  1    → 拆 q1+q2+q3
+```
+
+> 别把"从左往右读"当掩码：`q1` 是 `0100`，不是 `0010`。
+
 `strip` **允许强制连带**：拆掉的块不必自己满足条件。
+
+### 3.2.1 规则的两个可选字段：`group` 与 `continue`
+
+```json
+{ "order": 1, "group": "C00", "continue": true,
+  "key": { "types": "*.**", "enable": "*1**" }, "action": "strip:0100" }
+```
+
+- **`group`（OR 组）**：连续的同名规则算一组，组内**全部求值**，命中动作按位或
+  （strip 掩码并集）；组本身算一次命中。
+- **`continue`（默认 false）**：命中后是否继续看同层的后续规则。
+  `false` = 原来的「第一条生效」；`true` = 继续，最终本层掩码是**所有命中项的并集**。
+  组是否继续，看组内命中规则里有没有 `continue`。
+- `reject` 仍然立即生效；同组并集与 `continue` 可以叠加（R5 的 C00 就是「组内并集 + 继续」）。
+
+> 本层最终动作 = `strip(所有命中项掩码的并集)`；一条都没命中 ⇒ `default`（keep）。
 
 ### 3.3 谓词库（`G5PredicateDef`）
 
@@ -122,6 +150,8 @@ G5PredicateDef
 | `support` | `at`、`flag`=left/right/diagLeft/diagRight、`value` | 支撑标记真假（需要预计算） |
 | `tower` | `at`、`value`=mainCrystal/main/none | 主水晶塔象限 / 主象限关系 |
 | `swappable` | `value`=ac/swappable | 整图可交换（复用现有判据） |
+
+任意谓词都可以加 `"negate": true` 对结果取反（例：`cellType ... crystal + negate` = 该位置不是晶体）。
 
 位置写法：`L` 本层、`L-1` / `L+1` 相对层、`L3` 绝对层号（0 起）；象限写 `q0`…`q3` 或 `q*`。
 例如 `"at": "L-1:q2"`、`"at": "L+1:*"`。越界层一律当「空 / 未拆」，不报错。
@@ -178,6 +208,12 @@ swapOnly = 目标图形 − stack   // 实时算
 - 失败记录里仍会带 `stack` / `swapOnly` 的规模（run.log 的预计算行）。
 
 I2 细节（**层初始化后先校验一次：拆 0 层也算一次拆**）：
+
+```
+进入某层前的前置剪枝：
+  if ((enable & 0b1110) == 0)     // q1/q2/q3 上方【全部未被拆】
+      停止拆层（阶段 enable-zero），走 S1/S2（如有）→ 进 I3
+```
 
 ```
 ① 层初始化：hybrid = 顶部连续、不含晶体的非空层
@@ -362,7 +398,7 @@ ShapeEditor.Tests.exe --g5 run --file <bin> --mode full --threads 8 --max-failur
 处理 310 条；I2 命中（AC）159；simple 可做 150；simple 不可做 0；失败 1
 首例失败：index 309，hex 000000000003A905，shortCode P-P-----:P-CuCuCu:cr------
 竖式图（顶层在前）....|....|c...|PTTT|PP..
-I2 / no-strip；层 L2
+I2 / enable-zero；层 L2（进入 L1 前被剪枝）
 localKey       types=c...;enable=1111;supports=0000;tower=01;topCrystal=1000
 predicateBits  [1100]
 matchedRule    default
@@ -387,9 +423,9 @@ candidateRules 层表为空（default keep）：本层需要新增 strip 规则
 | 处理条数（FailFast 到首例失败） | 310 | 310 |
 | I2 命中（AC，含晶体） | 159 | 159 |
 | simple 可做（无晶体） | 150 | 150 |
-| 失败阶段 | `no-strip` | `ac-miss` |
+| 失败阶段 | `enable-zero` | `enable-zero` |
 | 首例失败 index | 309 | 309 |
-| 首例失败层 | L2 | **L1** |
+| 首例失败层 | L2 | L2 |
 | 首例失败 hex | `000000000003A905` | `000000000003A905` |
 
 即：这条规则把首例的失败阶段从「L2 no-strip」推进到「L1 ac-miss」（层往下走了一层），
@@ -398,6 +434,31 @@ candidateRules 层表为空（default keep）：本层需要新增 strip 规则
 
 ---
 
+## 9.1 R5（OR 组 + 否定谓词，4q5l FailFast）
+
+条件表 `artifacts/g5/R5/conditions.json`（L1–L4 同表，L0 空）：
+
+- **谓词**：P01 支撑标记4@q1、P02 标记3@q3、P03 标记2@q1、P04 标记1@q3、
+  P05/P06/P07 否定断言（同层 q1/q3、下一层 q2 不是晶体）；
+- **C00（6 条，`group` + `continue`）**：q1/q2/q3 空位或顶针 + 上方已拆 ⇒ 标记传递，
+  六条全部 `"continue": true`（命中后继续看 C01a/C01b/C02，最终掩码并集）；
+- **C01a / C01b / C02**：`*TTT` + `*111`，分别用 P01 / P02 / P03+P04 守门，动作 `strip:0111`（命中即停）。
+
+结果（FailFast）：
+
+```
+处理 310 条；I2 命中（AC）159；simple 可做 150；失败 1
+首例失败：index 309，hex 000000000003A905，shortCode P-P-----:P-CuCuCu:cr------
+竖式图（顶层在前）....|....|c...|PTTT|PP..
+I2 / ac-miss；层 L2
+localKey       types=c...;enable=1111;supports=0000;tower=01;topCrystal=1000
+predicateBits  [0000111]（P01..P07）
+matchedRule    C00
+candidateRules R2键差0位; R3键差0位; R4键差1位; R5键差1位; R6键差1位
+```
+
+即：C00 在 L2 命中了（并集后仍然拆不到可交换），L1 的 enable 变成 `1100`，
+再往下的规则没有被触发 ⇒ 停在 `ac-miss`。`failures.md` 里有完整竖式图 + 支撑标记表。
 ## 10. 已知边界（本轮不做的）
 
 - **范围**：G5 只讨论「含晶体且含间隙」的图形；不含晶体的图形由 I0 给结论

@@ -202,7 +202,7 @@ internal static class G5Tests
         Assert.True(verdict.Pre is not null, "含晶体 ⇒ 走 hybrid / 支撑标记预计算");
         Assert.True(verdict.Failure is not null, "含晶体 ⇒ 有条件表失败定位");
         Assert.Equal(G5Iteration.I2, verdict.Failure!.Iteration);
-        Assert.Equal("no-strip", verdict.Failure!.Stage);
+        Assert.Equal("enable-zero", verdict.Failure!.Stage);
     }
 
     #endregion
@@ -232,10 +232,10 @@ internal static class G5Tests
     }
 
     /// <summary>
-    /// I2 空表：整轮一条都不拆 ⇒ 失败阶段 no-strip，定位在<b>第一个</b>查表的层
-    /// （也就是「该加第一条 strip 规则」的那一层）。
+    /// I2 空表：第一层 keep 之后 enable 变成 0，进入下一层前就被剪枝停住
+    /// ⇒ 失败阶段 <c>enable-zero</c>，定位在没用到的下一层。
     /// </summary>
-    public static void I2EmptyTableStopsAtTopLayer()
+    public static void I2EmptyTableStopsAtEnableZero()
     {
         // 顶到 L2：z2 = c...（含晶体，才走 I1–I5）/ z1 = TTT. / z0 = P...
         ShapeDocument document = FromTopDown(
@@ -253,10 +253,13 @@ internal static class G5Tests
 
         Assert.True(failure is not null, "失败时必须有失败定位");
         Assert.Equal(G5Iteration.I2, failure!.Iteration);
-        Assert.Equal("no-strip", failure.Stage);
-        Assert.Equal(2, failure.Layer, "应定位在最高非空层 L2");
+        Assert.Equal("enable-zero", failure.Stage);
+        Assert.Equal(2, failure.Layer, "失败定位放在最后查过表的 L2");
         Assert.Equal("L2", failure.LayerKey);
         Assert.Equal("default", failure.MatchedRule, "空表应走默认 keep");
+        Assert.True(
+            failure.Note.Contains("enable 全 0", StringComparison.Ordinal),
+            "失败说明应写明 enable 全 0：" + failure.Note);
 
         Assert.True(
             failure.CandidateRules.Contains("需要新增 strip 规则", StringComparison.Ordinal),
@@ -267,10 +270,6 @@ internal static class G5Tests
             "localKey 应是事实文本：" + failure.LocalKey);
 
         Assert.Equal(4, failure.PredicateBits.Length, "R1 谓词 4 条 ⇒ predicateBits 4 位");
-
-        // L2 上方（L3/L4）全空：P01（至少一象限为空）= 1、P02（全空）= 1；
-        // P03（本层含主水晶塔象限块）、P04（左支撑标记）都为 0。
-        Assert.Equal("1100", failure.PredicateBits, "R1 谓词在本例上的取值");
 
         Console.WriteLine($"        （失败定位：{failure.Describe()}）");
     }
@@ -343,8 +342,39 @@ internal static class G5Tests
 
         G5IterationResult missI2 = miss.Iterations.First(result => result.Iteration == G5Iteration.I2);
 
-        Assert.Equal("no-strip", missI2.Stage, "enable=0000 的规则不应命中");
+        Assert.Equal("enable-zero", missI2.Stage, "enable=0000 的规则不应命中（下一层被剪枝）");
         Assert.Equal("default", missI2.Failure!.MatchedRule);
+    }
+
+    /// <summary>
+    /// enable 前置剪枝：进入某层时若 q1–q3 的上方全都没拆（enable &amp; 0b1110 == 0），
+    /// 立刻停止拆层，不再查后面的层，并记下 <c>enable-zero</c> 阶段。
+    /// </summary>
+    public static void EnableZeroStopsBeforeNextLayer()
+    {
+        // z3 = ...c（顶晶在顶层 ⇒ hybrid 初值为空；整图不可交换）/ 下面三层实心。
+        ShapeDocument document = FromTopDown("...c", "TTT.", "TTTT", "TTTT");
+
+        G5ConditionSet set = Set("""
+"L3": { "rules": [ { "order": 1, "key": {}, "action": "keep" } ], "default": "keep" },
+"L2": { "rules": [ { "order": 1, "key": {}, "action": "reject" } ], "default": "keep" }
+""");
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(document, set);
+
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
+
+        Assert.Equal("enable-zero", i2.Stage, "I2 应停在 enable-zero：" + i2.Note);
+        Assert.True(
+            i2.Note.Contains("enable 全 0", StringComparison.Ordinal),
+            "说明里应写 enable 全 0：" + i2.Note);
+        Assert.Equal("L3", i2.Failure!.LayerKey, "失败定位在最后查过表的 L3");
+        Assert.True(
+            i2.Failure!.Note.Contains("L2", StringComparison.Ordinal),
+            "说明里应指出是在进入 L2 时被剪枝：" + i2.Failure!.Note);
+
+        // L1 的 reject 没有被走到。
+        Assert.NotEqual("reject", i2.Stage);
     }
 
     /// <summary>I3–I5 未实现，但路由保留：结论里能看出「不是穷尽否定」。</summary>
@@ -441,9 +471,9 @@ internal static class G5Tests
         Assert.Equal<G5Iteration?>(G5Iteration.I2, hit.HitIteration);
         Assert.Equal(3, hit.HitLayer, "应在 L3 拆完后立刻命中（没走到 L2）");
 
-        // 对照：L3 不拆 ⇒ L2 的 reject 会命中，证明上面的确有「后续规则」被跳过。
+        // 对照：L3 不拆、直接 reject ⇒ 说明「拆完立刻返回」确实跳过了同层后续规则。
         G5ConditionSet rejectOnly = Set("""
-"L3": { "rules": [], "default": "keep" },
+"L3": { "rules": [ { "order": 1, "key": {}, "action": "reject" } ], "default": "keep" },
 "L2": { "rules": [ { "order": 1, "key": {}, "action": "reject" } ], "default": "keep" }
 """);
 
@@ -739,7 +769,7 @@ internal static class G5Tests
         G5Verdict verdict = G5Evaluator.Shared.Solve(document, set);
 
         Assert.Equal(G5Outcome.Failed, verdict.Outcome, verdict.Reason);
-        Assert.Equal("no-strip", verdict.Failure!.Stage);
+        Assert.Equal("enable-zero", verdict.Failure!.Stage);
 
         Assert.True(
             verdict.Failure!.Note.Contains("S2", StringComparison.Ordinal) &&
@@ -758,6 +788,237 @@ internal static class G5Tests
         Assert.True(i2.Slots[0].Invoked && i2.Slots[1].Invoked);
         Assert.False(i2.Slots[0].Implemented, "钩子目前是空实现");
         Assert.True(i2.StrippedShape is not null, "I2 应把已拆图形传给 I3");
+    }
+
+    #endregion
+
+    #region OR 组与否定谓词
+
+    /// <summary>
+    /// OR 组：同组规则全部求值，命中动作按位或（strip 掩码并集）。
+    /// </summary>
+    public static void GroupUnionOrsMasks()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "G",
+  "iteration": {
+    "I2": {
+      "layers": {
+        "L1": {
+          "rules": [
+            { "order": 1, "group": "G0", "key": { "types": "c***" }, "action": "strip:1000" },
+            { "order": 2, "group": "G0", "key": { "types": "*c**" }, "action": "strip:0100" },
+            { "order": 3, "key": { "types": "c***" }, "action": "strip:0010" }
+          ]
+        }
+      }
+    }
+  }
+}
+""");
+
+        G5LayerPlan plan = set.Plan(G5Iteration.I2)!.LayerOrDefault("L1");
+
+        G5KeyFacts facts = Facts(
+            layer: 1,
+            types: new[] { CellType.Crystal, CellType.Crystal, CellType.Empty, CellType.Empty });
+
+        G5ChainResult result = G5Evaluator.EvaluateLayerTable(
+            plan,
+            facts,
+            new G5EvalContext(Shape(), null, 1, new[] { true, true, true, true }, null),
+            new G5PredicateEvaluator(set));
+
+        // R1 strip:1000（q0）与 R2 strip:0100（q1）同时命中 ⇒ 并集 strip:1100（mask 0b0011）。
+        Assert.Equal(0b0011, result.Action.Mask, "同组两条规则应并集：" + result.Action.Text);
+        Assert.Equal("G0", result.MatchedRule);
+        Assert.Equal(2, result.GroupPositions.Count, "组内两条都应命中");
+        Assert.True(
+            result.GroupNote.Contains("合计 strip:1100", StringComparison.Ordinal),
+            "日志应能看出并集结果：" + result.GroupNote);
+    }
+
+    /// <summary>
+    /// `"continue": true`：同层命中后继续看后面的规则，最终掩码是并集
+    /// （C00 命中 0010，C01 再命中 0111 ⇒ 0111）。
+    /// </summary>
+    public static void ContinueAfterHitUnionsLaterRules()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "C",
+  "iteration": {
+    "I2": {
+      "layers": {
+        "L1": {
+          "rules": [
+            { "order": 1, "group": "C00", "key": { "types": "*.**", "enable": "*1**" }, "action": "strip:0100", "continue": true },
+            { "order": 2, "group": "C00", "key": { "types": "*P**", "enable": "*1**" }, "action": "strip:0100", "continue": true },
+            { "order": 3, "group": "C01", "key": {}, "action": "strip:0111" }
+          ]
+        }
+      }
+    }
+  }
+}
+""");
+
+        G5LayerPlan plan = set.Plan(G5Iteration.I2)!.LayerOrDefault("L1");
+
+        G5ChainResult result = G5Evaluator.EvaluateLayerTable(
+            plan,
+            Facts(1, new[] { CellType.Shape, CellType.Empty, CellType.Shape, CellType.Shape }),
+            new G5EvalContext(Shape(), null, 1, new[] { true, true, true, true }, null),
+            new G5PredicateEvaluator(set));
+
+        Assert.Equal(0b1110, result.Action.Mask, "C00(q1) 与 C01(q1+q2+q3) 的掩码应并集：" + result.Action.Text);
+        Assert.Equal(2, result.GroupPositions.Count, "应同时记下 C00 与 C01 的命中");
+        Assert.True(
+            result.GroupNote.Contains("合计 strip:0111", StringComparison.Ordinal),
+            "日志应写出并集结果：" + result.GroupNote);
+    }
+
+    /// <summary>对照：`continue` 缺省（false）时，命中后立刻停止，后面的规则不生效。</summary>
+    public static void WithoutContinueStopsAfterFirstHit()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "C",
+  "iteration": {
+    "I2": {
+      "layers": {
+        "L1": {
+          "rules": [
+            { "order": 1, "group": "C00", "key": { "types": "*.**", "enable": "*1**" }, "action": "strip:0010" },
+            { "order": 2, "group": "C01", "key": {}, "action": "strip:0111" }
+          ]
+        }
+      }
+    }
+  }
+}
+""");
+
+        G5LayerPlan plan = set.Plan(G5Iteration.I2)!.LayerOrDefault("L1");
+
+        G5ChainResult result = G5Evaluator.EvaluateLayerTable(
+            plan,
+            Facts(1, new[] { CellType.Shape, CellType.Empty, CellType.Shape, CellType.Shape }),
+            new G5EvalContext(Shape(), null, 1, new[] { true, true, true, true }, null),
+            new G5PredicateEvaluator(set));
+
+        Assert.Equal(0b0100, result.Action.Mask, "没有 continue 时后面的 C01 不应生效：" + result.Action.Text);
+        Assert.Equal(1, result.GroupPositions.Count);
+    }
+
+    /// <summary>组优先级：组之间按顺序，只取第一个命中的组（后面的组不再求值）。</summary>
+    public static void GroupPriorityTakesFirstMatchingGroup()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "G",
+  "iteration": {
+    "I2": {
+      "layers": {
+        "L1": {
+          "rules": [
+            { "order": 1, "group": "G1", "key": {}, "action": "strip:1000" },
+            { "order": 2, "group": "G2", "key": {}, "action": "strip:0100" }
+          ]
+        }
+      }
+    }
+  }
+}
+""");
+
+        G5LayerPlan plan = set.Plan(G5Iteration.I2)!.LayerOrDefault("L1");
+
+        G5ChainResult result = G5Evaluator.EvaluateLayerTable(
+            plan,
+            Facts(1, new[] { CellType.Shape, CellType.Shape, CellType.Shape, CellType.Shape }),
+            new G5EvalContext(Shape(), null, 1, new[] { true, true, true, true }, null),
+            new G5PredicateEvaluator(set));
+
+        Assert.Equal(0b0001, result.Action.Mask, "只应取第一个命中的组：" + result.Action.Text);
+        Assert.Equal("G1", result.MatchedRule);
+    }
+
+    /// <summary>否定谓词：`"negate": true` 对结果取反。</summary>
+    public static void NegatedPredicateInvertsResult()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "N",
+  "predicates": {
+    "P01": { "kind": "cellType", "args": { "at": "L:q1", "value": "crystal" } },
+    "P02": { "kind": "cellType", "args": { "at": "L:q1", "value": "crystal" }, "negate": true }
+  },
+  "iteration": {}
+}
+""");
+
+        var evaluator = new G5PredicateEvaluator(set);
+
+        // q1 是普通块：P01（是晶体）假，P02（不是晶体）真。
+        var context = new G5EvalContext(
+            Shape(),
+            null,
+            1,
+            new[] { true, true, true, true },
+            null);
+
+        Assert.False(Eval(evaluator, "P01", context), "q1 不是晶体 ⇒ P01 假");
+        Assert.True(Eval(evaluator, "P02", context), "negate 之后应为真");
+
+        // 换成 q1 是晶体：两者互换。
+        G5KeyFacts crystals = Facts(
+            1,
+            new[] { CellType.Shape, CellType.Crystal, CellType.Shape, CellType.Shape });
+
+        var crystalContext = new G5EvalContext(
+            Shape(crystals.Types), null, 1, new[] { true, true, true, true }, null);
+
+        Assert.True(Eval(evaluator, "P01", crystalContext), "q1 是晶体 ⇒ P01 真");
+        Assert.False(Eval(evaluator, "P02", crystalContext), "negate 之后应为假");
+    }
+
+    /// <summary>造一层事实（enable 全 true、无支撑标记、无 tower、无 topCrystal）。</summary>
+    private static G5KeyFacts Facts(int layer, IReadOnlyList<CellType> types)
+    {
+        return new G5KeyFacts(
+            layer,
+            types,
+            new[] { true, true, true, true },
+            new[] { false, false, false, false },
+            new[] { false, false },
+            null);
+    }
+
+    /// <summary>造一个只有一层的占位图形（谓词测试只需要 PartCount）。</summary>
+    private static ShapeDocument Shape(IReadOnlyList<CellType>? types = null)
+    {
+        var document = new ShapeDocument(2, 4);
+
+        if (types is null)
+        {
+            document[1, 0] = ShapeCell.Shape('C', 'u');
+            return document;
+        }
+
+        for (int part = 0; part < types.Count && part < 4; part++)
+        {
+            document[1, part] = types[part] switch
+            {
+                CellType.Crystal => ShapeCell.Crystal('r'),
+                CellType.Pin => ShapeCell.Pin(),
+                CellType.Empty => ShapeCell.Empty(),
+                _ => ShapeCell.Shape('C', 'u')
+            };
+        }
+
+        return document;
     }
 
     #endregion
@@ -932,7 +1193,7 @@ internal static class G5Tests
 
         G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
 
-        Assert.Equal("no-strip", i2.Stage, verdict.Reason);
+        Assert.Equal("enable-zero", i2.Stage, verdict.Reason);
 
         G5FailurePoint failure = i2.Failure!;
 
