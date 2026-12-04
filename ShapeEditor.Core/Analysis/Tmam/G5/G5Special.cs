@@ -342,16 +342,19 @@ public static class G5Special
     /// L4q2 的拆法（第一条命中即停）：
     /// <list type="number">
     /// <item>L4q2 = 顶针 ⇒ 拆 q2（<paramref name="hit"/> = 0）；</item>
-    /// <item>L4q2 = 普通 且 标记1=假、标记2=假 ⇒ 拆 q2（1）；</item>
-    /// <item>L4q2 = 普通 且 标记2=真 ⇒ 拆 q2、q3（2）；</item>
-    /// <item>L4q2 = 普通 且 标记1=真 ⇒ 拆 q1、q2（3）；</item>
-    /// <item>L4q2 = 普通 且 标记3=真 ⇒ 拆 q0、q2、q3（4）；</item>
-    /// <item>L4q2 = 普通 且 标记4=真 ⇒ 拆 q0、q1、q2（5）；</item>
+    /// <item>L4q2 = 普通 且 L4q1 的标记2 = 真 ⇒ 拆 q1、q2（1）；</item>
+    /// <item>L4q2 = 普通 且 L4q3 的标记1 = 真 ⇒ 拆 q2、q3（2）；</item>
+    /// <item>L4q2 = 普通 且 标记4=真 ⇒ 拆 q0、q2、q3（3）；</item>
+    /// <item>L4q2 = 普通 且 标记3=真 ⇒ 拆 q0、q1、q2（4）；</item>
+    /// <item>L4q2 = 普通 且 标记1=假、标记2=假 ⇒ 拆 q2（5）；</item>
+    /// <item>L4q2 = 普通 且 标记2=真 ⇒ 拆 q2、q3（6）；</item>
+    /// <item>L4q2 = 普通 且 标记1=真 ⇒ 拆 q1、q2（7）；</item>
     /// <item>空 / 晶体 ⇒ 不拆（<paramref name="hit"/> = −1）。</item>
     /// </list>
     ///
     /// <para>支撑标记在<b>拆之前</b>的 canonical 目标上算（不做任何删除），
-    /// 口径与 <c>G5Precompute</c> 附录 D 一致。</para>
+    /// 口径与 <c>G5Precompute</c> 附录 D 一致。条件 1/2 看的是相邻格
+    /// <b>自己的</b>支撑标记（L4q1 的标记2 / L4q3 的标记1）。</para>
     /// </summary>
     public static IReadOnlyList<int> DecideL4Q2(ShapeDocument target, out int hit)
     {
@@ -371,42 +374,63 @@ public static class G5Special
             return Array.Empty<int>();
         }
 
-        G5SupportFlags flags = ComputeSupportFlags(target, 4, 2);
+        G5SupportFlags center = ComputeSupportFlags(target, 4, 2);
 
-        if (!flags.Left && !flags.Right)
+        // 条件 1：L4q1 自己的标记 2（右）为真 ⇒ 连带拆 q1。
+        G5SupportFlags leftNeighbour = ComputeSupportFlags(target, 4, 1);
+
+        if (leftNeighbour.Right)
         {
             hit = 1;
 
-            return new[] { 2 };
+            return new[] { 1, 2 };
         }
 
-        // 条件 2 看标记 2（右），条件 3 看标记 1（左）——用户更正后的顺序。
-        if (flags.Right)
+        // 条件 2：L4q3 自己的标记 1（左）为真 ⇒ 连带拆 q3。
+        G5SupportFlags rightNeighbour = ComputeSupportFlags(target, 4, 3);
+
+        if (rightNeighbour.Left)
         {
             hit = 2;
 
             return new[] { 2, 3 };
         }
 
-        if (flags.Left)
+        // 规则 3：中心标记 4（对角右）为真 ⇒ 拆 q0、q2、q3。
+        if (center.DiagonalRight)
         {
             hit = 3;
-
-            return new[] { 1, 2 };
-        }
-
-        if (flags.DiagonalLeft)
-        {
-            hit = 4;
 
             return new[] { 0, 2, 3 };
         }
 
-        if (flags.DiagonalRight)
+        // 规则 4：中心标记 3（对角左）为真 ⇒ 拆 q0、q1、q2。
+        if (center.DiagonalLeft)
+        {
+            hit = 4;
+
+            return new[] { 0, 1, 2 };
+        }
+
+        if (!center.Left && !center.Right)
         {
             hit = 5;
 
-            return new[] { 0, 1, 2 };
+            return new[] { 2 };
+        }
+
+        if (center.Right)
+        {
+            hit = 6;
+
+            return new[] { 2, 3 };
+        }
+
+        if (center.Left)
+        {
+            hit = 7;
+
+            return new[] { 1, 2 };
         }
 
         return Array.Empty<int>();

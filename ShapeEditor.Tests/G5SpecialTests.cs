@@ -68,37 +68,94 @@ internal static class G5SpecialTests
         Assert.True(verdict.Solvable, verdict.Note);
     }
 
-    /// <summary>L4q2 命中第 2 条（标记2=真）：拆 L4q2、L4q3。</summary>
-    public static void L4Q2SupportRuleTwoStripsCompanion()
+    /// <summary>L4q2 命中第 1 条（L4q1 的标记2=真）：拆 L4q1、L4q2。</summary>
+    public static void L4Q2RuleOneUsesLeftNeighbourMarkTwo()
     {
-        G5SpecialVerdict verdict = Solve(0xa54bc26050UL);
+        G5SpecialVerdict verdict = Solve(0x68931e2414UL);
+
+        Assert.Equal(1, verdict.L4Q2Hit);
+        AssertParts(new[] { 1, 2 }, verdict.L4Q2Parts);
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 1)));
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 2)));
+        Assert.True(verdict.Solvable, verdict.Note);
+    }
+
+    /// <summary>L4q2 命中第 2 条（L4q3 的标记1=真）：拆 L4q2、L4q3。</summary>
+    public static void L4Q2RuleTwoUsesRightNeighbourMarkOne()
+    {
+        G5SpecialVerdict verdict = Solve(0xa51bd26050UL);
 
         Assert.Equal(2, verdict.L4Q2Hit);
         AssertParts(new[] { 2, 3 }, verdict.L4Q2Parts);
         Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 2)));
         Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 3)));
+        Assert.True(verdict.Solvable, verdict.Note);
     }
 
-    /// <summary>L4q2 命中第 1 条：只拆 L4q2；本例堆回后与目标不一致。</summary>
-    public static void L4Q2SupportRuleOneEndsAtCompare()
+    /// <summary>L4q2 命中第 3 条（中心标记4=真）：拆 L4q0、L4q2、L4q3。</summary>
+    public static void L4Q2RuleThreeIsDiagonalRight()
     {
-        G5SpecialVerdict verdict = Solve(0x68931e2414UL);
+        // 人造目标：q2 是普通；q0/q3 普通且 q3 下方为空；q0 下方非空；
+        // q1 为空，所以条件 1/2 不抢先。
+        var document = new ShapeDocument(G5Special.LayerCount, G5Special.PartCount);
 
-        Assert.Equal(1, verdict.L4Q2Hit);
-        AssertParts(new[] { 2 }, verdict.L4Q2Parts);
-        Assert.Equal("compare", verdict.StageKey);
-        Assert.True(verdict.Diff.Length > 0);
+        document[4, 0] = ShapeCell.Shape('C', 'u');
+        document[4, 2] = ShapeCell.Shape('C', 'u');
+        document[4, 3] = ShapeCell.Shape('C', 'u');
+        document[3, 0] = ShapeCell.Shape('C', 'u');
+
+        IReadOnlyList<int> parts = G5Special.DecideL4Q2(document, out int hit);
+
+        Assert.Equal(3, hit);
+        AssertParts(new[] { 0, 2, 3 }, parts);
     }
 
-    /// <summary>L4q2 命中第 3 条（标记1=真）：拆 L4q1、L4q2。</summary>
-    public static void L4Q2SupportRuleThreeStripsQ1()
+    /// <summary>L4q2 命中第 4 条（中心标记3=真）：拆 L4q0、L4q1、L4q2。</summary>
+    public static void L4Q2RuleFourIsDiagonalLeft()
+    {
+        G5SpecialVerdict verdict = Solve(0x6a830e2414UL);
+
+        Assert.Equal(4, verdict.L4Q2Hit);
+        AssertParts(new[] { 0, 1, 2 }, verdict.L4Q2Parts);
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 0)));
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 1)));
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 2)));
+        Assert.True(verdict.Solvable, verdict.Note);
+    }
+
+    /// <summary>L4q2 命中第 5 条（中心标记1=假且标记2=假）：只拆 L4q2。</summary>
+    public static void L4Q2RuleFiveIsCenterBothFalse()
+    {
+        G5SpecialVerdict verdict = Solve(0x261bd26050UL);
+
+        Assert.Equal(5, verdict.L4Q2Hit);
+        AssertParts(new[] { 2 }, verdict.L4Q2Parts);
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 2)));
+        Assert.True(verdict.Solvable, verdict.Note);
+    }
+
+    /// <summary>L4q2 命中第 6 条（中心标记2=真）：拆 L4q2、L4q3。</summary>
+    public static void L4Q2RuleSixIsCenterMarkTwo()
+    {
+        G5SpecialVerdict verdict = Solve(0xa54bc26050UL);
+
+        Assert.Equal(6, verdict.L4Q2Hit);
+        AssertParts(new[] { 2, 3 }, verdict.L4Q2Parts);
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 2)));
+        Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 3)));
+        Assert.True(verdict.Solvable, verdict.Note);
+    }
+
+    /// <summary>L4q2 命中第 7 条（中心标记1=真）：拆 L4q1、L4q2。</summary>
+    public static void L4Q2RuleSevenIsCenterMarkOne()
     {
         G5SpecialVerdict verdict = Solve(0x68870e2414UL);
 
-        Assert.Equal(3, verdict.L4Q2Hit);
+        Assert.Equal(7, verdict.L4Q2Hit);
         AssertParts(new[] { 1, 2 }, verdict.L4Q2Parts);
         Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 1)));
         Assert.True(verdict.Hybrid.Contains(new G5SpecialCell(4, 2)));
+        Assert.True(verdict.Solvable, verdict.Note);
     }
 
     /// <summary>规范化：同一个图形旋转后，rank / 结论不变，canonical 目标一致。</summary>

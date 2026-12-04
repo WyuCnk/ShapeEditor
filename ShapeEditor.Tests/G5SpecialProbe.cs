@@ -284,11 +284,13 @@ internal static class G5SpecialProbe
         {
             -1 => "未命中（L4q2 为空 / 晶体）",
             0 => "第 0 条（L4q2=顶针 ⇒ 拆 L4q2）",
-            1 => "第 1 条（标记1=假 且 标记2=假 ⇒ 拆 L4q2）",
-            2 => "第 2 条（标记2=真 ⇒ 拆 L4q2、L4q3）",
-            3 => "第 3 条（标记1=真 ⇒ 拆 L4q1、L4q2）",
-            4 => "第 4 条（标记3=真 ⇒ 拆 L4q0、L4q2、L4q3）",
-            5 => "第 5 条（标记4=真 ⇒ 拆 L4q0、L4q1、L4q2）",
+            1 => "第 1 条（L4q1 的标记2=真 ⇒ 拆 L4q1、L4q2）",
+            2 => "第 2 条（L4q3 的标记1=真 ⇒ 拆 L4q2、L4q3）",
+            3 => "第 3 条（标记4=真 ⇒ 拆 L4q0、L4q2、L4q3）",
+            4 => "第 4 条（标记3=真 ⇒ 拆 L4q0、L4q1、L4q2）",
+            5 => "第 5 条（标记1=假 且 标记2=假 ⇒ 拆 L4q2）",
+            6 => "第 6 条（标记2=真 ⇒ 拆 L4q2、L4q3）",
+            7 => "第 7 条（标记1=真 ⇒ 拆 L4q1、L4q2）",
             _ => "（未知）"
         };
     }
@@ -353,7 +355,7 @@ internal static class G5SpecialProbe
         builder.AppendLine();
         builder.AppendLine("== L4q2 命中分布 ==");
 
-        for (int hit = -1; hit <= 5; hit++)
+        for (int hit = -1; hit <= 7; hit++)
         {
             builder.AppendLine($"  {HitText(hit)}  {stats.L4Q2Hits[hit + 1]:N0}");
         }
@@ -396,6 +398,8 @@ internal static class G5SpecialProbe
         builder.AppendLine($"l4q2_3={stats.L4Q2Hits[4]}");
         builder.AppendLine($"l4q2_4={stats.L4Q2Hits[5]}");
         builder.AppendLine($"l4q2_5={stats.L4Q2Hits[6]}");
+        builder.AppendLine($"l4q2_6={stats.L4Q2Hits[7]}");
+        builder.AppendLine($"l4q2_7={stats.L4Q2Hits[8]}");
         builder.AppendLine($"seconds={report.Seconds:F3}");
 
         File.WriteAllText(
@@ -464,7 +468,7 @@ internal static class G5SpecialProbe
         builder.AppendLine("| 命中 | 说明 | 条数 |");
         builder.AppendLine("|---|---|---:|");
 
-        for (int hit = -1; hit <= 5; hit++)
+        for (int hit = -1; hit <= 7; hit++)
         {
             builder.AppendLine(
                 $"| {hit} | {HitText(hit)} | {stats.L4Q2Hits[hit + 1]:N0} |");
@@ -496,7 +500,7 @@ internal static class G5SpecialProbe
         builder.AppendLine("## 说明");
         builder.AppendLine();
         builder.AppendLine("- 失败按卡住的阶段分类：`pin`（真实顶针失败）、`stack`（真实堆回失败 / 料没停回原层）、`compare`（堆回后与目标不一致）。");
-        builder.AppendLine("- L4q2 命中编号：−1 = 未命中（L4q2 为空 / 晶体）；0 = 顶针那条；1–5 = 普通形状的五条。");
+        builder.AppendLine("- L4q2 命中编号：−1 = 未命中（L4q2 为空 / 晶体）；0 = 顶针；1–7 = 普通形状的七条。");
         builder.AppendLine("- 完整失败竖式图见同目录 `failures.md`；机器可读清单见 `failures.csv`。");
 
         File.WriteAllText(
@@ -716,7 +720,7 @@ internal static class G5SpecialProbe
         public long Rank2Fail;
 
         /// <summary>下标 = L4q2 命中编号 + 1；下标 0 = 未命中（−1）。</summary>
-        public readonly long[] L4Q2Hits = new long[7];
+        public readonly long[] L4Q2Hits = new long[9];
 
         public readonly Dictionary<string, long> Stages = new(StringComparer.Ordinal);
     }
