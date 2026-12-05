@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Bitwise;
@@ -159,7 +160,11 @@ internal static class G5Probe
 
         string mode = options.Mode;
 
-        int threads = mode == "failfast" ? 1 : Math.Clamp(options.Threads, 1, 32);
+        // 默认吃满 CPU：failfast 也按批并行（停止语义 = 含失败的第一个批次）。
+        int threads = Math.Clamp(
+            options.Threads > 0 ? options.Threads : Environment.ProcessorCount,
+            1,
+            32);
 
         using ShapeSetBatchStream stream = ShapeSetStore.OpenBatches(file);
 
@@ -203,42 +208,44 @@ internal static class G5Probe
 
             var rows = new Row[count];
 
-            if (threads <= 1)
+            // failfast：任一线程发现"条件表没给出结论"就 Cancel，所有线程尽快退出；
+            // full：正常算完整批。
+            using var batchCancel = new CancellationTokenSource();
+
+            var batchOptions = new ParallelOptions
             {
-                for (int offset = 0; offset < count; offset++)
-                {
-                    rows[offset] = Evaluate(batch[offset], config, set);
+                MaxDegreeOfParallelism = threads,
+                CancellationToken = batchCancel.Token,
+            };
 
-                    if (mode == "failfast" &&
-                        IsConditionFailure(rows[offset].Verdict))
-                    {
-                        // FailFast：命中第一条「条件表没给出结论」的记录就停，后面的不再算。
-                        // （无晶体的 simple 可做 / 不可做是确定结论，不算失败，不在这里停。）
-                        for (int done = 0; done <= offset; done++)
-                        {
-                            Merge(rows[done], index + done, stats, failures, options, ref firstFailure);
-                        }
-
-                        index += offset + 1;
-
-                        goto finished;
-                    }
-                }
-
-                for (int offset = 0; offset < count; offset++)
-                {
-                    Merge(rows[offset], index + offset, stats, failures, options, ref firstFailure);
-                }
-            }
-            else
+            try
             {
                 Parallel.For(
                     0,
                     count,
-                    new ParallelOptions { MaxDegreeOfParallelism = threads },
-                    offset => rows[offset] = Evaluate(batch[offset], config, set));
+                    batchOptions,
+                    (offset, state) =>
+                    {
+                        Row row = Evaluate(batch[offset], config, set);
 
-                for (int offset = 0; offset < count; offset++)
+                        rows[offset] = row;
+
+                        if (mode == "failfast" && IsConditionFailure(row.Verdict))
+                        {
+                            // 记下这一条（含索引），然后让所有线程尽快退出。
+                            batchCancel.Cancel();
+                            state.Stop();
+                        }
+                    });
+            }
+            catch (OperationCanceledException)
+            {
+                // 预期：failfast 命中失败后取消剩余迭代。
+            }
+
+            for (int offset = 0; offset < count; offset++)
+            {
+                if (rows[offset] is not null)
                 {
                     Merge(rows[offset], index + offset, stats, failures, options, ref firstFailure);
                 }
@@ -276,9 +283,14 @@ internal static class G5Probe
                     // 进度写不进去不影响主流程。
                 }
             }
-        }
 
-    finished:
+            // FailFast：这一批里出现「条件表没给出结论」的记录就停；
+            // 批内并行不影响语义，停的位置是「含失败的第一个批次」。
+            if (mode == "failfast" && firstFailure is not null)
+            {
+                break;
+            }
+        }
 
         watch.Stop();
 
