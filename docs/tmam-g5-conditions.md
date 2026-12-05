@@ -1,8 +1,8 @@
 # TMAM-G5 当前条件表（自动生成，随条件更新）
 
-- 条件表：`G5-R32`
+- 条件表：`G5-R33`
 - 数据：4q5l 不可交换数据集（251,177,410 条）
-- 说明：R32：R31 + 抬升规则 7/8 的 L3q0 条件由「=crystal」改为「非空」
+- 说明：R32：R31 + 抬升规则 7/8 的 L3q0 条件由「=crystal」改为「非空」 + C14 ten lift rules
 
 ## 1. 谓词库
 
@@ -151,7 +151,7 @@
 
 ## 3. I4 抬升规则
 
-共 11 条（不分层，按顺序取第一条满足的）。
+共 21 条（不分层，按顺序取第一条满足的）。
 
 | # | 动作 | 条件 |
 |---|---|---|
@@ -166,6 +166,16 @@
 | 9 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 = fillable |
 | 10 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q3 = fillable |
 | 11 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 ≠ fillable ∧ L3:q3 ≠ fillable |
+| 12 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q1 = empty ∧ L2:q2 = empty ∧ L2:q3 = fillable ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧  =  |
+| 13 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q1 = empty ∧ L2:q2 = empty ∧ L3:q1 = empty ∧ L3:q2 = empty ∧ L3:q3 = fillable ∧ L3:q0 ≠ shape ∧ L3:q0 ≠ crystal |
+| 14 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q1 = empty ∧ L2:q1 ≠ empty ∧ L2:q2 = empty ∧ L2:q3 = fillable |
+| 15 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q2 = empty ∧ L2:q1 = empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
+| 16 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q1 = empty ∧ L3:q2 = empty ∧ L2:q1 ≠ empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
+| 17 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q3 = empty ∧ L2:q2 = empty ∧ L2:q3 = fillable ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧  =  |
+| 18 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q3 = empty ∧ L2:q2 = empty ∧ L3:q3 = empty ∧ L3:q2 = empty ∧ L3:q3 = fillable ∧ L3:q0 ≠ shape ∧ L3:q0 ≠ crystal |
+| 19 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q3 = empty ∧ L2:q3 ≠ empty ∧ L2:q2 = empty ∧ L2:q3 = fillable |
+| 20 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q2 = empty ∧ L2:q3 = empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
+| 21 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q3 = empty ∧ L3:q2 = empty ∧ L2:q3 ≠ empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
 
 ## 4. 版本记录（failfast 处理条数）
 

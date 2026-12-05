@@ -1388,6 +1388,100 @@ internal static class G5Tests
         Assert.Equal(CellType.Shape, two.Shape[3, 0].Type);
     }
 
+    /// <summary>
+    /// moves 列表：同一动作里先记源块再统一清空 / 写入，避免同层覆盖；
+    /// 同一象限不同层可以各抬一块。
+    /// </summary>
+    public static void LiftMovesListIsAtomicAndMultiBlock()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        shape[1, 1] = ShapeCell.Shape('A', 'u'); // L1q1
+        shape[2, 1] = ShapeCell.Shape('B', 'u'); // L2q1
+        shape[1, 2] = ShapeCell.Shape('C', 'u'); // L1q2
+
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1, "conditions": [],
+  "action": { "moves": [
+    { "at": "L1:q1", "to": "L2" },
+    { "at": "L2:q1", "to": "L3" },
+    { "at": "L1:q2", "to": "L2" }
+  ] } }
+""");
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(3, result.Moves);
+
+        // 原子抬升：L2q1 收原始 L1q1，L3q1 收原始 L2q1；顺序执行会把 L3q1 变成 A。
+        Assert.Equal('A', result.Shape[2, 1].ShapeCode, "L2q1 应是原始 L1q1");
+        Assert.Equal('B', result.Shape[3, 1].ShapeCode, "L3q1 应是原始 L2q1");
+        Assert.Equal('C', result.Shape[2, 2].ShapeCode, "L2q2 应是原始 L1q2");
+        Assert.Equal(CellType.Empty, result.Shape[1, 1].Type);
+        Assert.Equal(CellType.Empty, result.Shape[1, 2].Type);
+
+        Console.WriteLine("        （moves 原子抬升：" + result.Note + "）");
+    }
+
+    /// <summary>any 条件：组内任一子条件成立即可；全部不成立时规则不命中。</summary>
+    public static void LiftAnyConditionUsesOr()
+    {
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1,
+  "conditions": [
+    { "any": [
+      { "at": "L3:q0", "value": "shape" },
+      { "at": "L3:q0", "value": "crystal" },
+      { "at": "L3:q1", "value": "empty", "negate": true }
+    ] }
+  ],
+  "action": { "moves": [ { "at": "L1:q0", "to": "L2" } ] } }
+""");
+
+        Assert.True(plan.Rules[0].Conditions[0].IsAny, "第一条应是 any 条件");
+
+        var first = new ShapeDocument(5, 4);
+        first[3, 0] = ShapeCell.Shape('A', 'u'); // L3q0 shape ⇒ 第一条子条件成立
+        first[1, 0] = ShapeCell.Shape('B', 'u');
+
+        Assert.True(G5Lifter.Apply(first, plan).Matched, "L3q0 普通 ⇒ any 成立");
+
+        var second = new ShapeDocument(5, 4);
+        second[3, 0] = ShapeCell.Pin(); // 不是 shape / crystal
+        second[3, 1] = ShapeCell.Shape('C', 'u'); // L3q1 非空 ⇒ 第三条子条件成立
+        second[1, 0] = ShapeCell.Shape('B', 'u');
+
+        Assert.True(G5Lifter.Apply(second, plan).Matched, "L3q1 非空 ⇒ any 成立");
+
+        var third = new ShapeDocument(5, 4);
+        third[3, 0] = ShapeCell.Pin();
+        third[1, 0] = ShapeCell.Shape('B', 'u');
+
+        Assert.False(G5Lifter.Apply(third, plan).Matched, "三条都不成立 ⇒ any 不成立");
+    }
+
+    /// <summary>旧 action.lift 映射保持可用。</summary>
+    public static void LegacyLiftMappingStillWorks()
+    {
+        ShapeDocument shape = FromTopDown("....", "....", "T..T", "T..T");
+
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1,
+  "conditions": [ { "at": "L1:q0", "value": "shape" }, { "at": "L1:q3", "value": "shape" } ],
+  "action": { "lift": { "q0": "1to2", "q3": "1to2" } } }
+""");
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(2, result.Moves);
+        Assert.Equal(CellType.Shape, result.Shape[2, 0].Type);
+        Assert.Equal(CellType.Shape, result.Shape[2, 3].Type);
+        Assert.Equal(CellType.Empty, result.Shape[1, 0].Type);
+        Assert.Equal(CellType.Empty, result.Shape[1, 3].Type);
+    }
+
     /// <summary>源块不存在 ⇒ 阶段 lift@qN 失败，而不是假成功。</summary>
     public static void LiftFailsWhenSourceMissing()
     {

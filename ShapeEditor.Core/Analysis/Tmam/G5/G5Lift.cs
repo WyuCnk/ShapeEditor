@@ -4,10 +4,13 @@ using ShapeEditor.Core.Models;
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
 
 /// <summary>
-/// 一条抬升条件：绝对层上的 cellType 断言，或「该格是否可填」（fillable），都可否定。
+/// 一条抬升条件：绝对层上的 cellType 断言、<c>fillable</c> 判定，
+/// 或者多个子条件的 OR（<c>any</c>）。简单条件都可否定。
 /// </summary>
 public sealed class G5LiftCondition
 {
+    private readonly IReadOnlyList<G5LiftCondition>? _alternatives;
+
     public G5LiftCondition(int layer, int part, G5CellPattern value, bool negate)
     {
         Layer = layer;
@@ -26,29 +29,70 @@ public sealed class G5LiftCondition
         IsFillable = true;
     }
 
-    /// <summary>绝对层号（0 起）。</summary>
+    private G5LiftCondition(IReadOnlyList<G5LiftCondition> alternatives)
+    {
+        Layer = -1;
+        Part = -1;
+        Value = G5CellPattern.Any;
+        _alternatives = alternatives;
+    }
+
+    /// <summary>构造一个 OR 条件：任一子条件成立即可。</summary>
+    public static G5LiftCondition Any(IReadOnlyList<G5LiftCondition> alternatives)
+    {
+        if (alternatives is null || alternatives.Count == 0)
+        {
+            throw new ArgumentException("any 条件至少需要一个子条件。", nameof(alternatives));
+        }
+
+        return new G5LiftCondition(alternatives);
+    }
+
+    /// <summary>绝对层号（0 起）；any 条件为 −1。</summary>
     public int Layer { get; }
 
-    /// <summary>象限。</summary>
+    /// <summary>象限；any 条件为 −1。</summary>
     public int Part { get; }
 
-    /// <summary>期望的格子类型（fillable 条件时无意义）。</summary>
+    /// <summary>期望的格子类型（fillable / any 条件时无意义）。</summary>
     public G5CellPattern Value { get; }
 
-    /// <summary>是否取反。</summary>
+    /// <summary>是否取反（仅简单条件）。</summary>
     public bool Negate { get; }
 
     /// <summary>是否是 fillable 条件（而不是 cellType 断言）。</summary>
     public bool IsFillable { get; }
 
-    /// <summary>条件的显示文本。</summary>
-    public string Text => IsFillable
-        ? $"L{Layer}q{Part} {(Negate ? "≠" : "=")} fillable"
-        : $"L{Layer}q{Part} {(Negate ? "≠" : "=")} {G5Patterns.CellChar(Value)}";
+    /// <summary>是否是 any（OR）条件。</summary>
+    public bool IsAny => _alternatives is not null;
 
-    /// <summary>该条件在图形上是否成立。</summary>
+    /// <summary>any 条件的子条件（简单条件为空）。</summary>
+    public IReadOnlyList<G5LiftCondition> Alternatives =>
+        _alternatives ?? Array.Empty<G5LiftCondition>();
+
+    /// <summary>条件的显示文本。</summary>
+    public string Text => IsAny
+        ? "any(" + string.Join(" | ", Alternatives.Select(condition => condition.Text)) + ")"
+        : IsFillable
+            ? $"L{Layer}q{Part} {(Negate ? "≠" : "=")} fillable"
+            : $"L{Layer}q{Part} {(Negate ? "≠" : "=")} {G5Patterns.CellChar(Value)}";
+
+    /// <summary>该条件在图形上是否成立（any 为 OR，简单条件为自身判定）。</summary>
     public bool Holds(ShapeDocument shape)
     {
+        if (_alternatives is not null)
+        {
+            foreach (G5LiftCondition alternative in _alternatives)
+            {
+                if (alternative.Holds(shape))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         if (Layer < 0 || Layer >= shape.LayerCount ||
             Part < 0 || Part >= shape.PartCount)
         {
@@ -116,18 +160,20 @@ public sealed class G5LiftRule
         int order,
         IReadOnlyList<G5LiftCondition>? conditions,
         G5LiftAction? action,
-        string? note)
+        string? note,
+        string? group = null)
     {
         Order = order;
         Conditions = conditions ?? Array.Empty<G5LiftCondition>();
         Action = action ?? new G5LiftAction(null);
         Note = note ?? string.Empty;
+        Group = group ?? string.Empty;
     }
 
     /// <summary>规则号（数组顺序即优先级）。</summary>
     public int Order { get; }
 
-    /// <summary>条件（全部 AND）。</summary>
+    /// <summary>条件（顶层列表全部 AND；其中 any 项内部是 OR）。</summary>
     public IReadOnlyList<G5LiftCondition> Conditions { get; }
 
     /// <summary>抬升动作。</summary>
@@ -136,7 +182,10 @@ public sealed class G5LiftRule
     /// <summary>说明。</summary>
     public string Note { get; }
 
-    /// <summary>条件是否全部成立。</summary>
+    /// <summary>规则分组（例如 C14）；没有分组为空串。</summary>
+    public string Group { get; }
+
+    /// <summary>条件是否全部成立（简单条件 AND；any 条件内部 OR）。</summary>
     public bool Matches(ShapeDocument shape)
     {
         foreach (G5LiftCondition condition in Conditions)
@@ -153,7 +202,9 @@ public sealed class G5LiftRule
     /// <summary>规则文本。</summary>
     public string Describe()
     {
-        return $"order={Order} {Action.Text} if " +
+        string prefix = Group.Length == 0 ? string.Empty : Group + " ";
+
+        return $"{prefix}order={Order} {Action.Text} if " +
                string.Join(" ∧ ", Conditions.Select(condition => condition.Text)) +
                (Note.Length == 0 ? string.Empty : "  // " + Note);
     }
@@ -222,7 +273,8 @@ public sealed class G5LiftPlan
                 order,
                 conditions,
                 action,
-                G5Json.ReadString(item, "note")));
+                G5Json.ReadString(item, "note"),
+                G5Json.ReadString(item, "group")));
         }
 
         return new G5LiftPlan(rules);
@@ -233,6 +285,24 @@ public sealed class G5LiftPlan
         if (element.ValueKind != JsonValueKind.Object)
         {
             throw new FormatException("抬升条件必须是对象（例如 { \"at\": \"L0:q0\", \"value\": \"empty\" }）。");
+        }
+
+        // any：OR 组；子条件各自是简单条件（也允许嵌套 any）。
+        if (element.TryGetProperty("any", out JsonElement anySection))
+        {
+            if (anySection.ValueKind != JsonValueKind.Array)
+            {
+                throw new FormatException("抬升条件的 any 必须是数组。");
+            }
+
+            var alternatives = new List<G5LiftCondition>();
+
+            foreach (JsonElement item in anySection.EnumerateArray())
+            {
+                alternatives.Add(ParseCondition(item));
+            }
+
+            return G5LiftCondition.Any(alternatives);
         }
 
         string? at = G5Json.ReadString(element, "at");
@@ -285,8 +355,51 @@ public sealed class G5LiftPlan
         var moves = new List<G5LiftMove>();
 
         if (!rule.TryGetProperty("action", out JsonElement action) ||
-            action.ValueKind != JsonValueKind.Object ||
-            !action.TryGetProperty("lift", out JsonElement lift) ||
+            action.ValueKind != JsonValueKind.Object)
+        {
+            return new G5LiftAction(moves);
+        }
+
+        // 新格式：action.moves = [ { "at": "L1:q1", "to": "L2" }, ... ]
+        if (action.TryGetProperty("moves", out JsonElement moveList) &&
+            moveList.ValueKind == JsonValueKind.Array)
+        {
+            int position = 0;
+
+            foreach (JsonElement item in moveList.EnumerateArray())
+            {
+                position++;
+
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    throw new FormatException($"moves[{position}] 必须是对象。");
+                }
+
+                string? at = G5Json.ReadString(item, "at");
+                string? toText = G5Json.ReadString(item, "to");
+
+                if (string.IsNullOrWhiteSpace(at) ||
+                    !TryParseAt(at!, out int from, out int part))
+                {
+                    throw new FormatException(
+                        $"moves[{position}].at \"{at}\" 应写成 绝对层:象限（例如 L1:q2）。");
+                }
+
+                if (string.IsNullOrWhiteSpace(toText) ||
+                    !TryParseLayer(toText!, out int to))
+                {
+                    throw new FormatException(
+                        $"moves[{position}].to \"{toText}\" 应写成目标层（例如 L2）。");
+                }
+
+                moves.Add(new G5LiftMove(part, from, to));
+            }
+
+            return new G5LiftAction(moves);
+        }
+
+        // 旧格式：action.lift = { "q0": "0to2", ... }
+        if (!action.TryGetProperty("lift", out JsonElement lift) ||
             lift.ValueKind != JsonValueKind.Object)
         {
             return new G5LiftAction(moves);
@@ -314,6 +427,28 @@ public sealed class G5LiftPlan
         }
 
         return new G5LiftAction(moves);
+    }
+
+    /// <summary>解析目标层：<c>L2</c> 或纯数字 <c>2</c>。</summary>
+    private static bool TryParseLayer(string text, out int layer)
+    {
+        layer = -1;
+
+        string value = text.Trim();
+
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
+        if (value[0] is 'L' or 'l')
+        {
+            return value.Length > 1 &&
+                   int.TryParse(value[1..], out layer) &&
+                   layer >= 0;
+        }
+
+        return int.TryParse(value, out layer) && layer >= 0;
     }
 
     private static bool TryParseAt(string text, out int layer, out int part)
@@ -460,7 +595,20 @@ public static class G5Lifter
 
             ShapeDocument result = shape.Clone();
 
-            int moved = 0;
+            if (rule.Action.Moves.Count == 0)
+            {
+                return new G5LiftResult(
+                    result,
+                    true,
+                    rule,
+                    "lift",
+                    $"抬升命中 order={rule.Order}，但动作里没有要移动的块。",
+                    0);
+            }
+
+            // 逐块：先记下所有源块，再统一清空源、写到目标，
+            // 避免同一动作里「先写目标、后读到刚写进去的块」这类同层覆盖。
+            var sources = new List<(G5LiftMove Move, ShapeCell Cell)>(rule.Action.Moves.Count);
 
             foreach (G5LiftMove move in rule.Action.Moves)
             {
@@ -488,10 +636,20 @@ public static class G5Lifter
                         0);
                 }
 
-                result[move.To, move.Part] = result[move.From, move.Part].Clone();
-                result[move.From, move.Part] = ShapeCell.Empty();
-                moved++;
+                sources.Add((move, shape[move.From, move.Part].Clone()));
             }
+
+            foreach ((G5LiftMove move, _) in sources)
+            {
+                result[move.From, move.Part] = ShapeCell.Empty();
+            }
+
+            foreach ((G5LiftMove move, ShapeCell cell) in sources)
+            {
+                result[move.To, move.Part] = cell.Clone();
+            }
+
+            int moved = sources.Count;
 
             return new G5LiftResult(
                 result,
