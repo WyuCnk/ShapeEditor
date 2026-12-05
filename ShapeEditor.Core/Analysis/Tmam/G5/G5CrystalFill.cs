@@ -344,21 +344,20 @@ public static class G5CrystalFill
             return false;
         }
 
-        // ⑤ 正上方是**原生**晶体、再上面是空 ⇒ 晶体上方空位禁填
-        //    （本次填进去的晶体不算：填充本来就要贴着它们往下走）
-        if (layer + 1 < current.LayerCount &&
-            native[layer + 1, part] &&
-            layer + 2 < current.LayerCount &&
-            current[layer + 2, part].Type == CellType.Empty)
+        // ⑤ 晶体在下方两格（layer-2），中间（layer-1）是空 ⇒ 禁填 layer
+        //    （晶体 Y、Y+1 为空 ⇒ Y+2 及更高都不能填；对目标 X：native[X-2] && X-1 为空）。
+        if (layer - 2 >= 0 &&
+            native[layer - 2, part] &&
+            current[layer - 1, part].Type == CellType.Empty)
         {
             return false;
         }
 
-        // ⑥ 正下方是**原生**晶体、再下面是空 ⇒ 晶体下方空位禁填
-        if (layer - 1 >= 0 &&
-            native[layer - 1, part] &&
-            layer - 2 >= 0 &&
-            current[layer - 2, part].Type == CellType.Empty)
+        // ⑥ 晶体在上方两格（layer+2），中间（layer+1）是空 ⇒ 禁填 layer
+        //    （晶体 Y、Y-1 为空 ⇒ Y-2 及更低都不能填；对目标 X：native[X+2] && X+1 为空）。
+        if (layer + 2 < current.LayerCount &&
+            native[layer + 2, part] &&
+            current[layer + 1, part].Type == CellType.Empty)
         {
             return false;
         }

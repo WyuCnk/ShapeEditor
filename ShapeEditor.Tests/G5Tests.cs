@@ -747,6 +747,33 @@ internal static class G5Tests
     }
 
     /// <summary>
+    /// 禁填 ⑤/⑥ 的位置偏移：晶体在下方两格、中间为空 ⇒ 目标格（上方）不能填。
+    /// 前态 L1q3 是原生晶体、L2q3 是空 ⇒ 下移后的 L2q3（原 L3q3）不应被填。
+    /// </summary>
+    public static void CrystalFillRuleFiveBlocksAboveGap()
+    {
+        ShapeDocument input = FromTopDown(
+            "cT..",
+            "P...",
+            "PTT.",
+            "PP.c",
+            "PP.P");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+
+        // 下移后 L2 = 原 L3；原 L3q3 在「原生晶体 L1q3 + L2q3 空」的禁填范围内。
+        Assert.Equal(
+            CellType.Empty,
+            filled.Shape[2, 3].Type,
+            "原 L3q3（最终 L2q3）应被 ⑤ 禁填，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+
+        Console.WriteLine("        （⑤ 禁填：" + Solver4Text.DescribeTopDown(filled.Shape) + "）");
+    }
+
+    /// <summary>
     /// 环邻接禁填：q3 与 q0 是相邻的（象限环），
     /// 所以 R11 前态的 q3 不能被填（旁边 q0 是原生晶体）。
     /// </summary>

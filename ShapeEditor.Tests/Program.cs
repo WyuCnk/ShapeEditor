@@ -601,6 +601,7 @@ internal static class Program
             ("G5:I4 管线停在 lift", G5Tests.I4PipelineSkeletonStopsAtLift),
             ("G5:填充晶体示例1", G5Tests.CrystalFillMatchesExampleOne),
             ("G5:填充 R31 静态标记 BFS", G5Tests.CrystalFillR31KeepsQ1AndBlocksQ0),
+            ("G5:填充 ⑤ 晶体下方隔空禁填", G5Tests.CrystalFillRuleFiveBlocksAboveGap),
             ("G5:填充环邻接禁填", G5Tests.CrystalFillRespectsRingAdjacency),
             ("G5:填充晶体示例2", G5Tests.CrystalFillMatchesExampleTwo),
             ("G5:填充非主列向下蔓延", G5Tests.CrystalFillSpreadsDownFromNonMainPart),
