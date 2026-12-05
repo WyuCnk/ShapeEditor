@@ -1,8 +1,8 @@
 # TMAM-G5 当前条件表（自动生成，随条件更新）
 
-- 条件表：`G5-R31`
+- 条件表：`G5-R32`
 - 数据：4q5l 不可交换数据集（251,177,410 条）
-- 说明：R31：R30 + L3 末尾新增 C13（q1q2q3 普通 + 标记1&2@q2 均真 + 上层 q0 晶体）
+- 说明：R32：R31 + 抬升规则 7/8 的 L3q0 条件由「=crystal」改为「非空」
 
 ## 1. 谓词库
 
@@ -161,8 +161,8 @@
 | 4 | q0:1to2，q1:1to2 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L1:q1 = shape ∧ L2:q1 = empty ∧ L3:q1 ≠ empty |
 | 5 | q0:1to3，q3:1to3 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L1:q3 = shape ∧ L2:q3 = empty ∧ L3:q3 = empty |
 | 6 | q0:1to3，q1:1to3 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L1:q1 = shape ∧ L2:q1 = empty ∧ L3:q1 = empty |
-| 7 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = crystal ∧ L2:q1 = fillable |
-| 8 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = crystal ∧ L2:q3 = fillable |
+| 7 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 ≠ empty ∧ L2:q1 = fillable |
+| 8 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 ≠ empty ∧ L2:q3 = fillable |
 | 9 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 = fillable |
 | 10 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q3 = fillable |
 | 11 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 ≠ fillable ∧ L3:q3 ≠ fillable |

@@ -178,6 +178,10 @@ internal static class G5Probe
 
         long index = 0;
 
+        long lastProgressIndex = 0;
+
+        TimeSpan lastProgressAt = TimeSpan.Zero;
+
         foreach (ulong[] batch in stream.Batches)
         {
             if (index >= limit || (mode == "failfast" && firstFailure is not null))
@@ -241,6 +245,32 @@ internal static class G5Probe
             }
 
             index += count;
+
+            // 进度行：每 100 万条或每 30 秒往 progress.log 追加一行（后台跑的时候能盯）。
+            if (index - lastProgressIndex >= 1_000_000 ||
+                watch.Elapsed - lastProgressAt >= TimeSpan.FromSeconds(30))
+            {
+                lastProgressIndex = index;
+                lastProgressAt = watch.Elapsed;
+
+                string line =
+                    $"已处理 {stats.Processed:N0} 条；AC {stats.Ac:N0}；simple {stats.Simple:N0}；" +
+                    $"失败 {failures.Count:N0}；用时 {watch.Elapsed.TotalSeconds:F0}s；" +
+                    $"首例 {(firstFailure is null ? "-" : firstFailure.Index.ToString("N0"))}";
+
+                Console.WriteLine(line);
+
+                try
+                {
+                    File.AppendAllText(
+                        Path.Combine(outDir, "progress.log"),
+                        line + Environment.NewLine);
+                }
+                catch (IOException)
+                {
+                    // 进度写不进去不影响主流程。
+                }
+            }
         }
 
     finished:
