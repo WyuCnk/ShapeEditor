@@ -254,8 +254,13 @@ internal static class G5Probe
                 lastProgressAt = watch.Elapsed;
 
                 string line =
-                    $"已处理 {stats.Processed:N0} 条；AC {stats.Ac:N0}；simple {stats.Simple:N0}；" +
-                    $"失败 {failures.Count:N0}；用时 {watch.Elapsed.TotalSeconds:F0}s；" +
+                    $"已处理 {stats.Processed:N0} 条；" +
+                    $"I2 {stats.HitIterations.GetValueOrDefault(G5Iteration.I2):N0}；" +
+                    $"I3 {stats.HitIterations.GetValueOrDefault(G5Iteration.I3):N0}；" +
+                    $"I4 {stats.HitIterations.GetValueOrDefault(G5Iteration.I4):N0}；" +
+                    $"I5 {stats.HitIterations.GetValueOrDefault(G5Iteration.I5):N0}；" +
+                    $"simple {stats.Simple:N0}；失败 {failures.Count:N0}；" +
+                    $"用时 {watch.Elapsed.TotalSeconds:F0}s；" +
                     $"首例 {(firstFailure is null ? "-" : firstFailure.Index.ToString("N0"))}";
 
                 Console.WriteLine(line);
