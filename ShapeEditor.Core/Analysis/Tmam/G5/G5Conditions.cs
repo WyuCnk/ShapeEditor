@@ -377,20 +377,33 @@ public sealed class G5ConditionSet
             : G5LocalKey.Any;
 
         var predicates = new List<string>();
+        var inlinePredicates = new List<G5InlinePredicate>();
 
         if (element.TryGetProperty("predicates", out JsonElement predicateSection) &&
             predicateSection.ValueKind == JsonValueKind.Array)
         {
             foreach (JsonElement item in predicateSection.EnumerateArray())
             {
-                string? id = item.ValueKind == JsonValueKind.String
-                    ? item.GetString()
-                    : item.ToString();
-
-                if (!string.IsNullOrWhiteSpace(id))
+                if (item.ValueKind == JsonValueKind.String)
                 {
-                    predicates.Add(id.Trim());
+                    string? id = item.GetString();
+
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        predicates.Add(id.Trim());
+                    }
+
+                    continue;
                 }
+
+                if (item.ValueKind == JsonValueKind.Object)
+                {
+                    inlinePredicates.Add(G5InlinePredicate.Parse(item));
+                    continue;
+                }
+
+                throw new FormatException(
+                    $"规则 #{position}（层 {layerKey}）的 predicates 里只能是字符串 id 或内联条件对象。");
             }
         }
 
@@ -403,7 +416,8 @@ public sealed class G5ConditionSet
             action,
             G5Json.ReadString(element, "note"),
             G5Json.ReadString(element, "group"),
-            IsTrue(G5Json.ReadString(element, "continue")));
+            IsTrue(G5Json.ReadString(element, "continue")),
+            inlinePredicates);
     }
 
     /// <summary>把 JSON 里的 true / 1 / yes / 是 认成 true。</summary>

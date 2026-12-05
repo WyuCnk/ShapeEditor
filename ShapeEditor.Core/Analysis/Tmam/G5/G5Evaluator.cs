@@ -950,7 +950,7 @@ public sealed class G5Evaluator
     /// <item>拆过但 AC 从未成立 =&gt; 失败阶段 <c>ac-miss</c>，定位在最后一次拆块的层。</item>
     /// </list>
     ///
-    /// <para>底层 L0 留给预留槽位 S1，规则循环到倒数第二层为止（方案 §1）。</para>
+    /// <para>规则循环从 swapOnly 顶层一直下探到 L0（含 L0）。</para>
     /// </summary>
     private G5IterationResult EvaluateStripHybrid(
         ShapeDocument document,
@@ -1007,8 +1007,8 @@ public sealed class G5Evaluator
                 trace: trace);
         }
 
-        // hybrid 层（层初始化就拆掉的）不再查表：从 swapOnly 的顶层开始。
-        for (int layer = pre.SwapOnlyTop; layer >= 1; layer--)
+        // hybrid 层（层初始化就拆掉的）不再查表：从 swapOnly 的顶层开始，一直下探到 L0。
+        for (int layer = pre.SwapOnlyTop; layer >= 0; layer--)
         {
             if (document.IsLayerEmpty(layer))
             {
@@ -1584,6 +1584,12 @@ public sealed class G5Evaluator
             }
 
             hold &= value;
+        }
+
+        // 内联条件（at/value/any/all）与字符串谓词一起做顶层 AND。
+        foreach (G5InlinePredicate inline in rule.InlinePredicates)
+        {
+            hold &= inline.Holds(context);
         }
 
         return hold;

@@ -628,6 +628,8 @@ internal static class Program
             ("G5:没有 continue 时命中即停", G5Tests.WithoutContinueStopsAfterFirstHit),
             ("G5:否定谓词取反", G5Tests.NegatedPredicateInvertsResult),
             ("G5:谓词位置与类型断言", G5Tests.PredicatesReadPositionTypeAndState),
+            ("G5:内联谓词 any/all 与绝对层", G5Tests.InlinePredicatesSupportAnyAllAndAbsoluteLayers),
+            ("G5:I2 下探并命中 L0 规则", G5Tests.I2QueriesAndHitsL0Rule),
             ("G5:反事实提示给谓词翻转", G5Tests.CandidateRulesReportPredicateFlips),
             ("G5:支撑标记按附录 D", G5Tests.SupportFlagsFollowAppendixD),
             ("G5:支撑标记 4 对角右", G5Tests.SupportFlagFourIsMirrored),

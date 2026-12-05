@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using ShapeEditor.Core.Analysis.Production;
 using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Analysis.Tmam.G5;
@@ -1907,6 +1908,112 @@ internal static class G5Tests
             "应给出谓词翻转提示：" + failure.CandidateRules);
 
         Console.WriteLine($"        （反事实提示：{failure.CandidateRules}）");
+    }
+
+    /// <summary>
+    /// 内联谓词：any / all 嵌套 + 绝对层 L4 / 相对层 L-1。
+    /// </summary>
+    public static void InlinePredicatesSupportAnyAllAndAbsoluteLayers()
+    {
+        ShapeDocument shape = FromTopDown(
+            "c...", // L4 q0 晶体
+            "....",
+            "T...", // L2 q0 普通
+            "...P", // L1 q3 顶针
+            "....");
+
+        G5EvalContext context = new(
+            shape,
+            null,
+            1,
+            new[] { true, true, true, true },
+            null);
+
+        using JsonDocument passing = JsonDocument.Parse("""
+{
+  "all": [
+    { "at": "L2:q0", "value": "shape" },
+    { "any": [
+      { "at": "L4:q0", "value": "crystal" },
+      { "at": "L1:q2", "value": "pin" }
+    ] },
+    { "at": "L-1:q3", "value": "empty" }
+  ]
+}
+""");
+
+        G5InlinePredicate pass = G5InlinePredicate.Parse(passing.RootElement);
+
+        Assert.True(pass.Holds(context), "all 内层 any 应成立：" + pass.Text);
+
+        using JsonDocument failing = JsonDocument.Parse("""
+{
+  "all": [
+    { "at": "L2:q0", "value": "shape" },
+    { "any": [
+      { "at": "L4:q1", "value": "crystal" },
+      { "at": "L1:q2", "value": "pin" }
+    ] }
+  ]
+}
+""");
+
+        G5InlinePredicate fail = G5InlinePredicate.Parse(failing.RootElement);
+
+        Assert.False(fail.Holds(context), "两条 any 都不成立：" + fail.Text);
+    }
+
+    /// <summary>I2 循环下探到 L0：L0 规则能命中并进入 hybrid / AC 校验。</summary>
+    public static void I2QueriesAndHitsL0Rule()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "L0",
+  "iteration": {
+    "I2": {
+      "layers": {
+        "L4": { "rules": [ { "order": 1, "key": {}, "action": "strip:0001" } ] },
+        "L3": { "rules": [ { "order": 1, "key": {}, "action": "strip:0001" } ] },
+        "L2": { "rules": [ { "order": 1, "key": {}, "action": "strip:0001" } ] },
+        "L1": { "rules": [ { "order": 1, "key": {}, "action": "strip:0001" } ] },
+        "L0": {
+          "rules": [
+            {
+              "order": 1,
+              "key": { "types": "***P", "enable": "***1" },
+              "predicates": [
+                { "any": [
+                  { "at": "L4:q0", "value": "crystal" },
+                  { "at": "L1:q3", "value": "crystal" }
+                ] }
+              ],
+              "action": "strip:0001"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+""");
+
+        ShapeDocument shape = FromTopDown(
+            "cT..", // L4 q0 晶体
+            "P...",
+            "PP..",
+            "PTT.",
+            "P.PP"); // L0 q3 顶针
+
+        G5Verdict verdict = G5Evaluator.Shared.Solve(shape, set);
+
+        G5IterationResult i2 = verdict.Iterations.First(result => result.Iteration == G5Iteration.I2);
+
+        Assert.True(
+            i2.LayerTrail.Any(facts => facts.Layer == 0),
+            "I2 应查询到 L0");
+        Assert.True(
+            i2.Trace.Any(step => step.Title.StartsWith("L0", StringComparison.Ordinal)),
+            "L0 规则应命中并留下轨迹");
     }
 
     #endregion

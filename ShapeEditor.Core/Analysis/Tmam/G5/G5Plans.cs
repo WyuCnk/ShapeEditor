@@ -14,11 +14,15 @@ public sealed class G5Rule
         G5Action? action,
         string? note,
         string? group = null,
-        bool continueAfterHit = false)
+        bool continueAfterHit = false,
+        IReadOnlyList<G5InlinePredicate>? inlinePredicates = null)
     {
         Order = order;
         Key = key ?? G5LocalKey.Any;
         Predicates = predicates is null ? Array.Empty<string>() : ToArray(predicates);
+        InlinePredicates = inlinePredicates is null
+            ? Array.Empty<G5InlinePredicate>()
+            : ToArray(inlinePredicates);
         Action = action ?? G5Action.Keep;
         Note = note ?? string.Empty;
         Group = string.IsNullOrWhiteSpace(group) ? null : group.Trim();
@@ -33,6 +37,9 @@ public sealed class G5Rule
 
     /// <summary>依赖的谓词编号（全部 AND）。</summary>
     public IReadOnlyList<string> Predicates { get; }
+
+    /// <summary>内联谓词条件（顶层全部 AND；内部可 any / all）。</summary>
+    public IReadOnlyList<G5InlinePredicate> InlinePredicates { get; }
 
     /// <summary>命中后的动作。</summary>
     public G5Action Action { get; }
@@ -55,20 +62,27 @@ public sealed class G5Rule
     /// <summary>规则文本。</summary>
     public string Describe()
     {
-        string predicates = Predicates.Count == 0
+        var predicates = new List<string>(Predicates);
+
+        foreach (G5InlinePredicate inline in InlinePredicates)
+        {
+            predicates.Add(inline.Text);
+        }
+
+        string predicateText = predicates.Count == 0
             ? "-"
-            : string.Join("+", Predicates);
+            : string.Join("+", predicates);
 
         return $"order={Order}" +
                (Group is null ? string.Empty : $" group={Group}") +
                (ContinueAfterHit ? " continue" : string.Empty) +
-               $" key[{Key.Text}] preds[{predicates}] action={Action.Text}" +
+               $" key[{Key.Text}] preds[{predicateText}] action={Action.Text}" +
                (Note.Length == 0 ? string.Empty : " note=" + Note);
     }
 
-    private static string[] ToArray(IReadOnlyList<string> source)
+    private static T[] ToArray<T>(IReadOnlyList<T> source)
     {
-        var result = new string[source.Count];
+        var result = new T[source.Count];
 
         for (int index = 0; index < source.Count; index++)
         {
