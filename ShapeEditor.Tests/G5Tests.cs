@@ -674,6 +674,47 @@ internal static class G5Tests
     }
 
     /// <summary>
+    /// R31 前态（canonical）：静态标记 + BFS 的逐格结果。
+    ///
+    /// <para>fillable 在输入上算一次；BFS 沿 4 邻接走，q1 可以填，q0 在 L1 由
+    /// q1 横向连通填上；L0 永不填。</para>
+    /// </summary>
+    public static void CrystalFillR31KeepsQ1AndBlocksQ0()
+    {
+        ShapeDocument input = FromTopDown(
+            "c...",
+            "TT.T",
+            "...P",
+            "..Pc",
+            "TPPP");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+
+        ShapeDocument expected = FromTopDown(
+            "..c.",
+            "c.c.",
+            "TTcT",
+            "cccP",
+            ".cPc");
+
+        Assert.True(
+            G5Judge.SameStructure(filled.Shape, expected),
+            "R31 前态填充应与期望逐格一致，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+
+        // q1/q2 连通填到 L1；L0 q0 是原图的普通块，永不填。
+        Assert.Equal(CellType.Crystal, filled.Shape[1, 1].Type, "z1q1 应可填");
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 1].Type, "z0q1 应可填");
+        Assert.Equal(CellType.Crystal, filled.Shape[1, 0].Type, "z1q0 由 q1 横向连通填上");
+        Assert.Equal(CellType.Empty, filled.Shape[0, 0].Type, "L0 永不填");
+        Assert.Equal(7, filled.FilledCount, "共填 7 颗（含下移后新顶层那颗）");
+
+        Console.WriteLine("        （R31 填充：" + Solver4Text.DescribeTopDown(filled.Shape) + "）");
+    }
+
+    /// <summary>
     /// 填充晶体（用户确认版）示例 1：未抬升；输入 / 输出逐格一致。
     /// </summary>
     public static void CrystalFillMatchesExampleOne()
@@ -726,7 +767,7 @@ internal static class G5Tests
             "..c.",
             "c.c.",
             "TTcT",
-            ".cc.");
+            ".c..");
 
         Assert.True(
             G5Judge.SameStructure(filled.Shape, expected),
@@ -735,6 +776,9 @@ internal static class G5Tests
 
         // q3 与 q0 相邻：z2 的 q0 是晶体 ⇒ 同层 q3 不能填（结果里 c.c. 的 q3 是空的）。
         Assert.Equal(CellType.Empty, filled.Shape[2, 3].Type, "q0 是晶体 ⇒ 同层 q3 不能填");
+
+        // 统一四邻口径后，z1q2 的左邻 z1q1 是原生晶体 ⇒ 也不能填。
+        Assert.Equal(CellType.Empty, filled.Shape[0, 2].Type, "z1q1 是原生晶体 ⇒ 同层 z1q2 不能填");
 
         Console.WriteLine("        （环邻接禁填：" + Solver4Text.DescribeTopDown(filled.Shape) + "）");
     }
