@@ -6,7 +6,7 @@ namespace ShapeEditor.Core.Analysis.Tmam.G5;
 
 /// <summary>
 /// I2 规则里的内联谓词条件：<c>at</c> + <c>value</c>（可 <c>negate</c>），
-/// 或者 <c>any</c> / <c>all</c> 组（可嵌套）。
+/// 或者 <c>any</c> / <c>all</c> / <c>not</c> 组（可嵌套）。
 ///
 /// <para><c>at</c> 支持绝对层 <c>L4:q0</c>，也支持相对层 <c>L</c> / <c>L-1</c> / <c>L+1</c>。
 /// 越界层按空处理（与谓词库的 cellType 口径一致）。</para>
@@ -20,7 +20,8 @@ public sealed class G5InlinePredicate
     {
         Cell,
         Any,
-        All
+        All,
+        Not
     }
 
     private readonly Kind _kind;
@@ -51,11 +52,12 @@ public sealed class G5InlinePredicate
     {
         Kind.Any => "any(" + string.Join(" | ", _children.Select(child => child.Text)) + ")",
         Kind.All => "all(" + string.Join(" & ", _children.Select(child => child.Text)) + ")",
+        Kind.Not => "not(" + _children[0].Text + ")",
         _ => $"{_at} {(_negate ? "≠" : "=")} " +
              (_fillable ? "fillable" : G5Patterns.CellChar(_value).ToString())
     };
 
-    /// <summary>从 JSON 解析（支持 any / all / 简单条件）。</summary>
+    /// <summary>从 JSON 解析（支持 any / all / not / 简单条件）。</summary>
     public static G5InlinePredicate Parse(JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Object)
@@ -71,6 +73,22 @@ public sealed class G5InlinePredicate
         if (element.TryGetProperty("all", out JsonElement allSection))
         {
             return ParseGroup(Kind.All, allSection);
+        }
+
+        if (element.TryGetProperty("not", out JsonElement notSection))
+        {
+            if (notSection.ValueKind != JsonValueKind.Object)
+            {
+                throw new FormatException("内联谓词的 not 必须是对象（例如 { \"not\": { \"all\": [...] } }）。");
+            }
+
+            return new G5InlinePredicate(
+                Kind.Not,
+                new[] { Parse(notSection) },
+                string.Empty,
+                G5CellPattern.Any,
+                negate: false,
+                fillable: false);
         }
 
         string? at = G5Json.ReadString(element, "at");
@@ -184,6 +202,9 @@ public sealed class G5InlinePredicate
                 }
 
                 return true;
+
+            case Kind.Not:
+                return !_children[0].Holds(context);
 
             default:
                 return HoldsCell(context);

@@ -1990,6 +1990,57 @@ internal static class G5Tests
         Assert.False(fail.Holds(context), "两条 any 都不成立：" + fail.Text);
     }
 
+    /// <summary>内联谓词 not：可包 all/any，真值取反。</summary>
+    public static void InlinePredicateNotNegatesNestedCondition()
+    {
+        ShapeDocument shape = FromTopDown(
+            "c...", // L4 q0 晶体
+            "....",
+            "T...", // L2 q0 普通
+            "...P",
+            "....");
+
+        G5EvalContext context = new(
+            shape,
+            null,
+            1,
+            new[] { true, true, true, true },
+            null);
+
+        using JsonDocument innerTrue = JsonDocument.Parse("""
+{
+  "not": {
+    "all": [
+      { "at": "L2:q0", "value": "shape" },
+      { "any": [
+        { "at": "L4:q0", "value": "crystal" },
+        { "at": "L1:q2", "value": "pin" }
+      ] }
+    ]
+  }
+}
+""");
+
+        G5InlinePredicate notTrue = G5InlinePredicate.Parse(innerTrue.RootElement);
+
+        Assert.False(notTrue.Holds(context), "内层 all/any 成立 ⇒ not 应为 false：" + notTrue.Text);
+
+        using JsonDocument innerFalse = JsonDocument.Parse("""
+{
+  "not": {
+    "any": [
+      { "at": "L4:q1", "value": "crystal" },
+      { "at": "L1:q2", "value": "pin" }
+    ]
+  }
+}
+""");
+
+        G5InlinePredicate notFalse = G5InlinePredicate.Parse(innerFalse.RootElement);
+
+        Assert.True(notFalse.Holds(context), "内层 any 不成立 ⇒ not 应为 true：" + notFalse.Text);
+    }
+
     /// <summary>I2 循环下探到 L0：L0 规则能命中并进入 hybrid / AC 校验。</summary>
     public static void I2QueriesAndHitsL0Rule()
     {
