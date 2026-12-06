@@ -948,6 +948,18 @@ internal static class G5Probe
         HalfWhitelist? halves = LoadHalves(
             string.IsNullOrEmpty(options.File) ? string.Empty : options.File);
 
+        if (options.FillTrace)
+        {
+            ShapeDocument canonical = G5Normalize.ToCanonical(
+                parsed.Document,
+                out int traceRotation);
+
+            Console.WriteLine(
+                $"== FastFill 逐格诊断（canonical，rotation={traceRotation}） ==");
+            Console.WriteLine(G5CrystalFill.FastFillTrace(canonical));
+            Console.WriteLine();
+        }
+
         G5Verdict verdict = G5Evaluator.Shared.Solve(
             parsed.Document,
             set,
@@ -1623,6 +1635,9 @@ internal static class G5Probe
         /// <summary>填充实现：默认 old；fast = 4q5l 打表 FastFill。</summary>
         public G5FillMode FillMode { get; private init; } = G5FillMode.Old;
 
+        /// <summary>单图形模式打印 FastFill 逐格诊断。</summary>
+        public bool FillTrace { get; private init; }
+
         public static Options Parse(string[] args, int start)
         {
             var options = new Options();
@@ -1633,6 +1648,7 @@ internal static class G5Probe
             string outPath = string.Empty;
             string shape = string.Empty;
             string fill = "old";
+            bool fillTrace = false;
             int limit = 0;
             int threads = 0;
             int maxFailures = 100_000;
@@ -1671,6 +1687,10 @@ internal static class G5Probe
 
                     case "--fill":
                         fill = Next(name).Trim().ToLowerInvariant();
+                        break;
+
+                    case "--fill-trace":
+                        fillTrace = true;
                         break;
 
                     case "--out":
@@ -1714,7 +1734,8 @@ internal static class G5Probe
                 MaxFailures = Math.Max(1, maxFailures),
                 Out = outPath,
                 Shape = shape,
-                FillMode = fill == "fast" ? G5FillMode.Fast : G5FillMode.Old
+                FillMode = fill == "fast" ? G5FillMode.Fast : G5FillMode.Old,
+                FillTrace = fillTrace
             };
 
             return options;

@@ -283,12 +283,14 @@ I4:  lift（抬升，TODO）→ fill → pin-stack → compare
 
 #### 4.1.1 打表版 FastFill（4q5l 特化）
 
-`G5CrystalFill.FastFill(shape, part = 2)`：不做去底层 / 下移，直接用绝对层号；
-只支持 5 层 × 4 象限，`part` 固定 q2。`G5Probe` 用 `--fill old|fast` 选择，
-默认仍是 `old`（旧 `Fill` 一行未改，保留作对照）。
+`G5CrystalFill.FastFill(shape, part = 2)`：按表用绝对层号填完后，和旧 `Fill` 一样
+去底层 + 整体下移 + 新顶层 q2 补一颗；只支持 5 层 × 4 象限，`part` 固定 q2。
+`G5Probe` 用 `--fill old|fast` 选择，默认仍是 `old`（旧 `Fill` 一行未改，保留作对照）。
 
-`filledQ` = 本次 FastFill 填进去的晶体，和原生晶体区分。所有 `≠ c` 都读**当前图形**
-（含本次已填的格子）。
+`filledQ` = 本次 FastFill 填进去的晶体，和原生晶体区分。所有 `≠ c` 读**输入图形的
+原生晶体**（与旧 fill 的静态标记一致）；本次填充只通过 `filledQ` 进入支撑条件。
+> 不能用「当前图形（含已填）」读 `≠c`：#7327 上 q3 L1 先填后会把 q2 L1 的右邻
+> 当成晶体，q2 L1 被误判为不填，底行就少了 q2 那颗；反过来先填 q2 也会挡住 q3。
 
 q0 / q1 / q3（三者规则相同，邻居取模 q±1；遍历 L1 → L2 → L3，L0 永不填）：
 
@@ -318,6 +320,15 @@ L4q2 填： L4q2 = 空 ∧ L4q1 ≠ c ∧ L4q3 ≠ c
 L3q2 填： L3q2 = 空 ∧ L3q1 ≠ c ∧ L3q3 ≠ c ∧ L4q2 ∈ filledQ
 L2q2 填： L2q2 = 空 ∧ L2q1 ≠ c ∧ L2q3 ≠ c ∧ L3q2 ∈ filledQ
 L1q2 填： L1q2 = 空 ∧ L1q1 ≠ c ∧ L1q3 ≠ c ∧ L2q2 ∈ filledQ
+```
+
+填完后与旧 fill 一致，继续：
+
+```
+② 去掉最底层、整体下移一层（5 层不变，新 L4 为空）
+③ 在新顶层 q2 再补一颗：套 q2 的 L4 规则
+   （L4q2 = 空 ∧ L4q1 ≠ c ∧ L4q3 ≠ c ⇒ 填 L4q2）
+   不满足就不填，不报失败
 ```
 
 FastFill 不做顶针传播、不做「下移前后处理」；这些是旧 fill 的补丁，新表按上表

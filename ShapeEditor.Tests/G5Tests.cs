@@ -836,7 +836,7 @@ internal static class G5Tests
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
 
         Assert.True(filled.Success, filled.Error);
-        Assert.Equal(CellType.Crystal, filled.Shape[1, 0].Type);
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 0].Type);
     }
 
     /// <summary>FastFill q1 的 L2 命中：L1q1 先被填，L2q1 由 filledQ 接上。</summary>
@@ -850,8 +850,8 @@ internal static class G5Tests
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
 
         Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 1].Type);
         Assert.Equal(CellType.Crystal, filled.Shape[1, 1].Type);
-        Assert.Equal(CellType.Crystal, filled.Shape[2, 1].Type);
     }
 
     /// <summary>FastFill q3 的 L3 命中：L1/L2 由 filledQ 接上，L3q3 继续填。</summary>
@@ -865,9 +865,9 @@ internal static class G5Tests
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
 
         Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 3].Type);
         Assert.Equal(CellType.Crystal, filled.Shape[1, 3].Type);
         Assert.Equal(CellType.Crystal, filled.Shape[2, 3].Type);
-        Assert.Equal(CellType.Crystal, filled.Shape[3, 3].Type);
     }
 
     /// <summary>FastFill q2 的 L4 命中：L4q2 空、左右 q1/q3 不是晶体。</summary>
@@ -876,21 +876,13 @@ internal static class G5Tests
         G5CrystalFillResult filled = G5CrystalFill.FastFill(new ShapeDocument(5, 4));
 
         Assert.True(filled.Success, filled.Error);
-        Assert.Equal(CellType.Crystal, filled.Shape[4, 2].Type);
-        Assert.Equal(4, filled.FilledCount);
-    }
-
-    /// <summary>FastFill q2 的 L3 命中：L4q2 是本次填充，L3q2 继续下填。</summary>
-    public static void FastFillQ2L3()
-    {
-        G5CrystalFillResult filled = G5CrystalFill.FastFill(new ShapeDocument(5, 4));
-
-        Assert.True(filled.Success, filled.Error);
         Assert.Equal(CellType.Crystal, filled.Shape[3, 2].Type);
+        Assert.Equal(CellType.Crystal, filled.Shape[4, 2].Type);
+        Assert.Equal(5, filled.FilledCount);
     }
 
-    /// <summary>FastFill q2 的 L2 命中：L3q2 是本次填充，L2q2 继续下填。</summary>
-    public static void FastFillQ2L2()
+    /// <summary>FastFill q2 的 L3 命中：L4q2 是本次填充，L3q2 继续下填；下移后落在 L2。</summary>
+    public static void FastFillQ2L3()
     {
         G5CrystalFillResult filled = G5CrystalFill.FastFill(new ShapeDocument(5, 4));
 
@@ -898,13 +890,22 @@ internal static class G5Tests
         Assert.Equal(CellType.Crystal, filled.Shape[2, 2].Type);
     }
 
-    /// <summary>FastFill q2 的 L1 命中：L2q2 是本次填充，L1q2 继续下填。</summary>
-    public static void FastFillQ2L1()
+    /// <summary>FastFill q2 的 L2 命中：L3q2 是本次填充，L2q2 继续下填；下移后落在 L1。</summary>
+    public static void FastFillQ2L2()
     {
         G5CrystalFillResult filled = G5CrystalFill.FastFill(new ShapeDocument(5, 4));
 
         Assert.True(filled.Success, filled.Error);
         Assert.Equal(CellType.Crystal, filled.Shape[1, 2].Type);
+    }
+
+    /// <summary>FastFill q2 的 L1 命中：L2q2 是本次填充，L1q2 继续下填；下移后落在 L0。</summary>
+    public static void FastFillQ2L1()
+    {
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(new ShapeDocument(5, 4));
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 2].Type);
     }
 
     /// <summary>阻断 q2 的 L4 起点，避免 q2 列干扰侧列断言。</summary>

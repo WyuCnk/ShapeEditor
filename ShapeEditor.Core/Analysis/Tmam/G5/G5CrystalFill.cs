@@ -94,6 +94,29 @@ public static class G5CrystalFill
     /// </summary>
     public static G5CrystalFillResult FastFill(ShapeDocument shape, int part = 2)
     {
+        return FastFillCore(shape, part, trace: null);
+    }
+
+    /// <summary>FastFill 的逐格诊断文本（单图形调试用）。</summary>
+    public static string FastFillTrace(ShapeDocument shape, int part = 2)
+    {
+        var trace = new List<string>();
+
+        FastFillCore(shape, part, trace);
+
+        return string.Join(Environment.NewLine, trace);
+    }
+
+    private static G5CrystalFillResult FastFillCore(
+        ShapeDocument shape,
+        int part,
+        List<string>? trace)
+    {
+        void Log(string line)
+        {
+            trace?.Add(line);
+        }
+
         if (shape.LayerCount != 5 || shape.PartCount != 4)
         {
             return G5CrystalFillResult.Fail(
@@ -118,10 +141,17 @@ public static class G5CrystalFill
         foreach (int index in SideParts)
         {
             // L1qx
-            if (result[1, index].Type == CellType.Empty &&
-                !IsCrystal(result, 1, index - 1) &&
-                !IsCrystal(result, 1, index + 1) &&
-                result[0, index].Type == CellType.Pin)
+            bool l1Empty = result[1, index].Type == CellType.Empty;
+            bool l1LeftC = IsCrystal(shape, 1, index - 1);
+            bool l1RightC = IsCrystal(shape, 1, index + 1);
+            bool l1Pin = result[0, index].Type == CellType.Pin;
+            bool l1Fill = l1Empty && !l1LeftC && !l1RightC && l1Pin;
+
+            Log(
+                $"L1q{index}: empty={l1Empty}, 左邻原生c={l1LeftC}, 右邻原生c={l1RightC}, " +
+                $"L0=P={l1Pin} ⇒ {(l1Fill ? "填" : "不填")}");
+
+            if (l1Fill)
             {
                 result[1, index] = Crystal();
                 filledQ[1, index] = true;
@@ -129,16 +159,31 @@ public static class G5CrystalFill
             }
 
             // L2qx
-            if (result[2, index].Type == CellType.Empty &&
-                !IsCrystal(result, 2, index - 1) &&
-                !IsCrystal(result, 2, index + 1) &&
-                (filledQ[1, index] ||
-                 (result[1, index].Type == CellType.Shape &&
-                  result[0, index].Type == CellType.Pin) ||
-                 (result[0, index].Type == CellType.Pin &&
-                  result[1, index].Type == CellType.Pin) ||
-                 (result[0, index].Type == CellType.Empty &&
-                  result[1, index].Type == CellType.Shape)))
+            bool l2Empty = result[2, index].Type == CellType.Empty;
+            bool l2LeftC = IsCrystal(shape, 2, index - 1);
+            bool l2RightC = IsCrystal(shape, 2, index + 1);
+
+            bool l2FillSupport = filledQ[1, index];
+            bool l2ShapePin =
+                result[1, index].Type == CellType.Shape &&
+                result[0, index].Type == CellType.Pin;
+            bool l2PinPin =
+                result[0, index].Type == CellType.Pin &&
+                result[1, index].Type == CellType.Pin;
+            bool l2EmptyShape =
+                result[0, index].Type == CellType.Empty &&
+                result[1, index].Type == CellType.Shape;
+
+            bool l2Fill =
+                l2Empty && !l2LeftC && !l2RightC &&
+                (l2FillSupport || l2ShapePin || l2PinPin || l2EmptyShape);
+
+            Log(
+                $"L2q{index}: empty={l2Empty}, 左邻原生c={l2LeftC}, 右邻原生c={l2RightC}, " +
+                $"L1填={l2FillSupport}, T+P={l2ShapePin}, P+P={l2PinPin}, 空+T={l2EmptyShape} " +
+                $"⇒ {(l2Fill ? "填" : "不填")}");
+
+            if (l2Fill)
             {
                 result[2, index] = Crystal();
                 filledQ[2, index] = true;
@@ -164,12 +209,21 @@ public static class G5CrystalFill
                  result[1, index].Type == CellType.Empty &&
                  result[2, index].Type == CellType.Shape);
 
-            if (result[3, index].Type == CellType.Empty &&
-                !IsCrystal(result, 3, index - 1) &&
-                !IsCrystal(result, 3, index + 1) &&
-                !IsCrystal(result, 2, index - 1) &&
-                !IsCrystal(result, 2, index + 1) &&
-                l3Support)
+            bool l3Empty = result[3, index].Type == CellType.Empty;
+            bool l3LeftC = IsCrystal(shape, 3, index - 1);
+            bool l3RightC = IsCrystal(shape, 3, index + 1);
+            bool l3LeftBelowC = IsCrystal(shape, 2, index - 1);
+            bool l3RightBelowC = IsCrystal(shape, 2, index + 1);
+            bool l3Fill =
+                l3Empty && !l3LeftC && !l3RightC &&
+                !l3LeftBelowC && !l3RightBelowC && l3Support;
+
+            Log(
+                $"L3q{index}: empty={l3Empty}, L3左/右原生c={l3LeftC}/{l3RightC}, " +
+                $"L2左/右原生c={l3LeftBelowC}/{l3RightBelowC}, L2填={filledQ[2, index]}, " +
+                $"总支撑={l3Support} ⇒ {(l3Fill ? "填" : "不填")}");
+
+            if (l3Fill)
             {
                 result[3, index] = Crystal();
                 filledQ[3, index] = true;
@@ -178,9 +232,16 @@ public static class G5CrystalFill
         }
 
         // q2：L4 → L3 → L2 → L1（从上往下）。
-        if (result[4, 2].Type == CellType.Empty &&
-            !IsCrystal(result, 4, 1) &&
-            !IsCrystal(result, 4, 3))
+        bool q2L4Empty = result[4, 2].Type == CellType.Empty;
+        bool q2L4LeftC = IsCrystal(shape, 4, 1);
+        bool q2L4RightC = IsCrystal(shape, 4, 3);
+        bool q2L4Fill = q2L4Empty && !q2L4LeftC && !q2L4RightC;
+
+        Log(
+            $"q2 L4: empty={q2L4Empty}, 左/右原生c={q2L4LeftC}/{q2L4RightC} " +
+            $"⇒ {(q2L4Fill ? "填" : "不填")}");
+
+        if (q2L4Fill)
         {
             result[4, 2] = Crystal();
             filledQ[4, 2] = true;
@@ -191,10 +252,17 @@ public static class G5CrystalFill
         {
             int above = layer + 1;
 
-            if (result[layer, 2].Type == CellType.Empty &&
-                !IsCrystal(result, layer, 1) &&
-                !IsCrystal(result, layer, 3) &&
-                filledQ[above, 2])
+            bool q2Empty = result[layer, 2].Type == CellType.Empty;
+            bool q2LeftC = IsCrystal(shape, layer, 1);
+            bool q2RightC = IsCrystal(shape, layer, 3);
+            bool q2AboveFilled = filledQ[above, 2];
+            bool q2Fill = q2Empty && !q2LeftC && !q2RightC && q2AboveFilled;
+
+            Log(
+                $"q2 L{layer}: empty={q2Empty}, 左/右原生c={q2LeftC}/{q2RightC}, " +
+                $"上层 q2 填={q2AboveFilled} ⇒ {(q2Fill ? "填" : "不填")}");
+
+            if (q2Fill)
             {
                 result[layer, 2] = Crystal();
                 filledQ[layer, 2] = true;
@@ -202,11 +270,42 @@ public static class G5CrystalFill
             }
         }
 
+        // ② 去掉最底层、整体下移一层（5 层不变，新 L4 为空）。
+        var shifted = new ShapeDocument(5, 4);
+
+        for (int layer = 0; layer < 4; layer++)
+        {
+            for (int index = 0; index < 4; index++)
+            {
+                shifted[layer, index] = result[layer + 1, index].Clone();
+            }
+        }
+
+        // ③ 新顶层 q2 再补一颗：套 q2 的 L4 规则；不满足就不填（不报失败）。
+        bool topFilled = false;
+
+        bool topEmpty = shifted[4, 2].Type == CellType.Empty;
+        bool topLeftC = IsCrystal(shifted, 4, 1);
+        bool topRightC = IsCrystal(shifted, 4, 3);
+        bool topFill = topEmpty && !topLeftC && !topRightC;
+
+        Log(
+            $"下移后新 L4q2: empty={topEmpty}, 左/右c={topLeftC}/{topRightC} " +
+            $"⇒ {(topFill ? "补 1 颗" : "不补")}");
+
+        if (topFill)
+        {
+            shifted[4, 2] = Crystal();
+            count++;
+            topFilled = true;
+        }
+
         return new G5CrystalFillResult(
             true,
-            result,
+            shifted,
             count,
-            $"FastFill（4q5l 打表）：共 {count} 格（q0/q1/q3 L1→L3，q2 L4→L1）。",
+            $"FastFill（4q5l 打表）：共 {count} 格（q0/q1/q3 L1→L3，q2 L4→L1；" +
+            $"已去底层下移；新顶层 q2 {(topFilled ? "补 1 颗" : "未补")}）。",
             string.Empty);
     }
 
