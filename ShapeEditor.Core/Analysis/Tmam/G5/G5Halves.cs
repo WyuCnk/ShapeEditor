@@ -73,6 +73,45 @@ public sealed class G5HalfResult
 /// </summary>
 public static class G5Halves
 {
+    /// <summary>
+    /// 快速判定「任一方向的两半都在白名单里」，不构造方向对象 / 文本。
+    /// 直接对完整图形查两个半边，供 I2 的 AC 校验热路径用。
+    /// </summary>
+    public static bool IsAc(ShapeDocument shape, HalfWhitelist whitelist)
+    {
+        ShapeDocument padded = Pad(shape, whitelist.Config.Layer, whitelist.Config.Part);
+
+        int parts = padded.PartCount;
+
+        foreach (int start in new[] { 0, 1 })
+        {
+            if (whitelist.ContainsHalf(padded, start % parts) &&
+                whitelist.ContainsHalf(padded, (start + 2) % parts))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>2bit 编码版的 AC 快速判定（图形已是白名单尺寸，不再补层）。</summary>
+    public static bool IsAcValue(ulong value, HalfWhitelist whitelist)
+    {
+        int parts = whitelist.Config.Part;
+
+        foreach (int start in new[] { 0, 1 })
+        {
+            if (whitelist.ContainsHalfValue(value, start % parts) &&
+                whitelist.ContainsHalfValue(value, (start + 2) % parts))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>用白名单对象判定（会自动把层数补齐到白名单的规格）。</summary>
     public static G5HalfResult Check(ShapeDocument shape, HalfWhitelist whitelist)
     {

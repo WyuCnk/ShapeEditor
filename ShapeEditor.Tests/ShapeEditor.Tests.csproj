@@ -16,6 +16,14 @@
 		<IsPackable>false</IsPackable>
 	</PropertyGroup>
 
+	<!--
+	  性能：Server GC 在本工作负载下实测更慢（2M 条 8 线程 146.8s vs 119.7s，
+	  见 artifacts/perf/），因此保持默认工作站 GC；这里显式写 false 防止误改。
+	-->
+	<PropertyGroup Condition="'$(Configuration)' == 'Release'">
+		<ServerGarbageCollection>false</ServerGarbageCollection>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<ProjectReference Include="..\ShapeEditor.Core\ShapeEditor.Core.csproj" />
 		<ProjectReference Include="..\ShapeEditor.Cli\ShapeEditor.Cli.csproj" />

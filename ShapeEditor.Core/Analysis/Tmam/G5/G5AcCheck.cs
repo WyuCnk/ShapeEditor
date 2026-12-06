@@ -54,8 +54,15 @@ public static class G5AcCheck
     public static G5AcResult Check(
         ShapeDocument target,
         G5Precompute pre,
-        HalfWhitelist? halves)
+        HalfWhitelist? halves,
+        bool diagnostics = true)
     {
+        // 批量性能路径：只判 AC，不生成 Text / Diff / 堆回图形，也不克隆 swapOnly。
+        if (!diagnostics)
+        {
+            return CheckFast(target, pre, halves);
+        }
+
         ShapeDocument remainder = pre.BuildSwapOnly();
 
         bool halfOk;
@@ -100,6 +107,36 @@ public static class G5AcCheck
             halfText + "；" + note + (ac ? "；堆回后与目标一致" : "；堆回后不一致"),
             stacked,
             diff);
+    }
+
+    private static G5AcResult CheckFast(
+        ShapeDocument target,
+        G5Precompute pre,
+        HalfWhitelist? halves)
+    {
+        bool fastHalfOk = halves is not null
+            ? G5Halves.IsAcValue(pre.SwapOnlyValue(), halves)
+            : G5Judge.IsAc(pre.BuildSwapOnly());
+
+        if (!fastHalfOk)
+        {
+            return new G5AcResult(false, false, string.Empty, null, string.Empty);
+        }
+
+        if (halves is null || pre.Hybrid.IsEmpty)
+        {
+            // 没有 hybrid ⇒ 堆回是恒等操作。
+            return new G5AcResult(true, true, string.Empty, null, string.Empty);
+        }
+
+        if (!TryStackBack(target, pre.Hybrid, out ShapeDocument? fastStacked, out _))
+        {
+            return new G5AcResult(false, true, string.Empty, null, string.Empty);
+        }
+
+        bool fastAc = G5Judge.SameStructure(target, fastStacked!);
+
+        return new G5AcResult(fastAc, true, string.Empty, null, string.Empty);
     }
 
     /// <summary>

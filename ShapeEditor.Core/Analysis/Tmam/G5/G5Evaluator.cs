@@ -395,7 +395,8 @@ public sealed class G5Evaluator
     public G5Verdict Solve(
         ShapeDocument document,
         G5ConditionSet set,
-        HalfWhitelist? halves = null)
+        HalfWhitelist? halves = null,
+        bool diagnostics = true)
     {
         if (document.PartCount != 4)
         {
@@ -444,12 +445,10 @@ public sealed class G5Evaluator
             switch (iteration)
             {
                 case G5Iteration.I0:
-                    // I0 简单图形（无晶体）：固定判据，不进层表、不算支撑标记。
                     result = EvaluateSimple(canonical);
                     break;
 
                 case G5Iteration.I1:
-                    // I1 初始可交换：固定判据（原图两半直接可交换）。
                     result = EvaluateInitialSwap(canonical);
                     break;
 
@@ -463,12 +462,18 @@ public sealed class G5Evaluator
                         continue;
                     }
 
+                    if (pre is null)
+                    {
+                        pre = G5Precompute.Compute(canonical);
+                    }
+
                     result = EvaluateStripHybrid(
                         canonical,
                         plan,
                         predicates,
-                        pre ??= G5Precompute.Compute(canonical),
-                        halves);
+                        pre,
+                        halves,
+                        diagnostics);
 
                     // 把「已拆集合」传给 I3 / I4（没拆过就是原图）。
                     strippedShape = result.StrippedShape ?? strippedShape;
@@ -476,7 +481,6 @@ public sealed class G5Evaluator
                     break;
 
                 case G5Iteration.I3:
-                    // I3 拆 + 填充 + 顶针/堆叠：管线骨架，填充/顶针两步仍是 TODO。
                     result = EvaluatePipeline(
                         G5Iteration.I3,
                         G5Pipeline.I3,
@@ -489,7 +493,6 @@ public sealed class G5Evaluator
                     break;
 
                 case G5Iteration.I4:
-                    // I4 = I3 + 抬升：抬升那一步仍是 TODO。
                     result = EvaluatePipeline(
                         G5Iteration.I4,
                         G5Pipeline.I4,
@@ -533,8 +536,8 @@ public sealed class G5Evaluator
                     totalAttempts,
                     width,
                     result.Note,
-                    BuildNotes(results),
-                    results,
+                    diagnostics ? BuildNotes(results) : Array.Empty<string>(),
+                    diagnostics ? results : Array.Empty<G5IterationResult>(),
                     null,
                     null,
                     result.Rank,
@@ -557,10 +560,10 @@ public sealed class G5Evaluator
                     totalAttempts,
                     width,
                     result.Note,
-                    BuildNotes(results),
-                    results,
+                    diagnostics ? BuildNotes(results) : Array.Empty<string>(),
+                    diagnostics ? results : Array.Empty<G5IterationResult>(),
                     null,
-                    pre,
+                    diagnostics ? pre : null,
                     result.Rank,
                     rotation);
             }
@@ -601,10 +604,10 @@ public sealed class G5Evaluator
             totalAttempts,
             width,
             reason,
-            BuildNotes(results),
-            results,
+            diagnostics ? BuildNotes(results) : Array.Empty<string>(),
+            diagnostics ? results : Array.Empty<G5IterationResult>(),
             failure,
-            pre,
+            diagnostics ? pre : null,
             0,
             rotation);
     }
@@ -957,7 +960,8 @@ public sealed class G5Evaluator
         G5IterationPlan plan,
         G5PredicateEvaluator predicates,
         G5Precompute pre,
-        HalfWhitelist? halves)
+        HalfWhitelist? halves,
+        bool diagnostics)
     {
         int parts = document.PartCount;
 
@@ -972,8 +976,8 @@ public sealed class G5Evaluator
         LayerProbe? top = null;
         LayerProbe? lastStrip = null;
 
-        var trail = new List<G5KeyFacts>();
-        var trace = new List<G5TraceStep>();
+        var trail = diagnostics ? new List<G5KeyFacts>() : null;
+        var trace = diagnostics ? new List<G5TraceStep>() : null;
 
         string stopReason = string.Empty;
         int stopLayer = -1;
@@ -985,11 +989,11 @@ public sealed class G5Evaluator
          */
         ShapeDocument initialSwapOnly = pre.BuildSwapOnly();
 
-        G5AcResult initialAc = G5AcCheck.Check(document, pre, halves);
+        G5AcResult initialAc = G5AcCheck.Check(document, pre, halves, diagnostics);
 
         if (initialAc.Ac)
         {
-            trace.Add(new G5TraceStep(
+            trace?.Add(new G5TraceStep(
                 "层初始化（拆 0 层）",
                 $"hybrid {hybrid.Count} 格 → {initialAc.Detail}"));
 
@@ -1041,7 +1045,7 @@ public sealed class G5Evaluator
 
             var probe = new LayerProbe(layer, facts, chain, layerPlan, enableSnapshot, context);
 
-            trail.Add(facts);
+            trail?.Add(facts);
 
             top ??= probe;
 
@@ -1051,7 +1055,7 @@ public sealed class G5Evaluator
                     "命中 reject 规则：本图形在当前条件表下不可做。" +
                     (chain.GroupNote.Length > 0 ? "（" + chain.GroupNote + "）" : string.Empty);
 
-                trace.Add(new G5TraceStep($"L{layer} 表命中 {chain.Text}", "reject"));
+                trace?.Add(new G5TraceStep($"L{layer} 表命中 {chain.Text}", "reject"));
 
                 G5FailurePoint failure = BuildFailure(
                     G5Iteration.I2,
@@ -1094,16 +1098,16 @@ public sealed class G5Evaluator
 
                 // 逐层校验：每拆完一层立刻判一次「原图 − 当前 hybrid」是否可交换，
                 // 成立就立即停止返回（不是拆到底才校验）。
-                G5AcResult ac = G5AcCheck.Check(document, pre, halves);
+                G5AcResult ac = G5AcCheck.Check(document, pre, halves, diagnostics);
 
-                trace.Add(new G5TraceStep(
+                trace?.Add(new G5TraceStep(
                     $"L{layer} 表命中 {chain.Text}",
                     $"{DescribeAction(chain)} → hybrid {hybrid.Count} 格 → AC {(ac.Ac ? "是" : "否")}" +
                     (ac.Ac ? string.Empty : "（" + ac.Detail + "）")));
 
                 if (ac.Stacked is not null)
                 {
-                    trace.Add(new G5TraceStep(
+                    trace?.Add(new G5TraceStep(
                         "堆回 hybrid",
                         ac.Detail,
                         ac.Stacked));
@@ -1128,7 +1132,7 @@ public sealed class G5Evaluator
             }
             else
             {
-                trace.Add(new G5TraceStep(
+                trace?.Add(new G5TraceStep(
                     $"L{layer} 表命中 {chain.Text}",
                     $"{DescribeAction(chain)} → hybrid {hybrid.Count} 格 → 不拆"));
             }
@@ -1170,7 +1174,7 @@ public sealed class G5Evaluator
                 $"进入 L{stopLayer} 时 enable 全 0（q1-q3 上方都没拆）⇒ 停止拆层；" +
                 $"先走 {slotText}；已拆集合传给 I3。";
 
-            trace.Add(new G5TraceStep(
+            trace?.Add(new G5TraceStep(
                 $"进入 L{stopLayer} 前剪枝",
                 $"enable 全 0（q1-q3）⇒ 停止拆层；hybrid {hybrid.Count} 格"));
 

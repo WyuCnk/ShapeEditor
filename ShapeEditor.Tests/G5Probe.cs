@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Collections.Concurrent;
 using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Bitwise;
@@ -156,6 +157,12 @@ internal static class G5Probe
 
         FailureRow? firstFailure = null;
 
+        long allocatedBefore = GC.GetTotalAllocatedBytes(precise: false);
+
+        int gen0Before = GC.CollectionCount(0);
+        int gen1Before = GC.CollectionCount(1);
+        int gen2Before = GC.CollectionCount(2);
+
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
         string mode = options.Mode;
@@ -220,27 +227,34 @@ internal static class G5Probe
 
             try
             {
-                Parallel.For(
-                    0,
-                    count,
+                // 块分区（每块 4096 条，块内顺序）：减少 Parallel.For 每项一次委托 +
+                // 调度开销，也避免 65,536 个 Row 同时存活把 ShapeDocument 拖进 gen1/gen2。
+                // 取消只在块边界检查；块内发现 failfast 失败就 Cancel 并退出本块。
+                Parallel.ForEach(
+                    Partitioner.Create(0, count, 4096),
                     batchOptions,
-                    (offset, state) =>
+                    range =>
                     {
-                        Row row = Evaluate(batch[offset], config, set);
+                        batchCancel.Token.ThrowIfCancellationRequested();
 
-                        rows[offset] = row;
-
-                        if (mode == "failfast" && IsConditionFailure(row.Verdict))
+                        for (int offset = range.Item1; offset < range.Item2; offset++)
                         {
-                            // 记下这一条（含索引），然后让所有线程尽快退出。
-                            batchCancel.Cancel();
-                            state.Stop();
+                            Row row = Evaluate(batch[offset], config, set);
+
+                            rows[offset] = row;
+
+                            if (mode == "failfast" && IsConditionFailure(row.Verdict))
+                            {
+                                // 记下这一条（含索引），然后让所有块尽快退出。
+                                batchCancel.Cancel();
+                                return;
+                            }
                         }
                     });
             }
             catch (OperationCanceledException)
             {
-                // 预期：failfast 命中失败后取消剩余迭代。
+                // 预期：failfast 命中失败后取消剩余块。
             }
 
             for (int offset = 0; offset < count; offset++)
@@ -296,6 +310,8 @@ internal static class G5Probe
 
         double seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.001);
 
+        long allocatedBytes = GC.GetTotalAllocatedBytes(precise: false) - allocatedBefore;
+
         RunReport report = new()
         {
             Set = set,
@@ -312,7 +328,11 @@ internal static class G5Probe
             Stats = stats,
             Failures = failures,
             FirstFailure = firstFailure,
-            Seconds = seconds
+            Seconds = seconds,
+            AllocatedBytes = allocatedBytes,
+            Gen0 = GC.CollectionCount(0) - gen0Before,
+            Gen1 = GC.CollectionCount(1) - gen1Before,
+            Gen2 = GC.CollectionCount(2) - gen2Before
         };
 
         WriteRunLog(report);
@@ -363,9 +383,26 @@ internal static class G5Probe
     {
         ShapeDocument document = ShapeBridge.ToDocument(value, config);
 
-        G5Verdict verdict = G5Evaluator.Shared.Solve(document, set, _halves);
+        // 批量路径不要诊断对象（trace / notes / Pre）：成功时只留结论；
+        // 失败很少，命中失败后再用完整诊断重算一次，保证 failures.md 的轨迹不变。
+        G5Verdict verdict = G5Evaluator.Shared.Solve(
+            document,
+            set,
+            _halves,
+            diagnostics: false);
 
-        return new Row(value, document, verdict);
+        bool failed = verdict.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
+
+        if (failed)
+        {
+            verdict = G5Evaluator.Shared.Solve(
+                document,
+                set,
+                _halves,
+                diagnostics: true);
+        }
+
+        return new Row(value, failed ? document : null, verdict);
     }
 
     /// <summary>
@@ -714,6 +751,11 @@ internal static class G5Probe
         builder.AppendLine($"firstFailureIndex={(report.FirstFailure?.Index ?? -1)}");
         builder.AppendLine($"firstFailureHex={report.FirstFailure?.Hex ?? "-"}");
         builder.AppendLine($"seconds={report.Seconds:F3}");
+        builder.AppendLine($"allocated_bytes={report.AllocatedBytes}");
+        builder.AppendLine($"allocated_per_record={report.AllocatedBytes / Math.Max(1, report.Stats.Processed)}");
+        builder.AppendLine($"gc_gen0={report.Gen0}");
+        builder.AppendLine($"gc_gen1={report.Gen1}");
+        builder.AppendLine($"gc_gen2={report.Gen2}");
 
         builder.AppendLine();
         builder.AppendLine("失败清单（人读）：failures.md（竖式图 + 支撑标记）");
@@ -1005,6 +1047,10 @@ internal static class G5Probe
         builder.AppendLine($"- 数据：`{report.File}`（{report.Config.Layer}x{report.Config.Part}，{report.FileCount:N0} 条）");
         builder.AppendLine($"- 模式：{report.Mode}；线程 {report.Threads}；产物目录 `{report.OutDir}`");
         builder.AppendLine($"- 用时：{report.Seconds:F1} s；吞吐 {stats.Processed / Math.Max(report.Seconds, 0.001):N0} 条/秒");
+        builder.AppendLine(
+            $"- 分配：{report.AllocatedBytes / 1024.0 / 1024.0:F1} MiB" +
+            $"（{report.AllocatedBytes / Math.Max(1, stats.Processed)} B/条）；" +
+            $"GC {report.Gen0}/{report.Gen1}/{report.Gen2}");
         builder.AppendLine();
 
         builder.AppendLine("## 判定分布");
@@ -1345,6 +1391,10 @@ internal static class G5Probe
             $"  处理 {stats.Processed:N0} 条；AC 命中 {stats.Ac:N0}；" +
             $"simple 可做 {stats.Simple:N0}；simple 不可做 {stats.Unsolvable:N0}；" +
             $"失败 {stats.Failed:N0}；超出范围 {stats.Unsupported:N0}；用时 {report.Seconds:F1}s");
+        Console.WriteLine(
+            $"  分配 {report.AllocatedBytes / 1024.0 / 1024.0:F1} MiB" +
+            $"（{report.AllocatedBytes / Math.Max(1, stats.Processed)} B/条）；" +
+            $"GC {report.Gen0}/{report.Gen1}/{report.Gen2}");
         Console.WriteLine($"  产物目录 {report.OutDir}");
 
         if (report.FirstFailure is { } first)
@@ -1374,7 +1424,7 @@ internal static class G5Probe
     /// <summary>一条数据记录（最近一次判定的结果）。</summary>
     private sealed class Row
     {
-        public Row(ulong value, ShapeDocument document, G5Verdict verdict)
+        public Row(ulong value, ShapeDocument? document, G5Verdict verdict)
         {
             Value = value;
             Document = document;
@@ -1383,7 +1433,8 @@ internal static class G5Probe
 
         public ulong Value { get; }
 
-        public ShapeDocument Document { get; }
+        /// <summary>成功路径为 null（不把 ShapeDocument 留在 Row 里）；失败时保留给 failures.md。</summary>
+        public ShapeDocument? Document { get; }
 
         public G5Verdict Verdict { get; }
     }
@@ -1394,13 +1445,13 @@ internal static class G5Probe
         public FailureRow(long index, Row row, G5FailurePoint? point)
         {
             Index = index;
-            Document = row.Document;
+            Document = row.Document!;
             Verdict = row.Verdict;
             Point = point;
             Hex = row.Value.ToString("X16", CultureInfo.InvariantCulture);
             ShortCode = ShapeBridge.ToShortCode(
                 row.Value,
-                new ShapeConfig(row.Document.LayerCount, row.Document.PartCount));
+                new ShapeConfig(row.Document!.LayerCount, row.Document.PartCount));
         }
 
         public long Index { get; }
@@ -1530,6 +1581,14 @@ internal static class G5Probe
         public required FailureRow? FirstFailure { get; init; }
 
         public required double Seconds { get; init; }
+
+        public required long AllocatedBytes { get; init; }
+
+        public required int Gen0 { get; init; }
+
+        public required int Gen1 { get; init; }
+
+        public required int Gen2 { get; init; }
     }
 
     /// <summary>命令行参数。</summary>
@@ -1543,7 +1602,7 @@ internal static class G5Probe
 
         public int Limit { get; private init; }
 
-        public int Threads { get; private init; } = 1;
+        public int Threads { get; private init; }
 
         public int MaxFailures { get; private init; } = 100_000;
 
@@ -1561,7 +1620,7 @@ internal static class G5Probe
             string outPath = string.Empty;
             string shape = string.Empty;
             int limit = 0;
-            int threads = 1;
+            int threads = 0;
             int maxFailures = 100_000;
 
             for (int index = start; index < args.Length; index++)
@@ -1628,7 +1687,7 @@ internal static class G5Probe
                 Conditions = conditions,
                 Mode = mode,
                 Limit = Math.Max(0, limit),
-                Threads = Math.Max(1, threads),
+                Threads = threads,
                 MaxFailures = Math.Max(1, maxFailures),
                 Out = outPath,
                 Shape = shape

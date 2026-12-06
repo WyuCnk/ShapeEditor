@@ -1,4 +1,6 @@
 using ShapeEditor.Core.Analysis.Production;
+using ShapeEditor.Core.Bitwise;
+using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
@@ -267,6 +269,7 @@ public sealed class G5Precompute
     private readonly bool[] _hybridLayer;
     private readonly G5SupportFlags[,] _supports;
     private readonly ShapeDocument _initialSwapOnly;
+    private readonly ulong _targetValue;
     private int? _swappableLayer;
 
     private G5Precompute(
@@ -296,10 +299,41 @@ public sealed class G5Precompute
         MainCrystalTowerPart = mainCrystalTowerPart;
         MainPart = mainPart;
         TopCrystalMask = BuildTopCrystalMask(shape, topLayer);
+        _targetValue = ShapeBridge.ToValue(
+            shape,
+            new ShapeConfig(shape.LayerCount, shape.PartCount));
     }
 
     /// <summary>原图（只读使用，求值器不会改它）。</summary>
     public ShapeDocument Shape => _shape;
+
+    /// <summary>原图的 2bit 编码（只需一次编码，供 AC 快速路径扣 hybrid）。</summary>
+    public ulong TargetValue => _targetValue;
+
+    /// <summary>
+    /// swapOnly 的 2bit 编码：原图扣掉当前 hybrid 的格子。
+    /// 供 AC 快速路径使用，不克隆 ShapeDocument。
+    /// </summary>
+    public ulong SwapOnlyValue()
+    {
+        ulong value = _targetValue;
+        int parts = _shape.PartCount;
+
+        for (int layer = 0; layer < _shape.LayerCount; layer++)
+        {
+            for (int part = 0; part < parts; part++)
+            {
+                if (!Hybrid.Contains(layer, part))
+                {
+                    continue;
+                }
+
+                value &= ~(3UL << ((layer * parts + part) * 2));
+            }
+        }
+
+        return value;
+    }
 
     /// <summary>最高非空层（0 起）；全空 −1。</summary>
     public int TopLayer { get; }

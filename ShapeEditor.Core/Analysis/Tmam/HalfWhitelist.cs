@@ -129,6 +129,73 @@ public sealed class HalfWhitelist
     }
 
     /// <summary>
+    /// 直接从<b>完整图形</b>取「start 起的两个象限」查白名单，不创建半边文档。
+    /// 性能路径：I2 的 AC 校验每次都会查两半，避免每层克隆 4 个 ShapeDocument。
+    /// </summary>
+    public bool ContainsHalf(ShapeDocument shape, int start)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+
+        if (shape.LayerCount != Config.Layer ||
+            shape.PartCount != Config.Part)
+        {
+            throw new InvalidOperationException(
+                $"图形尺寸 {shape.LayerCount}x{shape.PartCount} 与白名单 " +
+                $"{Config.Layer}x{Config.Part} 不一致，无法查表。");
+        }
+
+        ulong value = ShapeBridge.ToValue(shape, Config);
+
+        return ContainsHalfValue(value, start);
+    }
+
+    /// <summary>
+    /// 直接对完整图形的 2bit 编码查「start 起的两个象限」。
+    /// 供批量 AC 快速路径使用（不构造 ShapeDocument）。
+    /// </summary>
+    public bool ContainsHalfValue(ulong fullValue, int start)
+    {
+        ulong value = fullValue & HalfPairMask(start);
+
+        int offset = ((start % Config.Part) + Config.Part) % Config.Part;
+
+        if (offset != 0)
+        {
+            value = ShapeValueOps.RotateValue(value, offset, Config);
+        }
+
+        if ((value & ~_q01Mask) != 0)
+        {
+            throw new InvalidOperationException(
+                $"半边内容不在象限 {start} 起的两个象限内，无法按 halves.bin 的朝向查表。");
+        }
+
+        ulong key = ShapeValueOps.EquivalentHalveValue(value, Config, _masks);
+
+        // 热路径不更新 _hits/_misses：Interlocked 在 8 线程下是共享缓存行，
+        // 每条图形查 2–4 次会变成串行瓶颈。计数只保留在非热路径 Contains 里。
+        return _values.Contains(key);
+    }
+
+    /// <summary>完整图形里「start 起的两个象限」的 2bit 掩码。</summary>
+    private ulong HalfPairMask(int start)
+    {
+        ulong mask = 0;
+
+        for (int layer = 0; layer < Config.Layer; layer++)
+        {
+            for (int offset = 0; offset < 2; offset++)
+            {
+                int part = ((start + offset) % Config.Part + Config.Part) % Config.Part;
+
+                mask |= 3UL << ((layer * Config.Part + part) * 2);
+            }
+        }
+
+        return mask;
+    }
+
+    /// <summary>
     /// 把半边编码成表里的 key：
     /// 4qHl 网格编码 → 按 <paramref name="start"/> 转回 q0/q1 →
     /// <see cref="ShapeValueOps.EquivalentHalveValue"/>（原值与左右翻转值取最小）。
