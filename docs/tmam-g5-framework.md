@@ -281,6 +281,48 @@ I4:  lift（抬升，TODO）→ fill → pin-stack → compare
 5. 若原生晶体上方相邻为空，则该空**上方**均不能填；
 6. 若原生晶体下方相邻为空，则该空**下方**均不能填。
 
+#### 4.1.1 打表版 FastFill（4q5l 特化）
+
+`G5CrystalFill.FastFill(shape, part = 2)`：不做去底层 / 下移，直接用绝对层号；
+只支持 5 层 × 4 象限，`part` 固定 q2。`G5Probe` 用 `--fill old|fast` 选择，
+默认仍是 `old`（旧 `Fill` 一行未改，保留作对照）。
+
+`filledQ` = 本次 FastFill 填进去的晶体，和原生晶体区分。所有 `≠ c` 都读**当前图形**
+（含本次已填的格子）。
+
+q0 / q1 / q3（三者规则相同，邻居取模 q±1；遍历 L1 → L2 → L3，L0 永不填）：
+
+```
+L1qx 填： L1qx = 空 ∧ L1q(x+1) ≠ c ∧ L1q(x−1) ≠ c ∧ L0qx = P
+
+L2qx 填： L2qx = 空 ∧ L2q(x+1) ≠ c ∧ L2q(x−1) ≠ c ∧
+          ( L1qx ∈ filledQ
+            ∨ (L1qx = T ∧ L0qx = P)
+            ∨ (L0qx = P ∧ L1qx = P)
+            ∨ (L0qx = 空 ∧ L1qx = T) )
+
+L3qx 填： L3qx = 空 ∧ L3q(x+1) ≠ c ∧ L3q(x−1) ≠ c ∧
+          ( L2qx ∈ filledQ
+            ∨ (L2qx = T ∧ L1qx = T ∧ L0qx = P)
+            ∨ (L2qx = T ∧ L1qx = P ∧ L0qx = P)
+            ∨ (L0qx = P ∧ L1qx = P ∧ L2qx = P)
+            ∨ (L0qx = 空 ∧ L1qx = T ∧ L2qx = T)
+            ∨ (L0qx = 空 ∧ L1qx = 空 ∧ L2qx = T) )
+          ∧ L2q(x+1) ≠ c ∧ L2q(x−1) ≠ c
+```
+
+q2（从上往下：L4 → L3 → L2 → L1）：
+
+```
+L4q2 填： L4q2 = 空 ∧ L4q1 ≠ c ∧ L4q3 ≠ c
+L3q2 填： L3q2 = 空 ∧ L3q1 ≠ c ∧ L3q3 ≠ c ∧ L4q2 ∈ filledQ
+L2q2 填： L2q2 = 空 ∧ L2q1 ≠ c ∧ L2q3 ≠ c ∧ L3q2 ∈ filledQ
+L1q2 填： L1q2 = 空 ∧ L1q1 ≠ c ∧ L1q3 ≠ c ∧ L2q2 ∈ filledQ
+```
+
+FastFill 不做顶针传播、不做「下移前后处理」；这些是旧 fill 的补丁，新表按上表
+自然涵盖。尺寸不是 5×4 或 `part != 2` 时返回失败并说明原因。
+
 ### 4.2 规范化（最高晶体旋到 q0）
 
 分析前先把「最高晶体所在象限」旋到 q0：

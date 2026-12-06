@@ -194,6 +194,9 @@ public sealed class G5PipelineContext
     /// <summary>半边白名单（I3 / I4 的成功判据；null = 没加载）。</summary>
     public HalfWhitelist? Halves { get; init; }
 
+    /// <summary>填充实现（Old = 通用 fill；Fast = 4q5l 打表 FastFill）。</summary>
+    public G5FillMode FillMode { get; init; } = G5FillMode.Old;
+
     /// <summary>管线轨迹：每一步的图形（给 failures.md / 单图形模式用）。</summary>
     public List<G5TraceStep> Trace { get; } = new();
 
@@ -333,7 +336,9 @@ public sealed class G5FillCrystalsStage : G5PipelineStage
             return G5StageResult.Ok(Name, "没有晶体 ⇒ 跳过填充晶体。", context.Current);
         }
 
-        G5CrystalFillResult filled = G5CrystalFill.Fill(context.Current, part.Value);
+        G5CrystalFillResult filled = context.FillMode == G5FillMode.Fast
+            ? G5CrystalFill.FastFill(context.Current, part.Value)
+            : G5CrystalFill.Fill(context.Current, part.Value);
 
         if (!filled.Success)
         {

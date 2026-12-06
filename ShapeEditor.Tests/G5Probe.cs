@@ -105,8 +105,12 @@ internal static class G5Probe
 
     private static HalfWhitelist? _halves;
 
+    private static G5FillMode _fillMode = G5FillMode.Old;
+
     private static int Run(Options options)
     {
+        _fillMode = options.FillMode;
+
         if (!string.IsNullOrEmpty(options.Shape))
         {
             return RunSingle(options);
@@ -389,7 +393,8 @@ internal static class G5Probe
             document,
             set,
             _halves,
-            diagnostics: false);
+            diagnostics: false,
+            fillMode: _fillMode);
 
         bool failed = verdict.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
 
@@ -399,7 +404,8 @@ internal static class G5Probe
                 document,
                 set,
                 _halves,
-                diagnostics: true);
+                diagnostics: true,
+                fillMode: _fillMode);
         }
 
         return new Row(value, failed ? document : null, verdict);
@@ -942,7 +948,11 @@ internal static class G5Probe
         HalfWhitelist? halves = LoadHalves(
             string.IsNullOrEmpty(options.File) ? string.Empty : options.File);
 
-        G5Verdict verdict = G5Evaluator.Shared.Solve(parsed.Document, set, halves);
+        G5Verdict verdict = G5Evaluator.Shared.Solve(
+            parsed.Document,
+            set,
+            halves,
+            fillMode: options.FillMode);
 
         string text = DescribeSingle(code, parsed.Document, verdict);
 
@@ -1610,6 +1620,9 @@ internal static class G5Probe
 
         public string Shape { get; private init; } = string.Empty;
 
+        /// <summary>填充实现：默认 old；fast = 4q5l 打表 FastFill。</summary>
+        public G5FillMode FillMode { get; private init; } = G5FillMode.Old;
+
         public static Options Parse(string[] args, int start)
         {
             var options = new Options();
@@ -1619,6 +1632,7 @@ internal static class G5Probe
             string mode = "failfast";
             string outPath = string.Empty;
             string shape = string.Empty;
+            string fill = "old";
             int limit = 0;
             int threads = 0;
             int maxFailures = 100_000;
@@ -1655,6 +1669,10 @@ internal static class G5Probe
                         mode = Next(name).Trim().ToLowerInvariant();
                         break;
 
+                    case "--fill":
+                        fill = Next(name).Trim().ToLowerInvariant();
+                        break;
+
                     case "--out":
                         outPath = Next(name);
                         break;
@@ -1681,6 +1699,11 @@ internal static class G5Probe
                 throw new FormatException($"--mode 只能是 failfast 或 full（当前 {mode}）。");
             }
 
+            if (fill is not ("old" or "fast"))
+            {
+                throw new FormatException($"--fill 只能是 old 或 fast（当前 {fill}）。");
+            }
+
             options = new Options
             {
                 File = file,
@@ -1690,7 +1713,8 @@ internal static class G5Probe
                 Threads = threads,
                 MaxFailures = Math.Max(1, maxFailures),
                 Out = outPath,
-                Shape = shape
+                Shape = shape,
+                FillMode = fill == "fast" ? G5FillMode.Fast : G5FillMode.Old
             };
 
             return options;

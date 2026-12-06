@@ -396,7 +396,8 @@ public sealed class G5Evaluator
         ShapeDocument document,
         G5ConditionSet set,
         HalfWhitelist? halves = null,
-        bool diagnostics = true)
+        bool diagnostics = true,
+        G5FillMode fillMode = G5FillMode.Old)
     {
         if (document.PartCount != 4)
         {
@@ -488,7 +489,8 @@ public sealed class G5Evaluator
                         strippedShape ?? canonical,
                         pre,
                         plan,
-                        halves);
+                        halves,
+                        fillMode);
 
                     break;
 
@@ -500,7 +502,8 @@ public sealed class G5Evaluator
                         strippedShape ?? canonical,
                         pre,
                         plan,
-                        halves);
+                        halves,
+                        fillMode);
 
                     break;
 
@@ -754,7 +757,8 @@ public sealed class G5Evaluator
         ShapeDocument current,
         G5Precompute? pre,
         G5IterationPlan? plan,
-        HalfWhitelist? halves)
+        HalfWhitelist? halves,
+        G5FillMode fillMode)
     {
         var context = new G5PipelineContext(
             iteration,
@@ -764,7 +768,8 @@ public sealed class G5Evaluator
             pre?.Stack,
             plan?.LiftPlan)
         {
-            Halves = halves
+            Halves = halves,
+            FillMode = fillMode
         };
 
         G5PipelineResult result = pipeline.Run(context);

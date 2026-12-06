@@ -2,6 +2,13 @@ using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
 
+/// <summary>填充实现选择：旧通用 fill / 4q5l 打表 FastFill。</summary>
+public enum G5FillMode
+{
+    Old,
+    Fast
+}
+
 /// <summary>填充晶体的结果。</summary>
 public sealed class G5CrystalFillResult
 {
@@ -79,6 +86,142 @@ public sealed class G5CrystalFillResult
 /// </summary>
 public static class G5CrystalFill
 {
+    private static readonly int[] SideParts = { 0, 1, 3 };
+
+    /// <summary>
+    /// 4q5l 打表版 FastFill：不做去底层 / 下移，直接用绝对层号；
+    /// q0/q1/q3 从 L1→L3，q2 从 L4→L1。旧 <see cref="Fill"/> 保留作对照。
+    /// </summary>
+    public static G5CrystalFillResult FastFill(ShapeDocument shape, int part = 2)
+    {
+        if (shape.LayerCount != 5 || shape.PartCount != 4)
+        {
+            return G5CrystalFillResult.Fail(
+                shape,
+                $"FastFill 只支持 4q5l（当前 {shape.PartCount}q{shape.LayerCount}l）。");
+        }
+
+        if (part != 2)
+        {
+            return G5CrystalFillResult.Fail(
+                shape,
+                $"FastFill 只支持主列 q2（当前 q{part}）。");
+        }
+
+        ShapeDocument result = shape.Clone();
+
+        var filledQ = new bool[5, 4];
+
+        int count = 0;
+
+        // q0 / q1 / q3：L1 → L2 → L3（从下往上）；L0 永不填。
+        foreach (int index in SideParts)
+        {
+            // L1qx
+            if (result[1, index].Type == CellType.Empty &&
+                !IsCrystal(result, 1, index - 1) &&
+                !IsCrystal(result, 1, index + 1) &&
+                result[0, index].Type == CellType.Pin)
+            {
+                result[1, index] = Crystal();
+                filledQ[1, index] = true;
+                count++;
+            }
+
+            // L2qx
+            if (result[2, index].Type == CellType.Empty &&
+                !IsCrystal(result, 2, index - 1) &&
+                !IsCrystal(result, 2, index + 1) &&
+                (filledQ[1, index] ||
+                 (result[1, index].Type == CellType.Shape &&
+                  result[0, index].Type == CellType.Pin) ||
+                 (result[0, index].Type == CellType.Pin &&
+                  result[1, index].Type == CellType.Pin) ||
+                 (result[0, index].Type == CellType.Empty &&
+                  result[1, index].Type == CellType.Shape)))
+            {
+                result[2, index] = Crystal();
+                filledQ[2, index] = true;
+                count++;
+            }
+
+            // L3qx
+            bool l3Support =
+                filledQ[2, index] ||
+                (result[2, index].Type == CellType.Shape &&
+                 result[1, index].Type == CellType.Shape &&
+                 result[0, index].Type == CellType.Pin) ||
+                (result[2, index].Type == CellType.Shape &&
+                 result[1, index].Type == CellType.Pin &&
+                 result[0, index].Type == CellType.Pin) ||
+                (result[0, index].Type == CellType.Pin &&
+                 result[1, index].Type == CellType.Pin &&
+                 result[2, index].Type == CellType.Pin) ||
+                (result[0, index].Type == CellType.Empty &&
+                 result[1, index].Type == CellType.Shape &&
+                 result[2, index].Type == CellType.Shape) ||
+                (result[0, index].Type == CellType.Empty &&
+                 result[1, index].Type == CellType.Empty &&
+                 result[2, index].Type == CellType.Shape);
+
+            if (result[3, index].Type == CellType.Empty &&
+                !IsCrystal(result, 3, index - 1) &&
+                !IsCrystal(result, 3, index + 1) &&
+                !IsCrystal(result, 2, index - 1) &&
+                !IsCrystal(result, 2, index + 1) &&
+                l3Support)
+            {
+                result[3, index] = Crystal();
+                filledQ[3, index] = true;
+                count++;
+            }
+        }
+
+        // q2：L4 → L3 → L2 → L1（从上往下）。
+        if (result[4, 2].Type == CellType.Empty &&
+            !IsCrystal(result, 4, 1) &&
+            !IsCrystal(result, 4, 3))
+        {
+            result[4, 2] = Crystal();
+            filledQ[4, 2] = true;
+            count++;
+        }
+
+        for (int layer = 3; layer >= 1; layer--)
+        {
+            int above = layer + 1;
+
+            if (result[layer, 2].Type == CellType.Empty &&
+                !IsCrystal(result, layer, 1) &&
+                !IsCrystal(result, layer, 3) &&
+                filledQ[above, 2])
+            {
+                result[layer, 2] = Crystal();
+                filledQ[layer, 2] = true;
+                count++;
+            }
+        }
+
+        return new G5CrystalFillResult(
+            true,
+            result,
+            count,
+            $"FastFill（4q5l 打表）：共 {count} 格（q0/q1/q3 L1→L3，q2 L4→L1）。",
+            string.Empty);
+    }
+
+    private static bool IsCrystal(ShapeDocument shape, int layer, int part)
+    {
+        return shape[layer, Wrap(part, shape.PartCount)].Type == CellType.Crystal;
+    }
+
+    private static int Wrap(int index, int parts)
+    {
+        int wrapped = index % parts;
+
+        return wrapped < 0 ? wrapped + parts : wrapped;
+    }
+
     /// <summary>在 <paramref name="part"/> 列上按算法填晶体。</summary>
     public static G5CrystalFillResult Fill(ShapeDocument shape, int part)
     {
