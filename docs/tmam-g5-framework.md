@@ -309,7 +309,8 @@ L3qx 填： L3qx = 空 ∧ L3q(x+1) ≠ c ∧ L3q(x−1) ≠ c ∧
             ∨ (L2qx = T ∧ L1qx = P ∧ L0qx = P)
             ∨ (L0qx = P ∧ L1qx = P ∧ L2qx = P)
             ∨ (L0qx = 空 ∧ L1qx = T ∧ L2qx = T)
-            ∨ (L0qx = 空 ∧ L1qx = 空 ∧ L2qx = T) )
+            ∨ (L0qx = 空 ∧ L1qx = 空 ∧ L2qx = T)
+            ∨ (L0qx = P ∧ L1qx = c ∧ L2qx = T) )
           ∧ L2q(x+1) ≠ c ∧ L2q(x−1) ≠ c
 ```
 

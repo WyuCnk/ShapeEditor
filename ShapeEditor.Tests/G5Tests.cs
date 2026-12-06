@@ -914,6 +914,23 @@ internal static class G5Tests
         shape[4, 1] = ShapeCell.Crystal('r');
     }
 
+    /// <summary>FastFill L3 新支撑：L0=P、L1 原生 c、L2=T ⇒ L3 填。</summary>
+    public static void FastFillL3PinNativeCrystalShape()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        shape[0, 0] = ShapeCell.Pin();
+        shape[1, 0] = ShapeCell.Crystal('r');
+        shape[2, 0] = ShapeCell.Shape('C', 'u');
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+
+        // 原 L3q0 填后下移到 L2q0。
+        Assert.Equal(CellType.Crystal, filled.Shape[2, 0].Type);
+    }
+
     /// <summary>
     /// 禁填 ⑤/⑥ 的位置偏移：晶体在下方两格、中间为空 ⇒ 目标格（上方）不能填。
     /// 前态 L1q3 是原生晶体、L2q3 是空 ⇒ 下移后的 L2q3（原 L3q3）不应被填。

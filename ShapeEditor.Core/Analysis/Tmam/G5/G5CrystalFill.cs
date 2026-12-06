@@ -191,6 +191,11 @@ public static class G5CrystalFill
             }
 
             // L3qx
+            bool l3PinNativeCrystalShape =
+                result[0, index].Type == CellType.Pin &&
+                shape[1, index].Type == CellType.Crystal &&
+                result[2, index].Type == CellType.Shape;
+
             bool l3Support =
                 filledQ[2, index] ||
                 (result[2, index].Type == CellType.Shape &&
@@ -207,7 +212,8 @@ public static class G5CrystalFill
                  result[2, index].Type == CellType.Shape) ||
                 (result[0, index].Type == CellType.Empty &&
                  result[1, index].Type == CellType.Empty &&
-                 result[2, index].Type == CellType.Shape);
+                 result[2, index].Type == CellType.Shape) ||
+                l3PinNativeCrystalShape;
 
             bool l3Empty = result[3, index].Type == CellType.Empty;
             bool l3LeftC = IsCrystal(shape, 3, index - 1);
@@ -221,7 +227,8 @@ public static class G5CrystalFill
             Log(
                 $"L3q{index}: empty={l3Empty}, L3左/右原生c={l3LeftC}/{l3RightC}, " +
                 $"L2左/右原生c={l3LeftBelowC}/{l3RightBelowC}, L2填={filledQ[2, index]}, " +
-                $"总支撑={l3Support} ⇒ {(l3Fill ? "填" : "不填")}");
+                $"P+原生c+T={l3PinNativeCrystalShape}, 总支撑={l3Support} " +
+                $"⇒ {(l3Fill ? "填" : "不填")}");
 
             if (l3Fill)
             {

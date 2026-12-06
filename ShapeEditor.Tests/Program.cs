@@ -617,6 +617,7 @@ internal static class Program
             ("G5:FastFill q2 L3", G5Tests.FastFillQ2L3),
             ("G5:FastFill q2 L2", G5Tests.FastFillQ2L2),
             ("G5:FastFill q2 L1", G5Tests.FastFillQ2L1),
+            ("G5:FastFill L3 新支撑", G5Tests.FastFillL3PinNativeCrystalShape),
             ("G5:AC 堆回验证", G5Tests.AcStackBackUsesRealStacking),
             ("G5:半边白名单两方向", G5Tests.HalvesCheckTriesBothDirections),
             ("G5:规范化把顶晶旋到 q0", G5Tests.NormalizationMovesTopCrystalToQ0),
