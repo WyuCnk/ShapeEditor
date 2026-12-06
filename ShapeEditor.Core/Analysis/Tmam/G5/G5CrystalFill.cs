@@ -70,6 +70,8 @@ public sealed class G5CrystalFillResult
 /// <item><b>下移后再标记</b>：无条件去掉最底层、整体下移一层；
 ///   对下移后的图形重新做一遍静态标记，在新顶层 q2 检查 fillable，
 ///   可填就填一颗，否则失败。</item>
+/// <item><b>后处理</b>：最终结果里 L1q / L3q 都是本次填充、L2q 为空 ⇒ 撤销 L3q
+///   （只处理 L3，不级联；原生晶体不算「本次填充」）。</item>
 /// </list>
 ///
 /// <para><b>关键约束</b>：fillable 只在填充前、下移后各算一次；
@@ -159,6 +161,26 @@ public static class G5CrystalFill
             }
         }
 
+        // ④ 后处理（下移前坐标）：L1q / L3q 都是本次填充、L2q 为空 ⇒ 撤销 L3q。
+        //    只处理 L3，不级联；原生晶体不算「本次填充」。
+        int undone = 0;
+
+        if (layers >= 4)
+        {
+            for (int index = 0; index < parts; index++)
+            {
+                if (filled[1, index] &&
+                    result[2, index].Type == CellType.Empty &&
+                    filled[3, index])
+                {
+                    result[3, index] = ShapeCell.Empty();
+                    filled[3, index] = false;
+                    count--;
+                    undone++;
+                }
+            }
+        }
+
         // ③ 去掉最底层、整体下移一层；原生晶体网格一起下移。
         var shiftedNative = new bool[layers, parts];
 
@@ -203,12 +225,15 @@ public static class G5CrystalFill
         shifted[newTop, part] = Crystal();
         count++;
 
+        string undoTail = undone == 0 ? string.Empty : $"；后处理撤销 {undone} 颗";
+
         return new G5CrystalFillResult(
             true,
             shifted,
             count,
             $"填充晶体：列 q{part}，共 {count} 格（顶层填、BFS、下移后再填；" +
-            $"静态可填 {firstFillableCount}/{secondFillableCount}；BFS 访问 {visited} 格）。",
+            $"静态可填 {firstFillableCount}/{secondFillableCount}；BFS 访问 {visited} 格" +
+            undoTail + "）。",
             string.Empty,
             firstFillableCount,
             visited,
@@ -342,6 +367,28 @@ public static class G5CrystalFill
             current[layer + 1, part].Type == CellType.Pin)
         {
             return false;
+        }
+
+        // ④b 顶针禁填传播（参考 BitFloodFillService.CannotFloodFill）：
+        //     从 X-1 往下找第一个非空格 Y；Y 是顶针、且 Y-1 是普通/晶体 ⇒ X 禁填。
+        //     顶针下方是顶针/空的不算。
+        for (int other = layer - 1; other >= 0; other--)
+        {
+            CellType type = current[other, part].Type;
+
+            if (type == CellType.Empty)
+            {
+                continue;
+            }
+
+            if (type == CellType.Pin &&
+                other - 1 >= 0 &&
+                current[other - 1, part].Type is CellType.Shape or CellType.Crystal)
+            {
+                return false;
+            }
+
+            break;
         }
 
         // ⑤ 晶体在下方两格（layer-2），中间（layer-1）是空 ⇒ 禁填 layer

@@ -746,6 +746,85 @@ internal static class G5Tests
         Console.WriteLine($"        （示例1填充：{filled.Note}）");
     }
 
+    /// <summary>顶针禁填传播命中：X 下方第一个非空格是顶针，且顶针下方是普通/晶体。</summary>
+    public static void CrystalFillPinPropagationBlocks()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        shape[0, 0] = ShapeCell.Shape('C', 'u'); // L0q0 普通
+        shape[1, 0] = ShapeCell.Pin();           // L1q0 顶针
+
+        // L3q0 下方：L2q0 空、L1q0 顶针、L0q0 普通 ⇒ 按顶针传播应禁填。
+        Assert.False(
+            G5CrystalFill.CanFill(shape, 3, 0),
+            "顶针下方是普通 ⇒ 顶针上方应禁填");
+    }
+
+    /// <summary>顶针传播不命中：顶针下方是空（不是普通 / 晶体），不传播。</summary>
+    public static void CrystalFillPinPropagationAllowsWhenBelowEmpty()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        shape[1, 0] = ShapeCell.Pin(); // L1q0 顶针，L0q0 空
+
+        Assert.True(
+            G5CrystalFill.CanFill(shape, 3, 0),
+            "顶针下方是空 ⇒ 不触发顶针传播禁填");
+    }
+
+    /// <summary>后处理命中：#52589079 前态，L1q1/L3q1 都是本次填充、L2q1 空 ⇒ 撤销 L3q1。</summary>
+    public static void CrystalFillPostProcessUndoesL3()
+    {
+        ShapeDocument input = FromTopDown(
+            "cT..",
+            "T...",
+            "c..T",
+            "P...",
+            "PPP.");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(7, filled.FilledCount, "撤销后应剩 7 格");
+        Assert.True(
+            filled.Note.Contains("后处理撤销 1 颗", StringComparison.Ordinal),
+            "Note 应注明撤销：" + filled.Note);
+
+        // 原 L3q1 撤销后下移到最终 L2q1。
+        Assert.Equal(CellType.Empty, filled.Shape[2, 1].Type, "最终 L2q1 应被撤销");
+
+        ShapeDocument expected = FromTopDown(
+            "..c.",
+            "cTc.",
+            "T.cc",
+            "c.cT",
+            "Pcc.");
+
+        Assert.True(
+            G5Judge.SameStructure(filled.Shape, expected),
+            "后处理结果应与期望逐格一致，实际：" +
+            Solver4Text.DescribeTopDown(filled.Shape));
+    }
+
+    /// <summary>后处理不命中：示例 1 的 L3q? 不满足 L1/L3 同时为本次填充。</summary>
+    public static void CrystalFillPostProcessKeepsWhenNotMatched()
+    {
+        ShapeDocument input = FromTopDown(
+            "....",
+            "cT..",
+            ".P..",
+            "TP.T",
+            ".PPP");
+
+        G5CrystalFillResult filled = G5CrystalFill.Fill(input, part: 2);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.False(
+            filled.Note.Contains("后处理撤销", StringComparison.Ordinal),
+            "示例 1 不应触发后处理：" + filled.Note);
+        Assert.Equal(6, filled.FilledCount);
+    }
+
     /// <summary>
     /// 禁填 ⑤/⑥ 的位置偏移：晶体在下方两格、中间为空 ⇒ 目标格（上方）不能填。
     /// 前态 L1q3 是原生晶体、L2q3 是空 ⇒ 下移后的 L2q3（原 L3q3）不应被填。
