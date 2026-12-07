@@ -1,8 +1,8 @@
 # TMAM-G5 当前条件表（自动生成，随条件更新）
 
-- 条件表：`G5-R41`
+- 条件表：`G5-R52`
 - 数据：4q5l 不可交换数据集（251,177,410 条）
-- 说明：R41：R40 全量（并行 failfast，L1 第4/6条 any(旧分支 ∨ 新模式∧L1q0非空)）
+- 说明：R52：I4 新增 C17 八条（顺序 1b,1a,2b,2a,3,4,5,6）
 
 ## 1. 谓词库
 
@@ -111,7 +111,7 @@
 | 2 | C00 | ✓ | `**.*` | `**1*` | — | — | `strip:0010` |
 | 3 | C00 | ✓ | `***.` | `***1` | — | — | `strip:0001` |
 | 4 | C00 | ✓ | `*P**` | `*1**` | — | — | `strip:0100` |
-| 5 | C00 | ✓ | `**P*` | `**1*` | P05, P06, P07 | 本层 q1 ≠ 晶体；本层 q3 ≠ 晶体；下层 q2 ≠ 晶体 | `strip:0010` |
+| 5 | C00 | ✓ | `**P*` | `**1*` | L1:q2 ≠ 晶体, ((L2:q1 ≠ 晶体 ∧ L2:q3 ≠ 晶体) ∨ L1:q2 = 普通) | — | `strip:0010` |
 | 6 | C00 | ✓ | `***P` | `***1` | — | — | `strip:0001` |
 | 7 | C04 | ✓ | `*T**` | `*1**` | P08, P09, P14, P37 | 本层 q0 的 标记2 = 假；本层 q2 的 标记1 = 假；下层 q1 ≠ 空；下层 q1 ≠ 晶体 | `strip:0100` |
 | 8 | C04 | ✓ | `**T*` | `**1*` | P10, P11, P15, P25, P26, P07 | 本层 q1 的 标记2 = 假；本层 q3 的 标记1 = 假；下层 q2 ≠ 空；本层 q1 ≠ 晶体；本层 q3 ≠ 晶体；下层 q2 ≠ 晶体 | `strip:0010` |
@@ -135,7 +135,7 @@
 | 5 | C00 | ✓ | `**P*` | `**1*` | P05, P06, P07 | 本层 q1 ≠ 晶体；本层 q3 ≠ 晶体；下层 q2 ≠ 晶体 | `strip:0010` |
 | 6 | C00 | ✓ | `***P` | `***1` | ((L1:q0 ≠ 晶体 ∧ L1:q2 ≠ 晶体) ∨ (L4:q0 = 晶体 ∧ L4:q1 = 普通 ∧ L3:q1 = 空 ∧ (L2:q1 = 普通 ∨ L2:q1 = 晶体) ∧ (L2:q2 = 普通 ∨ L2:q2 = 晶体) ∧ ((L1:q1 = 空 ∧ L1:q2 ≠ 空) ∨ (L1:q1 ≠ 空 ∧ L1:q2 = 空)) ∧ L1:q0 ≠ 空)) | — | `strip:0001` |
 | 7 | C04 | ✓ | `*T**` | `*1**` | P08, P09, P14, P33, P34 | 本层 q0 的 标记2 = 假；本层 q2 的 标记1 = 假；下层 q1 ≠ 空；本层 q0 ≠ 晶体；本层 q2 ≠ 晶体 | `strip:0100` |
-| 8 | C04 | ✓ | `**T*` | `**1*` | P10, P11, P15, P25, P26 | 本层 q1 的 标记2 = 假；本层 q3 的 标记1 = 假；下层 q2 ≠ 空；本层 q1 ≠ 晶体；本层 q3 ≠ 晶体 | `strip:0010` |
+| 8 | C04 | ✓ | `**T*` | `**1*` | P10, P11, P15, P25, P26, L2:q1 ≠ 晶体, L2:q3 ≠ 晶体 | 本层 q1 的 标记2 = 假；本层 q3 的 标记1 = 假；下层 q2 ≠ 空；本层 q1 ≠ 晶体；本层 q3 ≠ 晶体 | `strip:0010` |
 | 9 | C04 | ✓ | `***T` | `***1` | P12, P13, P16, P33, P34 | 本层 q2 的 标记2 = 假；本层 q0 的 标记1 = 假；下层 q3 ≠ 空；本层 q0 ≠ 晶体；本层 q2 ≠ 晶体 | `strip:0001` |
 | 10 | C01a |  | `*TTT` | `*111` | P01 | 本层 q1 的 标记4 = 真 | `strip:0111` |
 | 11 | C01b |  | `*TTT` | `*111` | P02 | 本层 q3 的 标记3 = 真 | `strip:0111` |
@@ -156,31 +156,40 @@
 
 ## 3. I4 抬升规则
 
-共 21 条（不分层，按顺序取第一条满足的）。
+共 30 条（不分层，按 order 依次判定，第一条满足条件的执行后即停）。
 
-| # | 动作 | 条件 |
-|---|---|---|
-| 1 | q0:1to2，q3:1to2 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L1:q3 = shape ∧ L2:q3 = empty ∧ L3:q0 ≠ empty |
-| 2 | q0:1to2，q3:1to2 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L1:q3 = shape ∧ L2:q3 = empty ∧ L3:q3 ≠ empty |
-| 3 | q0:1to2，q1:1to2 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L1:q1 = shape ∧ L2:q1 = empty ∧ L3:q0 ≠ empty |
-| 4 | q0:1to2，q1:1to2 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L1:q1 = shape ∧ L2:q1 = empty ∧ L3:q1 ≠ empty |
-| 5 | q0:1to3，q3:1to3 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L1:q3 = shape ∧ L2:q3 = empty ∧ L3:q3 = empty |
-| 6 | q0:1to3，q1:1to3 | L0:q0 = empty ∧ L1:q0 = shape ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L1:q1 = shape ∧ L2:q1 = empty ∧ L3:q1 = empty |
-| 7 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 ≠ empty ∧ L2:q1 = fillable |
-| 8 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 ≠ empty ∧ L2:q3 = fillable |
-| 9 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 = fillable |
-| 10 | q0:0to3 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q3 = fillable |
-| 11 | q0:0to2 | L0:q0 = shape ∧ L1:q0 = empty ∧ L2:q0 = empty ∧ L3:q0 = empty ∧ L4:q0 = crystal ∧ L3:q1 ≠ fillable ∧ L3:q3 ≠ fillable |
-| 12 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q1 = empty ∧ L2:q2 = empty ∧ L2:q3 = fillable ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧  =  |
-| 13 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q1 = empty ∧ L2:q2 = empty ∧ L3:q1 = empty ∧ L3:q2 = empty ∧ L3:q3 = fillable ∧ L3:q0 ≠ shape ∧ L3:q0 ≠ crystal |
-| 14 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q1 = empty ∧ L2:q1 ≠ empty ∧ L2:q2 = empty ∧ L2:q3 = fillable |
-| 15 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q2 = empty ∧ L2:q1 = empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
-| 16 |  | L0:q1 = empty ∧ L1:q1 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q1 = empty ∧ L3:q2 = empty ∧ L2:q1 ≠ empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
-| 17 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q3 = empty ∧ L2:q2 = empty ∧ L2:q3 = fillable ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧  =  |
-| 18 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q3 = empty ∧ L2:q2 = empty ∧ L3:q3 = empty ∧ L3:q2 = empty ∧ L3:q3 = fillable ∧ L3:q0 ≠ shape ∧ L3:q0 ≠ crystal |
-| 19 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q3 = empty ∧ L2:q3 ≠ empty ∧ L2:q2 = empty ∧ L2:q3 = fillable |
-| 20 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q2 = empty ∧ L2:q3 = empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
-| 21 |  | L0:q3 = empty ∧ L1:q3 = shape ∧ L1:q2 = shape ∧ L2:q0 ≠ shape ∧ L2:q0 ≠ crystal ∧ L3:q3 = empty ∧ L3:q2 = empty ∧ L2:q3 ≠ empty ∧ L2:q2 ≠ empty ∧ L2:q3 = fillable |
+| # | 组 | 动作（moves） | 条件 |
+|---|---|---|---|
+| 1 | — | q0:1to2，q3:1to2 | L0:q0 = 空 ∧ L1:q0 = 普通 ∧ L2:q0 = 空 ∧ L1:q3 = 普通 ∧ L2:q3 = 空 ∧ L3:q0 ≠ 空 |
+| 2 | — | q0:1to2，q3:1to2 | L0:q0 = 空 ∧ L1:q0 = 普通 ∧ L2:q0 = 空 ∧ L1:q3 = 普通 ∧ L2:q3 = 空 ∧ L3:q3 ≠ 空 |
+| 3 | — | q0:1to2，q1:1to2 | L0:q0 = 空 ∧ L1:q0 = 普通 ∧ L2:q0 = 空 ∧ L1:q1 = 普通 ∧ L2:q1 = 空 ∧ L3:q0 ≠ 空 |
+| 4 | — | q0:1to2，q1:1to2 | L0:q0 = 空 ∧ L1:q0 = 普通 ∧ L2:q0 = 空 ∧ L1:q1 = 普通 ∧ L2:q1 = 空 ∧ L3:q1 ≠ 空 |
+| 5 | — | q0:1to3，q3:1to3 | L0:q0 = 空 ∧ L1:q0 = 普通 ∧ L2:q0 = 空 ∧ L3:q0 = 空 ∧ L1:q3 = 普通 ∧ L2:q3 = 空 ∧ L3:q3 = 空 |
+| 6 | — | q0:1to3，q1:1to3 | L0:q0 = 空 ∧ L1:q0 = 普通 ∧ L2:q0 = 空 ∧ L3:q0 = 空 ∧ L1:q1 = 普通 ∧ L2:q1 = 空 ∧ L3:q1 = 空 |
+| 7 | — | q0:0to2 | L0:q0 = 普通 ∧ L1:q0 = 空 ∧ L2:q0 = 空 ∧ L3:q0 ≠ 空 ∧ L2:q1 = 可填充 |
+| 8 | — | q0:0to2 | L0:q0 = 普通 ∧ L1:q0 = 空 ∧ L2:q0 = 空 ∧ L3:q0 ≠ 空 ∧ L2:q3 = 可填充 |
+| 9 | — | q0:0to3 | L0:q0 = 普通 ∧ L1:q0 = 空 ∧ L2:q0 = 空 ∧ L3:q0 = 空 ∧ L4:q0 = 晶体 ∧ L3:q1 = 可填充 |
+| 10 | — | q0:0to3 | L0:q0 = 普通 ∧ L1:q0 = 空 ∧ L2:q0 = 空 ∧ L3:q0 = 空 ∧ L4:q0 = 晶体 ∧ L3:q3 = 可填充 |
+| 11 | — | q0:0to2 | L0:q0 = 普通 ∧ L1:q0 = 空 ∧ L2:q0 = 空 ∧ L3:q0 = 空 ∧ L4:q0 = 晶体 ∧ L3:q1 ≠ 可填充 ∧ L3:q3 ≠ 可填充 |
+| 12 | C14 | L1:q1→L2，L1:q2→L2 | L0:q1 = 空 ∧ L1:q1 = 普通 ∧ L1:q2 = 普通 ∧ L2:q1 = 空 ∧ L2:q2 = 空 ∧ L2:q3 = 可填充 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ (L3:q0 = 普通 ∨ L3:q0 = 晶体 ∨ L3:q1 ≠ 空 ∨ L3:q2 ≠ 空) |
+| 13 | C14 | L1:q1→L3，L1:q2→L3 | L0:q1 = 空 ∧ L1:q1 = 普通 ∧ L1:q2 = 普通 ∧ L2:q1 = 空 ∧ L2:q2 = 空 ∧ L3:q1 = 空 ∧ L3:q2 = 空 ∧ L3:q3 = 可填充 ∧ L3:q0 ≠ 普通 ∧ L3:q0 ≠ 晶体 |
+| 14 | C14 | L1:q1→L2，L1:q2→L2，L2:q1→L3 | L0:q1 = 空 ∧ L1:q1 = 普通 ∧ L1:q2 = 普通 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ L3:q1 = 空 ∧ L2:q1 ≠ 空 ∧ L2:q2 = 空 ∧ L2:q3 = 可填充 |
+| 15 | C14 | L1:q1→L2，L1:q2→L2，L2:q2→L3 | L0:q1 = 空 ∧ L1:q1 = 普通 ∧ L1:q2 = 普通 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ L3:q2 = 空 ∧ L2:q1 = 空 ∧ L2:q2 ≠ 空 ∧ L2:q3 = 可填充 |
+| 16 | C14 | L1:q1→L2，L1:q2→L2，L2:q1→L3，L2:q2→L3 | L0:q1 = 空 ∧ L1:q1 = 普通 ∧ L1:q2 = 普通 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ L3:q1 = 空 ∧ L3:q2 = 空 ∧ L2:q1 ≠ 空 ∧ L2:q2 ≠ 空 ∧ L2:q3 = 可填充 |
+| 17 | C14 | L1:q3→L2，L1:q2→L2 | L0:q3 = 空 ∧ L1:q3 = 普通 ∧ L1:q2 = 普通 ∧ L2:q3 = 空 ∧ L2:q2 = 空 ∧ L2:q3 = 可填充 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ (L3:q0 = 普通 ∨ L3:q0 = 晶体 ∨ L3:q3 ≠ 空 ∨ L3:q2 ≠ 空) |
+| 18 | C14 | L1:q3→L3，L1:q2→L3 | L0:q3 = 空 ∧ L1:q3 = 普通 ∧ L1:q2 = 普通 ∧ L2:q3 = 空 ∧ L2:q2 = 空 ∧ L3:q3 = 空 ∧ L3:q2 = 空 ∧ L3:q3 = 可填充 ∧ L3:q0 ≠ 普通 ∧ L3:q0 ≠ 晶体 |
+| 19 | C14 | L1:q3→L2，L1:q2→L2，L2:q3→L3 | L0:q3 = 空 ∧ L1:q3 = 普通 ∧ L1:q2 = 普通 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ L3:q3 = 空 ∧ L2:q3 ≠ 空 ∧ L2:q2 = 空 ∧ L2:q3 = 可填充 |
+| 20 | C14 | L1:q3→L2，L1:q2→L2，L2:q2→L3 | L0:q3 = 空 ∧ L1:q3 = 普通 ∧ L1:q2 = 普通 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ L3:q2 = 空 ∧ L2:q3 = 空 ∧ L2:q2 ≠ 空 ∧ L2:q3 = 可填充 |
+| 21 | C14 | L1:q3→L2，L1:q2→L2，L2:q3→L3，L2:q2→L3 | L0:q3 = 空 ∧ L1:q3 = 普通 ∧ L1:q2 = 普通 ∧ L2:q0 ≠ 普通 ∧ L2:q0 ≠ 晶体 ∧ L3:q3 = 空 ∧ L3:q2 = 空 ∧ L2:q3 ≠ 空 ∧ L2:q2 ≠ 空 ∧ L2:q3 = 可填充 |
+| 22 | C16 | L1:q2→L2 | L1:q2 = 普通 ∧ (L2:q1 = 晶体 ∨ L2:q3 = 晶体) ∧ L2:q2 = 空 |
+| 23 | C17-1b | L2:q0→L3，L2:q3→L3，L0:q0→L2 | L3:q0 = 空 ∧ L1:q0 = 空 ∧ L3:q3 = 空 ∧ L2:q0 = 普通 ∧ L2:q3 = 普通 ∧ L3:q1 = 顶针 ∧ L0:q0 = 普通 |
+| 24 | C17-1a | L2:q0→L3，L2:q3→L3 | L3:q0 = 空 ∧ L1:q0 = 空 ∧ L3:q3 = 空 ∧ L2:q0 = 普通 ∧ L2:q3 = 普通 ∧ L3:q1 = 顶针 |
+| 25 | C17-2b | L2:q0→L3，L2:q1→L3，L0:q0→L2 | L3:q0 = 空 ∧ L1:q0 = 空 ∧ L3:q3 = 空 ∧ L2:q0 = 普通 ∧ L2:q1 = 普通 ∧ L3:q3 = 顶针 ∧ L0:q0 = 普通 |
+| 26 | C17-2a | L2:q0→L3，L2:q1→L3 | L3:q0 = 空 ∧ L1:q0 = 空 ∧ L3:q3 = 空 ∧ L2:q0 = 普通 ∧ L2:q1 = 普通 ∧ L3:q3 = 顶针 |
+| 27 | C17-3 | L1:q0→L3，L1:q1→L3 | L3:q0 = 空 ∧ L2:q0 = 空 ∧ L0:q0 = 空 ∧ L3:q1 = 空 ∧ L2:q1 = 空 ∧ L1:q0 = 普通 ∧ L1:q1 = 普通 ∧ L3:q3 = 顶针 |
+| 28 | C17-4 | L1:q0→L3，L1:q3→L3 | L3:q0 = 空 ∧ L2:q0 = 空 ∧ L0:q0 = 空 ∧ L3:q3 = 空 ∧ L2:q3 = 空 ∧ L1:q0 = 普通 ∧ L1:q3 = 普通 ∧ L3:q1 = 顶针 |
+| 29 | C17-5 | L1:q0→L2，L1:q1→L2 | L2:q0 = 空 ∧ L0:q0 = 空 ∧ L2:q1 = 空 ∧ L1:q0 = 普通 ∧ L1:q1 = 普通 ∧ L2:q3 = 顶针 |
+| 30 | C17-6 | L1:q0→L2，L1:q3→L2 | L2:q0 = 空 ∧ L0:q0 = 空 ∧ L2:q3 = 空 ∧ L1:q0 = 普通 ∧ L1:q3 = 普通 ∧ L2:q1 = 顶针 |
 
 ## 4. 版本记录（failfast 处理条数）
 
@@ -209,3 +218,20 @@
 | R26 | L1 的 C00-4/C00-6 加 q0/q2 非晶体 | 14,184,436 |
 | R27 | L2 的 C08-1/C08-2 加 q0 标记假前提 | 14,184,443 |
 | R28 | L1 的 C04-1/C04-3 加 q0/q2 非晶体 | 14,204,082 |
+| R29 | L2 的 C04-1/C04-3 加「下层同象限非晶体」 | 14,289,194 |
+| R30 | L3 末尾 C12 两条（q1q2 / q2q3 + 标记1&2 + 上层 q0 非空） | 14,629,332 |
+| R31 | L3 末尾 C13（三普通 + 标记1&2@q2 + 上层 q0 晶体） | 29,008,158 |
+| R32 | fill 改「静态标记 + BFS」；抬升 7/8 的 L3q0 改非空 | 52,587,907 |
+| R33 | 抬升支持 moves/any + C14 十条 | 52,587,947 |
+| R34 | I2 下探 L0 + 内联谓词 + C15 四条 | 52,587,979 |
+| R35 | fill ⑤/⑥ 位置修正（晶体隔空） | 52,588,385 |
+| R36 | L1 的 4/6 改正向模式（回退） | 52,587,908 |
+| R37 | L1 的 4/6 仍正向模式（回退，未采用） | — |
+| R39 | L1 的 4/6 改 any(旧前提 ∨ 新模式)（回退） | 52,588,298 |
+| R41 | 并行 failfast + 成功路径免诊断 + AC 快速路径 | 52,589,080 |
+| R42 | fill 顶针禁填传播 + 下移前后处理 | 52,589,088 |
+| R43 | 打表版 FastFill | 26,572 |
+| R45 | FastFill 邻居 ≠c 改读原生晶体 | 14,220,466 |
+| R46 | FastFill 的 L3qx 新增支撑（L0=P ∧ L1=原生c ∧ L2=T） | 52,612,815 |
+| R48 | L1 第 8 条加 L2q1/q3 非晶体 | 52,612,833 |
+| R50 | L2 第 5 条新前提 + 抬升 C16 | 52,616,662 |
