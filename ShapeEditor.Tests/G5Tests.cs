@@ -1702,6 +1702,101 @@ internal static class G5Tests
         Assert.Equal(CellType.Empty, result.Shape[1, 2].Type, "L1q2 应清空");
     }
 
+    /// <summary>C17-1b 在 1a 前：满足 1b 时优先多抬 L0q0 一颗。</summary>
+    public static void LiftC17OneBPrefersOverOneA()
+    {
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1, "group": "C17-1b",
+  "conditions": [
+    { "at": "L3:q0", "value": "empty" }, { "at": "L1:q0", "value": "empty" },
+    { "at": "L3:q3", "value": "empty" }, { "at": "L2:q0", "value": "shape" },
+    { "at": "L2:q3", "value": "shape" }, { "at": "L3:q1", "value": "pin" },
+    { "at": "L0:q0", "value": "shape" } ],
+  "action": { "moves": [
+    { "at": "L2:q0", "to": "L3" }, { "at": "L2:q3", "to": "L3" },
+    { "at": "L0:q0", "to": "L2" } ] } },
+{ "order": 2, "group": "C17-1a",
+  "conditions": [
+    { "at": "L3:q0", "value": "empty" }, { "at": "L1:q0", "value": "empty" },
+    { "at": "L3:q3", "value": "empty" }, { "at": "L2:q0", "value": "shape" },
+    { "at": "L2:q3", "value": "shape" }, { "at": "L3:q1", "value": "pin" } ],
+  "action": { "moves": [
+    { "at": "L2:q0", "to": "L3" }, { "at": "L2:q3", "to": "L3" } ] } }
+""");
+
+        var shape = new ShapeDocument(5, 4);
+        shape[0, 0] = ShapeCell.Shape('A', 'u'); // L0q0
+        shape[2, 0] = ShapeCell.Shape('B', 'u'); // L2q0
+        shape[2, 3] = ShapeCell.Shape('C', 'u'); // L2q3
+        shape[3, 1] = ShapeCell.Pin();           // L3q1
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(1, result.Rule!.Order, "1b 在 1a 前，应先命中 1b");
+        Assert.Equal(3, result.Moves);
+        Assert.Equal(CellType.Shape, result.Shape[3, 0].Type);
+        Assert.Equal(CellType.Shape, result.Shape[3, 3].Type);
+        Assert.Equal(CellType.Shape, result.Shape[2, 0].Type, "L0q0 应抬到 L2q0");
+        Assert.Equal(CellType.Empty, result.Shape[0, 0].Type);
+    }
+
+    /// <summary>C17-5：L1q0/q1 同时抬到 L2。</summary>
+    public static void LiftC17Rule5MovesTwoBlocks()
+    {
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1, "group": "C17-5",
+  "conditions": [
+    { "at": "L2:q0", "value": "empty" }, { "at": "L0:q0", "value": "empty" },
+    { "at": "L2:q1", "value": "empty" }, { "at": "L1:q0", "value": "shape" },
+    { "at": "L1:q1", "value": "shape" }, { "at": "L2:q3", "value": "pin" } ],
+  "action": { "moves": [
+    { "at": "L1:q0", "to": "L2" }, { "at": "L1:q1", "to": "L2" } ] } }
+""");
+
+        var shape = new ShapeDocument(5, 4);
+        shape[1, 0] = ShapeCell.Shape('A', 'u');
+        shape[1, 1] = ShapeCell.Shape('B', 'u');
+        shape[2, 3] = ShapeCell.Pin();
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(2, result.Moves);
+        Assert.Equal(CellType.Shape, result.Shape[2, 0].Type);
+        Assert.Equal(CellType.Shape, result.Shape[2, 1].Type);
+        Assert.Equal(CellType.Empty, result.Shape[1, 0].Type);
+        Assert.Equal(CellType.Empty, result.Shape[1, 1].Type);
+    }
+
+    /// <summary>C17-6：L1q0/q3 同时抬到 L2。</summary>
+    public static void LiftC17Rule6MovesTwoBlocks()
+    {
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 1, "group": "C17-6",
+  "conditions": [
+    { "at": "L2:q0", "value": "empty" }, { "at": "L0:q0", "value": "empty" },
+    { "at": "L2:q3", "value": "empty" }, { "at": "L1:q0", "value": "shape" },
+    { "at": "L1:q3", "value": "shape" }, { "at": "L2:q1", "value": "pin" } ],
+  "action": { "moves": [
+    { "at": "L1:q0", "to": "L2" }, { "at": "L1:q3", "to": "L2" } ] } }
+""");
+
+        var shape = new ShapeDocument(5, 4);
+        shape[1, 0] = ShapeCell.Shape('A', 'u');
+        shape[1, 3] = ShapeCell.Shape('B', 'u');
+        shape[2, 1] = ShapeCell.Pin();
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(2, result.Moves);
+        Assert.Equal(CellType.Shape, result.Shape[2, 0].Type);
+        Assert.Equal(CellType.Shape, result.Shape[2, 3].Type);
+        Assert.Equal(CellType.Empty, result.Shape[1, 0].Type);
+        Assert.Equal(CellType.Empty, result.Shape[1, 3].Type);
+    }
+
     /// <summary>旧 action.lift 映射保持可用。</summary>
     public static void LegacyLiftMappingStillWorks()
     {
