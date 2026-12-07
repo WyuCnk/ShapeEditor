@@ -592,6 +592,7 @@ internal static class Program
             ("G5:I4 抬升规则互斥", G5Tests.LiftRulesAreMutuallyExclusive),
             ("G5:I4 moves 原子多块", G5Tests.LiftMovesListIsAtomicAndMultiBlock),
             ("G5:I4 any 条件 OR", G5Tests.LiftAnyConditionUsesOr),
+            ("G5:I4 C16 L1q2 抬到 L2q2", G5Tests.LiftC16MovesL1Q2ToL2Q2),
             ("G5:I4 旧 lift 映射兼容", G5Tests.LegacyLiftMappingStillWorks),
             ("G5:I4 抬升源块缺失报错", G5Tests.LiftFailsWhenSourceMissing),
             ("G5:I4 抬升后管线继续", G5Tests.LiftStageContinuesPipeline),

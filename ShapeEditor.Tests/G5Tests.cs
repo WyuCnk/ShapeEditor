@@ -1674,6 +1674,34 @@ internal static class G5Tests
         Assert.False(G5Lifter.Apply(third, plan).Matched, "三条都不成立 ⇒ any 不成立");
     }
 
+    /// <summary>C16：L1q2 普通 + L2q1/q3 有晶体 + L2q2 空 ⇒ L1q2 抬到 L2q2。</summary>
+    public static void LiftC16MovesL1Q2ToL2Q2()
+    {
+        G5LiftPlan plan = LiftPlanOf("""
+{ "order": 22, "group": "C16",
+  "conditions": [
+    { "at": "L1:q2", "value": "shape" },
+    { "any": [
+      { "at": "L2:q1", "value": "crystal" },
+      { "at": "L2:q3", "value": "crystal" }
+    ] },
+    { "at": "L2:q2", "value": "empty" } ],
+  "action": { "moves": [ { "at": "L1:q2", "to": "L2" } ] } }
+""");
+
+        var shape = new ShapeDocument(5, 4);
+        shape[1, 2] = ShapeCell.Shape('C', 'u'); // L1q2
+        shape[2, 1] = ShapeCell.Crystal('r');    // L2q1
+        shape[2, 2] = ShapeCell.Empty();         // L2q2 空
+
+        G5LiftResult result = G5Lifter.Apply(shape, plan);
+
+        Assert.True(result.Matched, result.Note);
+        Assert.Equal(1, result.Moves);
+        Assert.Equal(CellType.Shape, result.Shape[2, 2].Type, "L1q2 应抬到 L2q2");
+        Assert.Equal(CellType.Empty, result.Shape[1, 2].Type, "L1q2 应清空");
+    }
+
     /// <summary>旧 action.lift 映射保持可用。</summary>
     public static void LegacyLiftMappingStillWorks()
     {
