@@ -349,7 +349,44 @@ canonical = Rotate(原图, rotation)
   或 `G5Normalize.FromCanonical` 旋回去；
 - 这样同一图形旋转 0/90/180/270 会得到**同一张条件表**（有单元测试保证判定与 rank 一致）。
 
-### 4.3 rank
+### 4.3 deny：把多拆的块还回去
+
+**语义**：`stack = hybrid − deny`。I2 的 strip 把块并入 hybrid；deny 把块从 hybrid 移出，
+还回前态（`swapOnly = 目标 − stack`）。
+
+**执行时机**：I2 的 strip 循环（L4→L0）全部结束后，再按层跑该层的 `denyRules`。
+
+**规则格式**：
+
+```json
+{ "order": 1, "group": "D1",
+  "conditions": [
+    { "at": "L3:q2", "value": "stripped" },
+    { "any": [
+        { "at": "L3:q1", "value": "crystal" },
+        { "at": "L3:q3", "value": "crystal" } ] } ],
+  "action": "deny:0010",
+  "note": "L3q2 是被拆的顶针、且左右有晶体 ⇒ 还回去" }
+```
+
+- 按层内顺序判定，**第一条命中即执行并停**；
+- `stripped` 条件 = 该格当前在 hybrid 里（即已被拆）；支持 `negate`；
+- `action` 必须是 `deny:mask`，mask 位与 strip 相同（bit q = 象限 q）。
+
+**级联返还（有意行为）**：deny 命中 `L3q2` 时，会把**同象限向下、由该格级联拆出的块**
+一并还回（`L3q2 → L2q2 → L1q2`）。理由：strip 的 enable 是逐层向下传的，下层同 q 的
+拆块以链头为前提；只还链头会留下孤儿拆块，`stack` 里仍有依赖已撤销 strip 的块。
+轨迹会写明级联数量：
+
+```text
+L3 表命中 D1 deny:0010 → hybrid 3 → 0 格（含下层同 q 依赖 2 格）
+```
+
+**与 strip 前提的对比**：给 strip 规则加前提是「一开始就不拆」，会挡住整类形态；
+deny 是「拆了再还」，只在真的多拆时生效，更精确。R61 的 L3q5 前提被 R63 的
+deny D1 取代，就是按这个思路。
+
+### 4.4 rank
 
 `rank` = 顶针次数（I3 / I4 里由顶针 / 堆叠步骤累加；现在顶针还没接，恒 0）。
 `G5Verdict.Rank` / `G5IterationResult.Rank` / `G5PipelineContext.Rank` 用同一个字段名与定义。
