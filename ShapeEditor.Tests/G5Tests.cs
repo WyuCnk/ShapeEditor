@@ -7,6 +7,7 @@ using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Bitwise;
 using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
+using ShapeEditor.Core.Storage;
 
 namespace ShapeEditor.Tests;
 
@@ -825,8 +826,41 @@ internal static class G5Tests
         Assert.Equal(6, filled.FilledCount);
     }
 
-    /// <summary>FastFill q0 的 L1 命中：L0q0 顶针、L1q0 空、左右无晶体。</summary>
+    /// <summary>FastFill q0 的 L1 命中：L0q0 顶针、L2q0=普通（新前提）、左右无晶体。</summary>
     public static void FastFillSideL1AtQ0()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 0] = ShapeCell.Pin();
+        shape[2, 0] = ShapeCell.Shape('C', 'u');
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 0].Type);
+    }
+
+    /// <summary>FastFill q0 的 L2 命中：L1 先填，L2 由 filledQ 接上；L3q0=T 是新前提。</summary>
+    public static void FastFillQ0L2WithPrereq()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 0] = ShapeCell.Pin();
+        shape[3, 0] = ShapeCell.Shape('C', 'u');
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+
+        // 原 L1/L2q0 填后下移到 L0/L1q0。
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 0].Type);
+        Assert.Equal(CellType.Crystal, filled.Shape[1, 0].Type);
+    }
+
+    /// <summary>q0 L1 缺少 L2q0/L3q0=普通前提 ⇒ 不填。</summary>
+    public static void FastFillQ0L1RequiresPrereq()
     {
         var shape = new ShapeDocument(5, 4);
 
@@ -836,7 +870,7 @@ internal static class G5Tests
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
 
         Assert.True(filled.Success, filled.Error);
-        Assert.Equal(CellType.Crystal, filled.Shape[0, 0].Type);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 0].Type);
     }
 
     /// <summary>FastFill q1 的 L2 命中：L1q1 先被填，L2q1 由 filledQ 接上。</summary>
@@ -915,7 +949,7 @@ internal static class G5Tests
     }
 
     /// <summary>FastFill L3 新支撑：L0=P、L1 原生 c、L2=T ⇒ L3 填。</summary>
-    public static void FastFillL3PinNativeCrystalShape()
+    public static void FastFillQ0HasNoL3Rule()
     {
         var shape = new ShapeDocument(5, 4);
 
@@ -927,8 +961,8 @@ internal static class G5Tests
 
         Assert.True(filled.Success, filled.Error);
 
-        // 原 L3q0 填后下移到 L2q0。
-        Assert.Equal(CellType.Crystal, filled.Shape[2, 0].Type);
+        // q0 不再有 L3 规则；原 L3q0 不填，下移后最终 L2q0 仍为空。
+        Assert.Equal(CellType.Empty, filled.Shape[2, 0].Type);
     }
 
     /// <summary>
@@ -1795,6 +1829,169 @@ internal static class G5Tests
         Assert.Equal(CellType.Shape, result.Shape[2, 3].Type);
         Assert.Equal(CellType.Empty, result.Shape[1, 0].Type);
         Assert.Equal(CellType.Empty, result.Shape[1, 3].Type);
+    }
+
+    /// <summary>deny 规则：命中后从 hybrid 移出 mask，且第一条命中后不再看后面的规则。</summary>
+    public static void DenyRuleRemovesHybridAndStopsAtFirst()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{ "name": "deny-test",
+  "iteration": { "I2": { "layers": { "L3": {
+    "rules": [], "default": "keep",
+    "denyRules": [
+      { "order": 1, "group": "D1",
+        "conditions": [
+          { "at": "L3:q2", "value": "stripped" },
+          { "any": [
+            { "at": "L3:q1", "value": "crystal" },
+            { "at": "L3:q3", "value": "crystal" } ] } ],
+        "action": "deny:0010" },
+      { "order": 2, "group": "D2",
+        "conditions": [], "action": "deny:0001" }
+    ] } } } }
+}
+""");
+
+        var shape = new ShapeDocument(5, 4);
+        shape[3, 1] = ShapeCell.Crystal('r');
+        shape[3, 2] = ShapeCell.Pin();
+        shape[3, 3] = ShapeCell.Crystal('r');
+
+        G5IterationPlan plan = set.Plan(G5Iteration.I2)!;
+        G5Precompute pre = G5Precompute.Compute(shape);
+
+        var hybrid = new G5Hybrid(5, 4);
+        hybrid.Add(3, 2);
+        hybrid.Add(3, 3);
+
+        var trace = new List<G5TraceStep>();
+        int denied = G5Evaluator.ApplyDenyRules(plan, shape, pre, hybrid, trace);
+
+        Assert.Equal(1, denied);
+        Assert.False(hybrid.Contains(3, 2), "D1 应把 L3q2 移出 hybrid");
+        Assert.True(hybrid.Contains(3, 3), "D1 命中后 D2 不应再执行");
+        Assert.True(
+            trace.Any(step => step.Title.Contains("D1", StringComparison.Ordinal)),
+            "轨迹应记录 D1 deny");
+    }
+
+    /// <summary>deny 规则：第一条不成立时继续看下一条；D2 可命中。</summary>
+    public static void DenyRuleFallsThroughToNext()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{ "name": "deny-test",
+  "iteration": { "I2": { "layers": { "L3": {
+    "rules": [], "default": "keep",
+    "denyRules": [
+      { "order": 1, "group": "D1",
+        "conditions": [ { "at": "L3:q2", "value": "stripped", "negate": true } ],
+        "action": "deny:0010" },
+      { "order": 2, "group": "D2",
+        "conditions": [], "action": "deny:0001" }
+    ] } } } }
+}
+""");
+
+        var shape = new ShapeDocument(5, 4);
+        shape[3, 2] = ShapeCell.Pin();
+        shape[3, 3] = ShapeCell.Crystal('r');
+
+        G5IterationPlan plan = set.Plan(G5Iteration.I2)!;
+        G5Precompute pre = G5Precompute.Compute(shape);
+
+        var hybrid = new G5Hybrid(5, 4);
+        hybrid.Add(3, 2);
+        hybrid.Add(3, 3);
+
+        var trace = new List<G5TraceStep>();
+        int denied = G5Evaluator.ApplyDenyRules(plan, shape, pre, hybrid, trace);
+
+        Assert.Equal(1, denied);
+        Assert.True(hybrid.Contains(3, 2), "D1 不成立，q2 应留下");
+        Assert.False(hybrid.Contains(3, 3), "D2 应把 q3 移出");
+        Assert.True(
+            trace.Any(step => step.Title.Contains("D2", StringComparison.Ordinal)),
+            "轨迹应记录 D2 deny");
+    }
+
+    /// <summary>stripped 内联条件：查 hybrid；negate 表示不在 hybrid。</summary>
+    public static void InlineStrippedConditionChecksHybrid()
+    {
+        using JsonDocument doc = JsonDocument.Parse(
+            """{ "at": "L3:q2", "value": "stripped" }""");
+
+        using JsonDocument negatedDoc = JsonDocument.Parse(
+            """{ "at": "L3:q2", "value": "stripped", "negate": true }""");
+
+        G5InlinePredicate predicate = G5InlinePredicate.Parse(doc.RootElement);
+        G5InlinePredicate negated = G5InlinePredicate.Parse(negatedDoc.RootElement);
+
+        var shape = new ShapeDocument(5, 4);
+        shape[3, 2] = ShapeCell.Pin();
+
+        G5Precompute pre = G5Precompute.Compute(shape);
+
+        var hybrid = new G5Hybrid(5, 4);
+
+        var context = new G5EvalContext(shape, pre, 3, new[] { true, true, true, true }, hybrid);
+
+        Assert.False(predicate.Holds(context), "q2 不在 hybrid ⇒ stripped=false");
+        Assert.True(negated.Holds(context), "negate ⇒ 不在 hybrid 时成立");
+
+        hybrid.Add(3, 2);
+
+        Assert.True(predicate.Holds(context), "q2 在 hybrid ⇒ stripped=true");
+        Assert.False(negated.Holds(context));
+    }
+
+    /// <summary>失败 bin：排序去重后写成 ShapeSet，读回顺序正确。</summary>
+    public static void FailuresBinRoundTripsSortedUnique()
+    {
+        string id = Guid.NewGuid().ToString("N");
+        string path = Path.Combine(Path.GetTempPath(), $"g5-failures-{id}.bin");
+        string rawPath = Path.Combine(Path.GetTempPath(), $"g5-failures-{id}.raw");
+
+        try
+        {
+            using (var raw = new BinaryWriter(File.Create(rawPath)))
+            {
+                foreach (ulong value in new ulong[] { 9, 3, 5, 3 })
+                {
+                    raw.Write(value);
+                }
+            }
+
+            int count = G5Probe.FinishFailuresBin(
+                rawPath,
+                path,
+                new ShapeConfig(5, 4),
+                totalFailures: 4);
+
+            Assert.Equal(3, count);
+            Assert.False(File.Exists(rawPath), "raw 临时文件应删除");
+
+            using var reader = new ShapeSetBinReader(path);
+
+            Assert.Equal(
+                ShapeSetFlags.Sorted | ShapeSetFlags.Unique,
+                reader.Header.Flags);
+
+            string text = string.Join(",", reader.ReadAll());
+
+            Assert.Equal("3,5,9", text);
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+
+            if (File.Exists(rawPath))
+            {
+                File.Delete(rawPath);
+            }
+        }
     }
 
     /// <summary>旧 action.lift 映射保持可用。</summary>

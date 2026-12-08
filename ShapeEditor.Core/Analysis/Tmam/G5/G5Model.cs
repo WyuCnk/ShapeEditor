@@ -126,7 +126,10 @@ public enum G5ActionKind
     Strip,
 
     /// <summary>本图形不可做。</summary>
-    Reject
+    Reject,
+
+    /// <summary>把已拆块还回前态（从 hybrid 移出）。</summary>
+    Deny
 }
 
 /// <summary>
@@ -158,6 +161,10 @@ public sealed class G5Action
     public int StrippedCount =>
         Kind == G5ActionKind.Strip ? BitOperations.PopCount((uint)Mask) : 0;
 
+    /// <summary>deny 掉的象限数。</summary>
+    public int DeniedCount =>
+        Kind == G5ActionKind.Deny ? BitOperations.PopCount((uint)Mask) : 0;
+
     /// <summary>是否真的会拆东西。</summary>
     public bool StripsAnything => Kind == G5ActionKind.Strip && Mask != 0;
 
@@ -173,6 +180,16 @@ public sealed class G5Action
 
                 case G5ActionKind.Reject:
                     return "reject";
+
+                case G5ActionKind.Deny:
+                    var denyBuilder = new StringBuilder("deny:");
+
+                    for (int quadrant = 0; quadrant < 4; quadrant++)
+                    {
+                        denyBuilder.Append((Mask & (1 << quadrant)) != 0 ? '1' : '0');
+                    }
+
+                    return denyBuilder.ToString();
 
                 default:
                     var builder = new StringBuilder("strip:");
@@ -191,6 +208,12 @@ public sealed class G5Action
     public static G5Action Strip(int mask)
     {
         return new G5Action(G5ActionKind.Strip, mask);
+    }
+
+    /// <summary>构造一个 deny 动作。</summary>
+    public static G5Action Deny(int mask)
+    {
+        return new G5Action(G5ActionKind.Deny, mask);
     }
 
     /// <summary>解析动作文本。</summary>
@@ -218,8 +241,13 @@ public sealed class G5Action
             return Strip(ParseMask(value["strip:".Length..]));
         }
 
+        if (value.StartsWith("deny:", StringComparison.OrdinalIgnoreCase))
+        {
+            return Deny(ParseMask(value["deny:".Length..]));
+        }
+
         throw new FormatException(
-            $"无法识别的动作 \"{text}\"（应为 keep / reject / strip:0110）。");
+            $"无法识别的动作 \"{text}\"（应为 keep / reject / strip:0110 / deny:0110）。");
     }
 
     /// <summary>

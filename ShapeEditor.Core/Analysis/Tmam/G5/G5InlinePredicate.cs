@@ -30,6 +30,7 @@ public sealed class G5InlinePredicate
     private readonly G5CellPattern _value;
     private readonly bool _negate;
     private readonly bool _fillable;
+    private readonly bool _stripped;
 
     private G5InlinePredicate(
         Kind kind,
@@ -37,7 +38,8 @@ public sealed class G5InlinePredicate
         string at,
         G5CellPattern value,
         bool negate,
-        bool fillable)
+        bool fillable,
+        bool stripped = false)
     {
         _kind = kind;
         _children = children ?? Array.Empty<G5InlinePredicate>();
@@ -45,6 +47,7 @@ public sealed class G5InlinePredicate
         _value = value;
         _negate = negate;
         _fillable = fillable;
+        _stripped = stripped;
     }
 
     /// <summary>条件的显示文本。</summary>
@@ -54,7 +57,11 @@ public sealed class G5InlinePredicate
         Kind.All => "all(" + string.Join(" & ", _children.Select(child => child.Text)) + ")",
         Kind.Not => "not(" + _children[0].Text + ")",
         _ => $"{_at} {(_negate ? "≠" : "=")} " +
-             (_fillable ? "fillable" : G5Patterns.CellChar(_value).ToString())
+             (_stripped
+                 ? "stripped"
+                 : _fillable
+                     ? "fillable"
+                     : G5Patterns.CellChar(_value).ToString())
     };
 
     /// <summary>从 JSON 解析（支持 any / all / not / 简单条件）。</summary>
@@ -106,6 +113,20 @@ public sealed class G5InlinePredicate
                       negateText.Trim().ToLowerInvariant() is "true" or "1" or "yes" or "是";
 
         string token = valueText.Trim().ToLowerInvariant();
+
+        if (token is "stripped" or "已拆" or "被拆")
+        {
+            TryResolveCell(at!, 0, out _, out _);
+
+            return new G5InlinePredicate(
+                Kind.Cell,
+                null,
+                at!.Trim(),
+                G5CellPattern.Empty,
+                negate,
+                fillable: false,
+                stripped: true);
+        }
 
         if (token is "fillable" or "可填" or "能填")
         {
@@ -216,6 +237,13 @@ public sealed class G5InlinePredicate
         if (!TryResolveCell(_at, context.Layer, out int layer, out int part))
         {
             return false;
+        }
+
+        if (_stripped)
+        {
+            bool stripped = context.IsStripped(layer, part);
+
+            return _negate ? !stripped : stripped;
         }
 
         if (_fillable)

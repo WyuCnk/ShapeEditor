@@ -102,11 +102,13 @@ public sealed class G5LayerPlan
     public G5LayerPlan(
         string layerKey,
         IReadOnlyList<G5Rule>? rules,
-        G5Action? defaultValue)
+        G5Action? defaultValue,
+        IReadOnlyList<G5Rule>? denyRules = null)
     {
         LayerKey = layerKey;
         Rules = rules is null ? Array.Empty<G5Rule>() : ToArray(rules);
         Default = defaultValue ?? G5Action.Keep;
+        DenyRules = denyRules is null ? Array.Empty<G5Rule>() : ToArray(denyRules);
     }
 
     /// <summary>层键：<c>L4</c> … <c>L0</c>，或者 I0 的整图伪层 <c>L*</c>。</summary>
@@ -114,6 +116,9 @@ public sealed class G5LayerPlan
 
     /// <summary>有序规则表。</summary>
     public IReadOnlyList<G5Rule> Rules { get; }
+
+    /// <summary>deny 规则表（strip 循环结束后执行；第一条命中即停）。</summary>
+    public IReadOnlyList<G5Rule> DenyRules { get; }
 
     /// <summary>默认动作（R1 里全是 keep）。</summary>
     public G5Action Default { get; }

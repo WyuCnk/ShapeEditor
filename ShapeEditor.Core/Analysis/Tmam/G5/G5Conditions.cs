@@ -354,7 +354,69 @@ public sealed class G5ConditionSet
             defaultAction = G5Action.Parse(defaultText);
         }
 
-        return new G5LayerPlan(layerKey, rules, defaultAction);
+        var denyRules = new List<G5Rule>();
+
+        if (element.TryGetProperty("denyRules", out JsonElement denySection) &&
+            denySection.ValueKind == JsonValueKind.Array)
+        {
+            int position = 0;
+
+            foreach (JsonElement item in denySection.EnumerateArray())
+            {
+                position++;
+                denyRules.Add(ParseDenyRule(item, position, layerKey));
+            }
+        }
+
+        return new G5LayerPlan(layerKey, rules, defaultAction, denyRules);
+    }
+
+    /// <summary>解析层里的 denyRules：conditions 是内联条件 AND；action 必须是 deny:mask。</summary>
+    private static G5Rule ParseDenyRule(JsonElement element, int position, string layerKey)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new FormatException($"deny 规则 #{position}（层 {layerKey}）必须是对象。");
+        }
+
+        int order = position;
+
+        if (element.TryGetProperty("order", out JsonElement orderSection) &&
+            orderSection.ValueKind == JsonValueKind.Number)
+        {
+            order = orderSection.GetInt32();
+        }
+
+        string? actionText = G5Json.ReadString(element, "action");
+
+        G5Action action = G5Action.Parse(actionText);
+
+        if (action.Kind != G5ActionKind.Deny)
+        {
+            throw new FormatException(
+                $"deny 规则 #{position}（层 {layerKey}）的 action 必须是 deny:mask。");
+        }
+
+        var conditions = new List<G5InlinePredicate>();
+
+        if (element.TryGetProperty("conditions", out JsonElement conditionSection) &&
+            conditionSection.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in conditionSection.EnumerateArray())
+            {
+                conditions.Add(G5InlinePredicate.Parse(item));
+            }
+        }
+
+        return new G5Rule(
+            order,
+            null,
+            null,
+            action,
+            G5Json.ReadString(element, "note"),
+            G5Json.ReadString(element, "group"),
+            continueAfterHit: false,
+            conditions);
     }
 
     private static G5Rule ParseRule(JsonElement element, int position, string layerKey)

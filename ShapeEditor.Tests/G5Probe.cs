@@ -99,8 +99,8 @@ internal static class G5Probe
     {
         Console.WriteLine(
             "用法：ShapeEditor.Tests --g5 run --file <bin> [--conditions <json>] " +
-            "[--mode failfast|full] [--limit N] [--threads N] [--max-failures N] " +
-            "[--out artifacts/g5/R1]");
+            "[--mode failfast|full] [--limit N] [--skip N] [--threads N] [--max-failures N] " +
+            "[--failures-bin <path>] [--out artifacts/g5/R1]");
     }
 
     private static HalfWhitelist? _halves;
@@ -177,7 +177,9 @@ internal static class G5Probe
             1,
             32);
 
-        using ShapeSetBatchStream stream = ShapeSetStore.OpenBatches(file);
+        using ShapeSetBatchStream stream = ShapeSetStore.OpenBatches(
+            file,
+            skipRecords: options.Skip);
 
         ShapeConfig config = stream.Config;
 
@@ -191,6 +193,73 @@ internal static class G5Probe
         long fileCount = stream.Header.Count;
 
         long limit = options.Limit > 0 ? options.Limit : long.MaxValue;
+
+        string failuresBin = string.IsNullOrEmpty(options.FailuresBin)
+            ? string.Empty
+            : ResolvePath(options.FailuresBin);
+
+        string failuresRaw = failuresBin.Length == 0 ? string.Empty : failuresBin + ".raw";
+
+        int statsStride = options.StatsStride;
+
+        bool collectRuleHits = !string.IsNullOrEmpty(options.StatsPath);
+
+        string statsPath = string.IsNullOrEmpty(options.StatsPath)
+            ? string.Empty
+            : ResolvePath(options.StatsPath);
+
+        string verdictsPath = string.IsNullOrEmpty(options.VerdictsPath)
+            ? string.Empty
+            : ResolvePath(options.VerdictsPath);
+
+        string decisionStatsPath = string.IsNullOrEmpty(options.DecisionStatsPath)
+            ? string.Empty
+            : ResolvePath(options.DecisionStatsPath);
+
+        bool collectDecisions = decisionStatsPath.Length > 0;
+
+        DecisionStats? decisionStats = collectDecisions
+            ? new DecisionStats(decisionStatsPath)
+            : null;
+
+        ProbeSampling? sampling = statsPath.Length == 0 &&
+                                   verdictsPath.Length == 0 &&
+                                   decisionStatsPath.Length == 0
+            ? null
+            : new ProbeSampling(set, statsStride);
+
+        BinaryWriter? verdictWriter = null;
+
+        if (verdictsPath.Length > 0)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(verdictsPath) ?? ".");
+
+            verdictWriter = new BinaryWriter(new FileStream(
+                verdictsPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920));
+        }
+
+        BinaryWriter? failureRaw = null;
+
+        if (failuresRaw.Length > 0 && mode == "full")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(failuresRaw) ?? ".");
+
+            if (File.Exists(failuresRaw))
+            {
+                File.Delete(failuresRaw);
+            }
+
+            failureRaw = new BinaryWriter(new FileStream(
+                failuresRaw,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920));
+        }
 
         long index = 0;
 
@@ -243,7 +312,14 @@ internal static class G5Probe
 
                         for (int offset = range.Item1; offset < range.Item2; offset++)
                         {
-                            Row row = Evaluate(batch[offset], config, set);
+                            Row row = Evaluate(
+                                batch[offset],
+                                config,
+                                set,
+                                index + offset,
+                                statsStride,
+                                collectRuleHits,
+                                collectDecisions);
 
                             rows[offset] = row;
 
@@ -265,7 +341,17 @@ internal static class G5Probe
             {
                 if (rows[offset] is not null)
                 {
-                    Merge(rows[offset], index + offset, stats, failures, options, ref firstFailure);
+                    Merge(
+                        rows[offset],
+                        index + offset,
+                        stats,
+                        failures,
+                        options,
+                        ref firstFailure,
+                        failureRaw,
+                        sampling,
+                        decisionStats,
+                        verdictWriter);
                 }
             }
 
@@ -284,7 +370,7 @@ internal static class G5Probe
                     $"I3 {stats.HitIterations.GetValueOrDefault(G5Iteration.I3):N0}；" +
                     $"I4 {stats.HitIterations.GetValueOrDefault(G5Iteration.I4):N0}；" +
                     $"I5 {stats.HitIterations.GetValueOrDefault(G5Iteration.I5):N0}；" +
-                    $"simple {stats.Simple:N0}；失败 {failures.Count:N0}；" +
+                    $"simple {stats.Simple:N0}；失败 {stats.Failed + stats.Unsupported:N0}；" +
                     $"用时 {watch.Elapsed.TotalSeconds:F0}s；" +
                     $"首例 {(firstFailure is null ? "-" : firstFailure.Index.ToString("N0"))}";
 
@@ -316,6 +402,42 @@ internal static class G5Probe
 
         long allocatedBytes = GC.GetTotalAllocatedBytes(precise: false) - allocatedBefore;
 
+        verdictWriter?.Dispose();
+        verdictWriter = null;
+
+        sampling?.Write(statsPath);
+
+        decisionStats?.Write();
+
+        if (decisionStatsPath.Length > 0 && decisionStats is not null)
+        {
+            Console.WriteLine(
+                $"决策统计：{decisionStatsPath}.keys.csv / .summary.md" +
+                $"（采样 {decisionStats.Samples:N0} 条）");
+        }
+
+        if (statsPath.Length > 0 && sampling is not null)
+        {
+            Console.WriteLine(
+                $"规则统计：{statsPath}（采样 {sampling.Samples:N0} 条 / stride {statsStride:N0}）");
+        }
+
+        if (verdictsPath.Length > 0)
+        {
+            Console.WriteLine($"判定快照：{verdictsPath}（{sampling?.Samples ?? 0:N0} 字节）");
+        }
+
+        failureRaw?.Dispose();
+        failureRaw = null;
+
+        int failureBinCount = ExportFailuresBin(
+            failuresBin,
+            failuresRaw,
+            failures,
+            config,
+            mode,
+            stats.Failed + stats.Unsupported);
+
         RunReport report = new()
         {
             Set = set,
@@ -327,6 +449,7 @@ internal static class G5Probe
             Mode = mode,
             Threads = threads,
             Limit = options.Limit,
+            Skip = options.Skip,
             OutDir = outDir,
             Warnings = warnings,
             Stats = stats,
@@ -334,6 +457,8 @@ internal static class G5Probe
             FirstFailure = firstFailure,
             Seconds = seconds,
             AllocatedBytes = allocatedBytes,
+            FailuresBin = failuresBin,
+            FailureBinCount = failureBinCount,
             Gen0 = GC.CollectionCount(0) - gen0Before,
             Gen1 = GC.CollectionCount(1) - gen1Before,
             Gen2 = GC.CollectionCount(2) - gen2Before
@@ -347,6 +472,62 @@ internal static class G5Probe
         PrintConsoleSummary(report);
 
         return stats.Failed + stats.Unsupported > 0 ? 1 : 0;
+    }
+
+    private static int ExportFailuresBin(
+        string path,
+        string rawPath,
+        IReadOnlyList<FailureRow> failures,
+        ShapeConfig config,
+        string mode,
+        long totalFailures)
+    {
+        _ = failures;
+
+        if (string.IsNullOrEmpty(path))
+        {
+            return 0;
+        }
+
+        if (mode != "full")
+        {
+            Console.WriteLine("失败 bin：仅 --mode full 导出（failfast 不写）。");
+            return 0;
+        }
+
+        if (string.IsNullOrEmpty(rawPath) || !File.Exists(rawPath))
+        {
+            return 0;
+        }
+
+        int count = FinishFailuresBin(rawPath, path, config, totalFailures);
+
+        Console.WriteLine(
+            $"失败 {totalFailures:N0} 条；失败 bin：{path}（{count:N0} 条去重后）");
+
+        return count;
+    }
+
+    /// <summary>把流式 raw 排序去重写成 ShapeSet bin，并删除 raw；返回 bin 条数。</summary>
+    internal static int FinishFailuresBin(
+        string rawPath,
+        string binPath,
+        ShapeConfig config,
+        long totalFailures)
+    {
+        _ = totalFailures;
+
+        ShapeSetSorter.SortRawToBin(
+            rawPath,
+            binPath,
+            config,
+            ShapeSetFlags.Sorted | ShapeSetFlags.Unique);
+
+        File.Delete(rawPath);
+
+        using var reader = new ShapeSetBinReader(binPath);
+
+        return checked((int)reader.Header.Count);
     }
 
     private static string ResolveConditions(Options options, string outDir)
@@ -383,9 +564,43 @@ internal static class G5Probe
             StringComparison.OrdinalIgnoreCase);
     }
 
-    private static Row Evaluate(ulong value, ShapeConfig config, G5ConditionSet set)
+    private static Row Evaluate(
+        ulong value,
+        ShapeConfig config,
+        G5ConditionSet set,
+        long recordIndex,
+        int stride,
+        bool collectRuleHits,
+        bool collectDecisions)
     {
         ShapeDocument document = ShapeBridge.ToDocument(value, config);
+
+        bool sampled = recordIndex % stride == 0;
+
+        List<RuleHit>? ruleHits = sampled && collectRuleHits ? new List<RuleHit>() : null;
+
+        Action<int, G5Rule>? onRuleHit = ruleHits is null
+            ? null
+            : (layer, rule) => ruleHits.Add(new RuleHit(layer, rule.Order, rule.Group ?? string.Empty));
+
+        var decisionMasks = new int[5];
+        var decisionSeen = new bool[5];
+        var decisionFacts = new G5KeyFacts?[5];
+        bool wantDecisions = sampled && collectDecisions && document.PartCount == 4;
+
+        Action<G5LayerDecision>? onDecision = wantDecisions
+            ? decision =>
+            {
+                if (decision.Layer < 0 || decision.Layer >= decisionMasks.Length)
+                {
+                    return;
+                }
+
+                decisionMasks[decision.Layer] = decision.Mask;
+                decisionSeen[decision.Layer] = true;
+                decisionFacts[decision.Layer] = decision.Facts;
+            }
+            : null;
 
         // 批量路径不要诊断对象（trace / notes / Pre）：成功时只留结论；
         // 失败很少，命中失败后再用完整诊断重算一次，保证 failures.md 的轨迹不变。
@@ -394,7 +609,9 @@ internal static class G5Probe
             set,
             _halves,
             diagnostics: false,
-            fillMode: _fillMode);
+            fillMode: _fillMode,
+            ruleHit: onRuleHit,
+            layerDecision: onDecision);
 
         bool failed = verdict.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
 
@@ -408,7 +625,117 @@ internal static class G5Probe
                 fillMode: _fillMode);
         }
 
-        return new Row(value, failed ? document : null, verdict);
+        DecisionKey[]? decisions = wantDecisions
+            ? BuildDecisions(document, decisionMasks, decisionSeen, decisionFacts)
+            : null;
+
+        return new Row(value, failed ? document : null, verdict, sampled, ruleHits, decisions);
+    }
+
+    private static DecisionKey[] BuildDecisions(
+        ShapeDocument document,
+        int[] masks,
+        bool[] seen,
+        G5KeyFacts?[] facts)
+    {
+        ShapeDocument canonical = G5Normalize.ToCanonical(document, out _);
+
+        G5Precompute pre = G5Precompute.Compute(canonical);
+
+        var decisions = new DecisionKey[canonical.LayerCount];
+
+        for (int layer = 0; layer < canonical.LayerCount; layer++)
+        {
+            ulong key = PackDecisionKey(
+                canonical,
+                pre,
+                layer,
+                facts[layer]?.Enable,
+                facts[layer]?.Types);
+
+            int mask = seen[layer] ? masks[layer] : 0;
+
+            decisions[layer] = new DecisionKey(key, (byte)(mask & 0xF));
+        }
+
+        return decisions;
+    }
+
+    private static ulong PackDecisionKey(
+        ShapeDocument document,
+        G5Precompute pre,
+        int layer,
+        IReadOnlyList<bool>? enable,
+        IReadOnlyList<CellType>? types)
+    {
+        ulong key = 0;
+
+        for (int part = 0; part < 4; part++)
+        {
+            CellType type = types is not null && part < types.Count
+                ? types[part]
+                : document[layer, part].Type;
+
+            key |= (ulong)MapDecisionType(type) << (part * 2);
+        }
+
+        if (enable is not null)
+        {
+            for (int part = 0; part < 4 && part < enable.Count; part++)
+            {
+                if (enable[part])
+                {
+                    key |= 1UL << (8 + part);
+                }
+            }
+        }
+
+        if (layer + 1 < document.LayerCount)
+        {
+            for (int part = 0; part < 4; part++)
+            {
+                key |= (ulong)MapDecisionType(document[layer + 1, part].Type) << (12 + part * 2);
+            }
+        }
+
+        if (layer - 1 >= 0)
+        {
+            for (int part = 0; part < 4; part++)
+            {
+                key |= (ulong)MapDecisionType(document[layer - 1, part].Type) << (20 + part * 2);
+            }
+        }
+
+        for (int flag = 0; flag < 4; flag++)
+        {
+            int mask = 0;
+
+            for (int part = 0; part < 4; part++)
+            {
+                if (pre.Support(layer, part)[flag])
+                {
+                    mask |= 1 << part;
+                }
+            }
+
+            key |= (ulong)(mask & 0xF) << (28 + flag * 4);
+        }
+
+        key |= (ulong)(layer & 0x7) << 44;
+
+        return key;
+    }
+
+    private static int MapDecisionType(CellType type)
+    {
+        return type switch
+        {
+            CellType.Empty => 0,
+            CellType.Shape => 1,
+            CellType.Pin => 2,
+            CellType.Crystal => 3,
+            _ => 0
+        };
     }
 
     /// <summary>
@@ -427,12 +754,27 @@ internal static class G5Probe
         Stats stats,
         List<FailureRow> failures,
         Options options,
-        ref FailureRow? firstFailure)
+        ref FailureRow? firstFailure,
+        BinaryWriter? failureRaw,
+        ProbeSampling? sampling,
+        DecisionStats? decisionStats,
+        BinaryWriter? verdictWriter)
     {
         stats.Processed++;
         stats.AttemptsTotal += row.Verdict.Attempts;
         stats.AttemptsMax = Math.Max(stats.AttemptsMax, row.Verdict.Attempts);
         stats.WidthMax = Math.Max(stats.WidthMax, row.Verdict.Width);
+
+        if (row.Sampled)
+        {
+            sampling?.Add(row);
+            verdictWriter?.Write(EncodeVerdict(row.Verdict));
+
+            if (row.Decisions is not null)
+            {
+                decisionStats?.Add(row.Decisions);
+            }
+        }
 
         switch (row.Verdict.Outcome)
         {
@@ -496,11 +838,22 @@ internal static class G5Probe
             return;
         }
 
+        // 流式：失败 ulong 立即落 raw，不保留 FailureRow。
+        failureRaw?.Write(row.Value);
+
+        bool keepDetail = options.MaxFailures <= 0 || failures.Count < options.MaxFailures;
+
+        if (!keepDetail && firstFailure is not null)
+        {
+            stats.TruncatedFailures++;
+            return;
+        }
+
         var failure = new FailureRow(index, row, row.Verdict.Failure);
 
         firstFailure ??= failure;
 
-        if (failures.Count < options.MaxFailures)
+        if (keepDetail)
         {
             failures.Add(failure);
         }
@@ -526,7 +879,8 @@ internal static class G5Probe
             $"配置：{report.Config.Layer}x{report.Config.Part}；文件头条数 {report.FileCount:N0}");
         builder.AppendLine(
             $"模式：{report.Mode}；线程 {report.Threads}；" +
-            $"limit {(report.Limit > 0 ? report.Limit.ToString("N0", CultureInfo.InvariantCulture) : "不限")}");
+            $"limit {(report.Limit > 0 ? report.Limit.ToString("N0", CultureInfo.InvariantCulture) : "不限")}；" +
+            $"skip {report.Skip:N0}");
         builder.AppendLine($"产物目录：{report.OutDir}");
         builder.AppendLine();
 
@@ -763,6 +1117,12 @@ internal static class G5Probe
         builder.AppendLine($"gc_gen1={report.Gen1}");
         builder.AppendLine($"gc_gen2={report.Gen2}");
 
+        if (!string.IsNullOrEmpty(report.FailuresBin))
+        {
+            builder.AppendLine($"failures_bin={report.FailuresBin}");
+            builder.AppendLine($"failures_bin_count={report.FailureBinCount}");
+        }
+
         builder.AppendLine();
         builder.AppendLine("失败清单（人读）：failures.md（竖式图 + 支撑标记）");
 
@@ -779,6 +1139,13 @@ internal static class G5Probe
     private static void WriteFailures(RunReport report)
     {
         var builder = new StringBuilder();
+
+        if (report.Stats.TruncatedFailures > 0)
+        {
+            builder.AppendLine(
+                $"# 仅列前 {report.Failures.Count:N0} 条（实际失败 " +
+                $"{report.Stats.Failed + report.Stats.Unsupported:N0} 条）");
+        }
 
         builder.AppendLine(
             "index,hex,shortCode,iteration,layer,localKey,predicateBits,matchedRule,candidateRules");
@@ -881,7 +1248,11 @@ internal static class G5Probe
         string summary =
             $"处理 {stats.Processed:N0} 条；I2 命中（AC）{stats.Ac:N0}；" +
             $"I0 simple 可做 {stats.Simple:N0}；失败 {stats.Failed:N0}；" +
-            $"首例 index {(report.FirstFailure is null ? "-" : report.FirstFailure.Index.ToString(CultureInfo.InvariantCulture))}";
+            $"首例 index {(report.FirstFailure is null ? "-" : report.FirstFailure.Index.ToString(CultureInfo.InvariantCulture))}" +
+            (stats.TruncatedFailures > 0
+                ? $"；失败明细仅列前 {report.Failures.Count:N0} 条" +
+                  $"（实际失败 {stats.Failed + stats.Unsupported:N0} 条）"
+                : string.Empty);
 
         File.WriteAllText(
             Path.Combine(report.OutDir, "failures.md"),
@@ -1391,8 +1762,8 @@ internal static class G5Probe
         if (report.Stats.TruncatedFailures > 0)
         {
             suggestions.Add(
-                $"失败清单已截断（上限 {report.Stats.TruncatedFailures:N0} 条未写出），" +
-                "需要全量失败时加 `--max-failures`。");
+                $"失败明细已截断（{report.Stats.TruncatedFailures:N0} 条未写 csv/md），" +
+                "全量失败请用 `--failures-bin` 流式导出。");
         }
 
         return suggestions;
@@ -1444,13 +1815,361 @@ internal static class G5Probe
     #region 数据类
 
     /// <summary>一条数据记录（最近一次判定的结果）。</summary>
+    /// <summary>采样统计：I2 规则命中 + iteration + 判定分布。</summary>
+    private sealed class ProbeSampling
+    {
+        private readonly G5ConditionSet _set;
+        private readonly int _stride;
+        private readonly Dictionary<(string Layer, int Order, string Group), long> _hits = new();
+        private readonly long[] _iterations = new long[6];
+        private long _ac;
+        private long _simple;
+        private long _failed;
+        private long _unsupported;
+        private long _unsolvable;
+
+        public ProbeSampling(G5ConditionSet set, int stride)
+        {
+            _set = set;
+            _stride = stride;
+        }
+
+        public long Samples { get; private set; }
+
+        public void Add(Row row)
+        {
+            Samples++;
+
+            if (row.RuleHits is not null)
+            {
+                foreach (RuleHit hit in row.RuleHits)
+                {
+                    var key = ("L" + hit.Layer.ToString(CultureInfo.InvariantCulture), hit.Order, hit.Group);
+                    _hits[key] = _hits.GetValueOrDefault(key) + 1;
+                }
+            }
+
+            if (row.Verdict.HitIteration is { } iteration)
+            {
+                int index = (int)iteration;
+
+                if (index >= 0 && index < _iterations.Length)
+                {
+                    _iterations[index]++;
+                }
+            }
+
+            switch (row.Verdict.Outcome)
+            {
+                case G5Outcome.AcHit:
+                case G5Outcome.BcHit:
+                    _ac++;
+                    break;
+
+                case G5Outcome.SimpleSolved:
+                    _simple++;
+                    break;
+
+                case G5Outcome.Unsolvable:
+                    _unsolvable++;
+                    break;
+
+                case G5Outcome.Unsupported:
+                    _unsupported++;
+                    break;
+
+                default:
+                    _failed++;
+                    break;
+            }
+        }
+
+        public void Write(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            List<(string Layer, G5Rule Rule)> catalog = RuleCatalog();
+
+            var csv = new StringBuilder();
+
+            csv.AppendLine("layer,order,group,hits");
+
+            foreach ((string layer, G5Rule rule) in catalog)
+            {
+                var key = (layer, rule.Order, rule.Group ?? string.Empty);
+
+                csv.Append(layer);
+                csv.Append(',');
+                csv.Append(rule.Order.ToString(CultureInfo.InvariantCulture));
+                csv.Append(',');
+                csv.Append(rule.Group ?? string.Empty);
+                csv.Append(',');
+                csv.Append(_hits.GetValueOrDefault(key).ToString(CultureInfo.InvariantCulture));
+                csv.AppendLine();
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
+
+            File.WriteAllText(path, csv.ToString(), Utf8NoBom);
+
+            var summary = new StringBuilder();
+
+            summary.AppendLine("# G5 采样统计");
+            summary.AppendLine();
+            summary.AppendLine($"- 采样 {Samples:N0} 条（stride {_stride:N0}）");
+            summary.AppendLine($"- I2 规则 {catalog.Count:N0} 条");
+            summary.AppendLine();
+            summary.AppendLine("## iteration 命中");
+            summary.AppendLine();
+            summary.AppendLine("| iteration | hits |");
+            summary.AppendLine("|---|---:|");
+
+            for (int index = 0; index < _iterations.Length; index++)
+            {
+                summary.AppendLine($"| I{index} | {_iterations[index]:N0} |");
+            }
+
+            summary.AppendLine();
+            summary.AppendLine("## 判定结果");
+            summary.AppendLine();
+            summary.AppendLine("| outcome | count |");
+            summary.AppendLine("|---|---:|");
+            summary.AppendLine($"| AC/BC | {_ac:N0} |");
+            summary.AppendLine($"| simple | {_simple:N0} |");
+            summary.AppendLine($"| failed | {_failed:N0} |");
+            summary.AppendLine($"| unsupported | {_unsupported:N0} |");
+            summary.AppendLine($"| unsolvable | {_unsolvable:N0} |");
+
+            File.WriteAllText(path + ".summary.md", summary.ToString(), Utf8NoBom);
+        }
+
+        private List<(string Layer, G5Rule Rule)> RuleCatalog()
+        {
+            var catalog = new List<(string Layer, G5Rule Rule)>();
+
+            G5IterationPlan? plan = _set.Plan(G5Iteration.I2);
+
+            if (plan is null)
+            {
+                return catalog;
+            }
+
+            foreach (KeyValuePair<string, G5LayerPlan> pair in plan.Layers
+                         .OrderByDescending(pair => pair.Key, StringComparer.Ordinal))
+            {
+                foreach (G5Rule rule in pair.Value.Rules)
+                {
+                    catalog.Add((pair.Key, rule));
+                }
+            }
+
+            return catalog;
+        }
+    }
+
+    /// <summary>局部键 → strip mask 的采样聚合（每层独立 16 桶计数）。</summary>
+    private sealed class DecisionStats
+    {
+        private const int MaxKeys = 20_000_000;
+
+        private readonly string _path;
+        private readonly Dictionary<ulong, int[]>[] _layers =
+        {
+            new(), new(), new(), new(), new()
+        };
+
+        private long _samples;
+        private bool _warned;
+
+        public DecisionStats(string path)
+        {
+            _path = path;
+        }
+
+        public long Samples => _samples;
+
+        public void Add(DecisionKey[] decisions)
+        {
+            _samples++;
+
+            for (int layer = 0; layer < decisions.Length && layer < _layers.Length; layer++)
+            {
+                Dictionary<ulong, int[]> table = _layers[layer];
+                ulong key = decisions[layer].Key;
+
+                if (!table.TryGetValue(key, out int[]? buckets))
+                {
+                    if (table.Count >= MaxKeys)
+                    {
+                        if (!_warned)
+                        {
+                            _warned = true;
+                            Console.WriteLine(
+                                $"警告：决策统计键数超过 {MaxKeys:N0}，后续新键只计数不保留。");
+                        }
+
+                        continue;
+                    }
+
+                    buckets = new int[16];
+                    table[key] = buckets;
+                }
+
+                buckets[decisions[layer].Mask & 0xF]++;
+            }
+        }
+
+        public void Write()
+        {
+            if (string.IsNullOrEmpty(_path))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(_path) ?? ".");
+
+            var csv = new StringBuilder();
+
+            csv.AppendLine("layer,keyhex,mask,count");
+
+            for (int layer = _layers.Length - 1; layer >= 0; layer--)
+            {
+                foreach (KeyValuePair<ulong, int[]> pair in _layers[layer]
+                             .OrderByDescending(pair => pair.Value.Sum())
+                             .ThenBy(pair => pair.Key))
+                {
+                    int[] buckets = pair.Value;
+
+                    for (int mask = 0; mask < 16; mask++)
+                    {
+                        if (buckets[mask] <= 0)
+                        {
+                            continue;
+                        }
+
+                        csv.Append("L");
+                        csv.Append(layer);
+                        csv.Append(',');
+                        csv.Append(pair.Key.ToString("X16", CultureInfo.InvariantCulture));
+                        csv.Append(',');
+                        csv.Append(mask);
+                        csv.Append(',');
+                        csv.Append(buckets[mask].ToString(CultureInfo.InvariantCulture));
+                        csv.AppendLine();
+                    }
+                }
+            }
+
+            File.WriteAllText(_path + ".keys.csv", csv.ToString(), Utf8NoBom);
+
+            var summary = new StringBuilder();
+
+            summary.AppendLine("# G5 决策统计（局部键 → strip mask）");
+            summary.AppendLine();
+            summary.AppendLine($"- 采样 {_samples:N0} 条");
+            summary.AppendLine();
+
+            for (int layer = _layers.Length - 1; layer >= 0; layer--)
+            {
+                Dictionary<ulong, int[]> table = _layers[layer];
+
+                long total = table.Values.Sum(buckets => buckets.Sum());
+                int distinct = table.Count;
+                int conflicts = table.Values.Count(buckets => buckets.Count(count => count > 0) >= 2);
+                long conflictSamples = table.Values
+                    .Where(buckets => buckets.Count(count => count > 0) >= 2)
+                    .Sum(buckets => buckets.Sum());
+
+                double ratio = total == 0 ? 0 : (double)conflictSamples / total;
+
+                var ordered = table
+                    .OrderByDescending(pair => pair.Value.Sum())
+                    .ThenBy(pair => pair.Key)
+                    .ToList();
+
+                long cumulative = 0;
+                int keysFor99 = 0;
+
+                foreach (KeyValuePair<ulong, int[]> pair in ordered)
+                {
+                    cumulative += pair.Value.Sum();
+                    keysFor99++;
+
+                    if (total > 0 && cumulative >= total * 0.99)
+                    {
+                        break;
+                    }
+                }
+
+                summary.AppendLine($"## L{layer}");
+                summary.AppendLine();
+                summary.AppendLine($"- 样本 {total:N0}");
+                summary.AppendLine($"- 不同键 {distinct:N0}");
+                summary.AppendLine($"- 冲突键 {conflicts:N0}（同一 key ≥2 种 mask）");
+                summary.AppendLine($"- 冲突样本 {conflictSamples:N0}（{ratio:P2}）");
+                summary.AppendLine($"- 完全记忆式规则数 {distinct:N0}");
+                summary.AppendLine($"- 覆盖 99% 样本所需键数 {keysFor99:N0}");
+                summary.AppendLine();
+                summary.AppendLine("前 20 键：");
+                summary.AppendLine();
+
+                foreach (KeyValuePair<ulong, int[]> pair in ordered.Take(20))
+                {
+                    int[] buckets = pair.Value;
+                    string masks = string.Join(
+                        " ",
+                        Enumerable.Range(0, 16)
+                            .Where(mask => buckets[mask] > 0)
+                            .Select(mask => $"{mask}:{buckets[mask]}"));
+
+                    summary.AppendLine(
+                        $"- `{pair.Key:X16}` total={buckets.Sum()} masks {masks}");
+                }
+
+                summary.AppendLine();
+            }
+
+            File.WriteAllText(_path + ".summary.md", summary.ToString(), Utf8NoBom);
+        }
+    }
+
+    /// <summary>把判定压成 1 字节：高 4 位 iteration（无命中 F），低 4 位 outcome。</summary>
+    private static byte EncodeVerdict(G5Verdict verdict)
+    {
+        int iteration = verdict.HitIteration is { } hit ? (int)hit : 0xF;
+
+        int outcome = verdict.Outcome switch
+        {
+            G5Outcome.Unsolvable => 0,
+            G5Outcome.SimpleSolved => 1,
+            G5Outcome.AcHit or G5Outcome.BcHit => 2,
+            G5Outcome.Failed => 3,
+            G5Outcome.Unsupported => 4,
+            _ => 3
+        };
+
+        return (byte)(((iteration & 0xF) << 4) | (outcome & 0xF));
+    }
+
     private sealed class Row
     {
-        public Row(ulong value, ShapeDocument? document, G5Verdict verdict)
+        public Row(
+            ulong value,
+            ShapeDocument? document,
+            G5Verdict verdict,
+            bool sampled,
+            List<RuleHit>? ruleHits,
+            DecisionKey[]? decisions)
         {
             Value = value;
             Document = document;
             Verdict = verdict;
+            Sampled = sampled;
+            RuleHits = ruleHits;
+            Decisions = decisions;
         }
 
         public ulong Value { get; }
@@ -1459,7 +2178,20 @@ internal static class G5Probe
         public ShapeDocument? Document { get; }
 
         public G5Verdict Verdict { get; }
+
+        public bool Sampled { get; }
+
+        /// <summary>采样记录才有：I2 每次 match 的命中列表。</summary>
+        public List<RuleHit>? RuleHits { get; }
+
+        /// <summary>采样记录才有：每个层（下标 = 层号）的局部键 + strip mask。</summary>
+        public DecisionKey[]? Decisions { get; }
     }
+
+    private readonly record struct DecisionKey(ulong Key, byte Mask);
+
+    /// <summary>一条 I2 规则命中（层 + order + group）。</summary>
+    private sealed record RuleHit(int Layer, int Order, string Group);
 
     /// <summary>失败清单的一行。</summary>
     private sealed class FailureRow
@@ -1467,6 +2199,7 @@ internal static class G5Probe
         public FailureRow(long index, Row row, G5FailurePoint? point)
         {
             Index = index;
+            Value = row.Value;
             Document = row.Document!;
             Verdict = row.Verdict;
             Point = point;
@@ -1477,6 +2210,8 @@ internal static class G5Probe
         }
 
         public long Index { get; }
+
+        public ulong Value { get; }
 
         public string Hex { get; }
 
@@ -1592,6 +2327,8 @@ internal static class G5Probe
 
         public required int Limit { get; init; }
 
+        public required long Skip { get; init; }
+
         public required string OutDir { get; init; }
 
         public required IReadOnlyList<string> Warnings { get; init; }
@@ -1601,6 +2338,10 @@ internal static class G5Probe
         public required List<FailureRow> Failures { get; init; }
 
         public required FailureRow? FirstFailure { get; init; }
+
+        public required string FailuresBin { get; init; }
+
+        public required int FailureBinCount { get; init; }
 
         public required double Seconds { get; init; }
 
@@ -1624,9 +2365,21 @@ internal static class G5Probe
 
         public int Limit { get; private init; }
 
+        public long Skip { get; private init; }
+
         public int Threads { get; private init; }
 
-        public int MaxFailures { get; private init; } = 100_000;
+        public int MaxFailures { get; private init; } = 2_000;
+
+        public string FailuresBin { get; private init; } = string.Empty;
+
+        public string StatsPath { get; private init; } = string.Empty;
+
+        public string VerdictsPath { get; private init; } = string.Empty;
+
+        public string DecisionStatsPath { get; private init; } = string.Empty;
+
+        public int StatsStride { get; private init; } = 1_000;
 
         public string Out { get; private init; } = string.Empty;
 
@@ -1649,9 +2402,15 @@ internal static class G5Probe
             string shape = string.Empty;
             string fill = "old";
             bool fillTrace = false;
+            string failuresBin = string.Empty;
+            string statsPath = string.Empty;
+            string verdictsPath = string.Empty;
+            string decisionStatsPath = string.Empty;
+            int statsStride = 1_000;
             int limit = 0;
+            long skip = 0;
             int threads = 0;
-            int maxFailures = 100_000;
+            int maxFailures = 2_000;
 
             for (int index = start; index < args.Length; index++)
             {
@@ -1701,12 +2460,36 @@ internal static class G5Probe
                         limit = ParseInt(name, Next(name));
                         break;
 
+                    case "--skip":
+                        skip = ParseLong(name, Next(name));
+                        break;
+
                     case "--threads":
                         threads = ParseInt(name, Next(name));
                         break;
 
                     case "--max-failures":
                         maxFailures = ParseInt(name, Next(name));
+                        break;
+
+                    case "--failures-bin":
+                        failuresBin = Next(name);
+                        break;
+
+                    case "--stats":
+                        statsPath = Next(name);
+                        break;
+
+                    case "--verdicts":
+                        verdictsPath = Next(name);
+                        break;
+
+                    case "--decision-stats":
+                        decisionStatsPath = Next(name);
+                        break;
+
+                    case "--stats-stride":
+                        statsStride = ParseInt(name, Next(name));
                         break;
 
                     default:
@@ -1724,14 +2507,25 @@ internal static class G5Probe
                 throw new FormatException($"--fill 只能是 old 或 fast（当前 {fill}）。");
             }
 
+            if (statsStride <= 0)
+            {
+                throw new FormatException($"--stats-stride 必须 > 0（当前 {statsStride}）。");
+            }
+
             options = new Options
             {
                 File = file,
                 Conditions = conditions,
                 Mode = mode,
                 Limit = Math.Max(0, limit),
+                Skip = Math.Max(0, skip),
                 Threads = threads,
-                MaxFailures = Math.Max(1, maxFailures),
+                MaxFailures = Math.Max(0, maxFailures),
+                FailuresBin = failuresBin,
+                StatsPath = statsPath,
+                VerdictsPath = verdictsPath,
+                DecisionStatsPath = decisionStatsPath,
+                StatsStride = statsStride,
                 Out = outPath,
                 Shape = shape,
                 FillMode = fill == "fast" ? G5FillMode.Fast : G5FillMode.Old,
@@ -1744,6 +2538,16 @@ internal static class G5Probe
         private static int ParseInt(string name, string text)
         {
             if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+            {
+                throw new FormatException($"{name} 需要整数，收到 \"{text}\"。");
+            }
+
+            return value;
+        }
+
+        private static long ParseLong(string name, string text)
+        {
+            if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long value))
             {
                 throw new FormatException($"{name} 需要整数，收到 \"{text}\"。");
             }

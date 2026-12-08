@@ -279,6 +279,9 @@ public sealed class G5ChainResult
     public int Consulted { get; }
 }
 
+/// <summary>I2 某层实际执行的决策（局部键 + strip mask），给离线决策统计采样用。</summary>
+public sealed record G5LayerDecision(int Layer, G5KeyFacts Facts, int Mask);
+
 /// <summary>G5 的求解结论。</summary>
 public sealed class G5Verdict
 {
@@ -397,7 +400,9 @@ public sealed class G5Evaluator
         G5ConditionSet set,
         HalfWhitelist? halves = null,
         bool diagnostics = true,
-        G5FillMode fillMode = G5FillMode.Old)
+        G5FillMode fillMode = G5FillMode.Old,
+        Action<int, G5Rule>? ruleHit = null,
+        Action<G5LayerDecision>? layerDecision = null)
     {
         if (document.PartCount != 4)
         {
@@ -474,7 +479,9 @@ public sealed class G5Evaluator
                         predicates,
                         pre,
                         halves,
-                        diagnostics);
+                        diagnostics,
+                        ruleHit,
+                        layerDecision);
 
                     // 把「已拆集合」传给 I3 / I4（没拆过就是原图）。
                     strippedShape = result.StrippedShape ?? strippedShape;
@@ -740,6 +747,93 @@ public sealed class G5Evaluator
     #region I3 / I4（管线骨架）
 
     /// <summary>
+    /// strip 循环结束后执行表驱动 deny：每层按 denyRules 顺序判定，第一条命中即执行并停。
+    /// 命中后把 action mask 的每个象限从 hybrid 移出（还回前态）。
+    /// </summary>
+    internal static int ApplyDenyRules(
+        G5IterationPlan plan,
+        ShapeDocument document,
+        G5Precompute pre,
+        G5Hybrid hybrid,
+        List<G5TraceStep>? trace)
+    {
+        int denied = 0;
+
+        for (int layer = document.LayerCount - 1; layer >= 0; layer--)
+        {
+            G5LayerPlan layerPlan = plan.LayerOrDefault(LayerKey(layer));
+
+            if (layerPlan.DenyRules.Count == 0)
+            {
+                continue;
+            }
+
+            var enable = new bool[document.PartCount];
+
+            Array.Fill(enable, true);
+
+            var context = new G5EvalContext(document, pre, layer, enable, hybrid);
+
+            foreach (G5Rule rule in layerPlan.DenyRules)
+            {
+                bool hold = true;
+
+                foreach (G5InlinePredicate condition in rule.InlinePredicates)
+                {
+                    if (!condition.Holds(context))
+                    {
+                        hold = false;
+                        break;
+                    }
+                }
+
+                if (!hold)
+                {
+                    continue;
+                }
+
+                int before = hybrid.Count;
+                int cascaded = 0;
+
+                for (int part = 0; part < document.PartCount; part++)
+                {
+                    if ((rule.Action.Mask & (1 << part)) == 0 ||
+                        !hybrid.Remove(layer, part))
+                    {
+                        continue;
+                    }
+
+                    denied++;
+
+                    // strip 链的 enable 是逐层向下传的：上层这个 q 被 deny 后，
+                    // 下层同 q 的已拆块已失去前提，一并还回，否则 stack 里会留下
+                    // 依赖已撤销 strip 的「多拆」块。
+                    for (int lower = layer - 1; lower >= 0; lower--)
+                    {
+                        if (hybrid.Remove(lower, part))
+                        {
+                            denied++;
+                            cascaded++;
+                        }
+                    }
+                }
+
+                string group = string.IsNullOrEmpty(rule.Group) ? "deny" : rule.Group;
+
+                trace?.Add(new G5TraceStep(
+                    $"L{layer} 表命中 {group} {rule.Action.Text}",
+                    $"hybrid {before} → {hybrid.Count} 格" +
+                    (cascaded > 0 ? $"（含下层同 q 依赖 {cascaded} 格）" : string.Empty) +
+                    (string.IsNullOrEmpty(rule.Note) ? string.Empty : $"；{rule.Note}")));
+
+                break;
+            }
+        }
+
+        return denied;
+    }
+
+    /// <summary>
     /// I3 / I4：把 I2 传下来的「原图 − 已拆」喂给管线
     /// （I3：填充 → 顶针/堆叠 → 比对；I4：抬升 → 填充 → 顶针/堆叠 → 比对）。
     ///
@@ -966,7 +1060,9 @@ public sealed class G5Evaluator
         G5PredicateEvaluator predicates,
         G5Precompute pre,
         HalfWhitelist? halves,
-        bool diagnostics)
+        bool diagnostics,
+        Action<int, G5Rule>? ruleHit,
+        Action<G5LayerDecision>? layerDecision)
     {
         int parts = document.PartCount;
 
@@ -1044,6 +1140,21 @@ public sealed class G5Evaluator
             G5KeyFacts facts = BuildFacts(pre, document, layer, enableSnapshot);
 
             ChainHit chain = EvaluateChain(layerPlan, facts, context, predicates, null);
+
+            layerDecision?.Invoke(new G5LayerDecision(
+                layer,
+                facts,
+                chain.Action.Kind == G5ActionKind.Strip ? chain.Action.Mask : 0));
+
+            if (ruleHit is not null)
+            {
+                foreach ((int position, G5Rule hitRule) in chain.Hits)
+                {
+                    _ = position;
+
+                    ruleHit(layer, hitRule);
+                }
+            }
 
             attempts += chain.Consulted;
             width = Math.Max(width, chain.Consulted);
@@ -1148,6 +1259,9 @@ public sealed class G5Evaluator
                 enable[quadrant] &= (mask & (1 << quadrant)) != 0;
             }
         }
+
+        // strip 循环全部结束后，再按层跑 denyRules（把多拆的块还回去）。
+        ApplyDenyRules(plan, document, pre, hybrid, trace);
 
         if (stopReason == "enable-zero")
         {
