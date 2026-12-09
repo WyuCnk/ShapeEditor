@@ -1,3 +1,4 @@
+using System.Text;
 using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
@@ -20,7 +21,9 @@ public sealed class G5CrystalFillResult
         string error,
         int fillableCount = 0,
         int visitedCount = 0,
-        int secondFillableCount = 0)
+        int secondFillableCount = 0,
+        string? connectivity = null,
+        string? supplement = null)
     {
         Success = success;
         Shape = shape;
@@ -30,6 +33,8 @@ public sealed class G5CrystalFillResult
         FillableCount = fillableCount;
         VisitedCount = visitedCount;
         SecondFillableCount = secondFillableCount;
+        ConnectivityNote = connectivity ?? string.Empty;
+        SupplementNote = supplement ?? string.Empty;
     }
 
     /// <summary>是否成功（顶层 / 新顶层 q2 不可填 ⇒ 失败）。</summary>
@@ -55,6 +60,12 @@ public sealed class G5CrystalFillResult
 
     /// <summary>下移后重新静态标记的可填格数（诊断用）。</summary>
     public int SecondFillableCount { get; }
+
+    /// <summary>FastFill 连通性检查的诊断文本（旧 Fill 为空）。</summary>
+    public string ConnectivityNote { get; }
+
+    /// <summary>FastFill q2 L1 补充填充的诊断文本（未触发为空）。</summary>
+    public string SupplementNote { get; }
 
     /// <summary>失败结果。</summary>
     public static G5CrystalFillResult Fail(ShapeDocument shape, string error)
@@ -247,29 +258,45 @@ public static class G5CrystalFill
             }
 
             // L3qx
-            bool l3PinNativeCrystalShape =
-                result[0, index].Type == CellType.Pin &&
-                shape[1, index].Type == CellType.Crystal &&
-                result[2, index].Type == CellType.Shape;
+            bool l3BranchFilled = filledQ[2, index];
+            bool l3BranchTTP =
+                result[2, index].Type == CellType.Shape &&
+                result[1, index].Type == CellType.Shape &&
+                result[0, index].Type == CellType.Pin;
+            bool l3BranchTPP =
+                result[2, index].Type == CellType.Shape &&
+                result[1, index].Type == CellType.Pin &&
+                result[0, index].Type == CellType.Pin;
+            bool l3BranchPPP =
+                result[2, index].Type == CellType.Pin &&
+                result[1, index].Type == CellType.Pin &&
+                result[0, index].Type == CellType.Pin;
+            bool l3BranchTTEmpty =
+                result[2, index].Type == CellType.Shape &&
+                result[1, index].Type == CellType.Shape &&
+                result[0, index].Type == CellType.Empty;
+            bool l3BranchTEmptyEmpty =
+                result[2, index].Type == CellType.Shape &&
+                result[1, index].Type == CellType.Empty &&
+                result[0, index].Type == CellType.Empty;
+            bool l3BranchTCP =
+                result[2, index].Type == CellType.Shape &&
+                result[1, index].Type == CellType.Crystal &&
+                result[0, index].Type == CellType.Pin;
+            bool l3BranchTEmptyP =
+                result[2, index].Type == CellType.Shape &&
+                result[1, index].Type == CellType.Empty &&
+                result[0, index].Type == CellType.Pin;
 
             bool l3Support =
-                filledQ[2, index] ||
-                (result[2, index].Type == CellType.Shape &&
-                 result[1, index].Type == CellType.Shape &&
-                 result[0, index].Type == CellType.Pin) ||
-                (result[2, index].Type == CellType.Shape &&
-                 result[1, index].Type == CellType.Pin &&
-                 result[0, index].Type == CellType.Pin) ||
-                (result[0, index].Type == CellType.Pin &&
-                 result[1, index].Type == CellType.Pin &&
-                 result[2, index].Type == CellType.Pin) ||
-                (result[0, index].Type == CellType.Empty &&
-                 result[1, index].Type == CellType.Shape &&
-                 result[2, index].Type == CellType.Shape) ||
-                (result[0, index].Type == CellType.Empty &&
-                 result[1, index].Type == CellType.Empty &&
-                 result[2, index].Type == CellType.Shape) ||
-                l3PinNativeCrystalShape;
+                l3BranchFilled ||
+                l3BranchTTP ||
+                l3BranchTPP ||
+                l3BranchPPP ||
+                l3BranchTTEmpty ||
+                l3BranchTEmptyEmpty ||
+                l3BranchTCP ||
+                l3BranchTEmptyP;
 
             bool l3Empty = result[3, index].Type == CellType.Empty;
             bool l3LeftC = IsCrystal(shape, 3, index - 1);
@@ -282,8 +309,10 @@ public static class G5CrystalFill
 
             Log(
                 $"L3q{index}: empty={l3Empty}, L3左/右原生c={l3LeftC}/{l3RightC}, " +
-                $"L2左/右原生c={l3LeftBelowC}/{l3RightBelowC}, L2填={filledQ[2, index]}, " +
-                $"P+原生c+T={l3PinNativeCrystalShape}, 总支撑={l3Support} " +
+                $"L2左/右原生c={l3LeftBelowC}/{l3RightBelowC}, L2填={l3BranchFilled}, " +
+                $"分支 TTP={l3BranchTTP} TPP={l3BranchTPP} PPP={l3BranchPPP} " +
+                $"TT空={l3BranchTTEmpty} T空空={l3BranchTEmptyEmpty} " +
+                $"TcP={l3BranchTCP} T空P={l3BranchTEmptyP}, 总支撑={l3Support} " +
                 $"⇒ {(l3Fill ? "填" : "不填")}");
 
             if (l3Fill)
@@ -333,6 +362,132 @@ public static class G5CrystalFill
             }
         }
 
+        // q2 列填完后，对 q2 L1 做一次补充填充（如果之前没填）。
+        bool l1q2Empty = result[1, 2].Type == CellType.Empty;
+        bool l0q2Pin = result[0, 2].Type == CellType.Pin;
+        bool l1q2Filled = filledQ[1, 2];
+        string supplementNote = string.Empty;
+
+        if (l1q2Empty && l0q2Pin && !l1q2Filled)
+        {
+            result[1, 2] = Crystal();
+            filledQ[1, 2] = true;
+            count++;
+
+            supplementNote = "q2 L1 补充（q2 填充后）：L1q2 空 ∧ L0q2=P ⇒ 填 1 颗";
+            Log(supplementNote);
+        }
+
+        // ④ 填充连通性校验：先算 c12/c32/c01/c03，再按三条规则用同一批关系撤销。
+        //    q0 本来只填 L1/L2，统一公式里 L3 项自然为 false。
+        bool HasFill(int x)
+        {
+            return filledQ[1, x] || filledQ[2, x] || filledQ[3, x];
+        }
+
+        bool Conn(int a, int b)
+        {
+            if (!HasFill(a) && !HasFill(b))
+            {
+                return true;
+            }
+
+            return (filledQ[3, a] && filledQ[3, b]) ||
+                   (filledQ[2, a] && filledQ[2, b]) ||
+                   (filledQ[1, a] && filledQ[1, b]);
+        }
+
+        bool c12 = Conn(1, 2);
+        bool c32 = Conn(3, 2);
+        bool c01 = Conn(0, 1);
+        bool c03 = Conn(0, 3);
+
+        int connectivityUndone = 0;
+        var revoked = new List<string>();
+
+        int Revoke(int column, int highestLayer)
+        {
+            int removed = 0;
+
+            for (int layer = 1; layer <= highestLayer; layer++)
+            {
+                if (!filledQ[layer, column])
+                {
+                    continue;
+                }
+
+                result[layer, column] = ShapeCell.Empty();
+                filledQ[layer, column] = false;
+                count--;
+                removed++;
+            }
+
+            connectivityUndone += removed;
+
+            if (removed > 0)
+            {
+                revoked.Add($"q{column}({removed} 格)");
+            }
+
+            return removed;
+        }
+
+        bool revokeQ0 = false;
+        bool revokeQ1 = false;
+        bool revokeQ3 = false;
+
+        if (!c12 && !c01)
+        {
+            revokeQ1 = true;
+        }
+
+        if (!c32 && !c03)
+        {
+            revokeQ3 = true;
+        }
+
+        if (!c01 && !c03)
+        {
+            revokeQ0 = true;
+        }
+
+        if (!c01 && !c32)
+        {
+            revokeQ0 = true;
+            revokeQ3 = true;
+        }
+
+        if (!c03 && !c12)
+        {
+            revokeQ0 = true;
+            revokeQ1 = true;
+        }
+
+        if (revokeQ0)
+        {
+            Revoke(0, 2);
+        }
+
+        if (revokeQ1)
+        {
+            Revoke(1, 3);
+        }
+
+        if (revokeQ3)
+        {
+            Revoke(3, 3);
+        }
+
+        string revokedText = revoked.Count == 0
+            ? "无撤销"
+            : "撤销 " + string.Join("、", revoked);
+
+        string connectivityNote =
+            $"c12={(c12 ? 1 : 0)} c32={(c32 ? 1 : 0)} " +
+            $"c01={(c01 ? 1 : 0)} c03={(c03 ? 1 : 0)} ⇒ {revokedText}";
+
+        Log("连通检查：" + connectivityNote);
+
         // ② 去掉最底层、整体下移一层（5 层不变，新 L4 为空）。
         var shifted = new ShapeDocument(5, 4);
 
@@ -368,8 +523,12 @@ public static class G5CrystalFill
             shifted,
             count,
             $"FastFill（4q5l 打表）：共 {count} 格（q0 L1→L2，q1/q3 L1→L3，q2 L4→L1；" +
-            $"已去底层下移；新顶层 q2 {(topFilled ? "补 1 颗" : "未补")}）。",
-            string.Empty);
+            $"已去底层下移；新顶层 q2 {(topFilled ? "补 1 颗" : "未补")}" +
+            (connectivityUndone > 0 ? $"；连通检查撤销 {connectivityUndone} 格" : string.Empty) +
+            "）。",
+            string.Empty,
+            connectivity: connectivityNote,
+            supplement: supplementNote);
     }
 
     private static bool IsCrystal(ShapeDocument shape, int layer, int part)
@@ -567,6 +726,169 @@ public static class G5CrystalFill
     public static bool CanFill(ShapeDocument shape, int layer, int part)
     {
         return CanFill(NativeCrystals(shape), shape, layer, part);
+    }
+
+    /// <summary>
+    /// 诊断用：解释 Fill(shape, part) 的列选择 / BFS 可达性 / 每格命中的禁填规则。
+    /// 只读，不改变任何 Fill 行为。
+    /// </summary>
+    public static string ExplainFill(ShapeDocument shape, int part)
+    {
+        int layers = shape.LayerCount;
+        int parts = shape.PartCount;
+        int top = layers - 1;
+
+        bool[,] native = NativeCrystals(shape);
+        bool[,] fillable = ComputeFillable(shape, native);
+        bool[,] reached = new bool[layers, parts];
+
+        var queue = new Queue<(int Layer, int Part)>();
+
+        if (fillable[top, part])
+        {
+            reached[top, part] = true;
+            queue.Enqueue((top, part));
+        }
+
+        while (queue.Count > 0)
+        {
+            (int layer, int currentPart) = queue.Dequeue();
+
+            foreach ((int nextLayer, int nextPart) in Neighbours(layer, currentPart, layers, parts))
+            {
+                if (nextLayer < 1 || nextLayer >= layers ||
+                    reached[nextLayer, nextPart] ||
+                    !fillable[nextLayer, nextPart])
+                {
+                    continue;
+                }
+
+                if (nextLayer == layer && shape.IsLayerEmpty(layer))
+                {
+                    continue;
+                }
+
+                reached[nextLayer, nextPart] = true;
+                queue.Enqueue((nextLayer, nextPart));
+            }
+        }
+
+        var builder = new StringBuilder();
+
+        builder.AppendLine(
+            $"Fill 选列 q{part}；顶 L{top}；静态可填 {Count(fillable)} 格；BFS 填 {Count(reached)} 格。");
+
+        for (int column = 0; column < parts; column++)
+        {
+            builder.Append($"q{column}：");
+
+            for (int layer = layers - 1; layer >= 1; layer--)
+            {
+                CellType type = shape[layer, column].Type;
+
+                if (type != CellType.Empty)
+                {
+                    builder.Append($" L{layer}={type}");
+                    continue;
+                }
+
+                if (reached[layer, column])
+                {
+                    builder.Append($" L{layer}=BFS填");
+                    continue;
+                }
+
+                if (!fillable[layer, column])
+                {
+                    builder.Append($" L{layer}=禁填[{BlockingRules(native, shape, layer, column)}]");
+                    continue;
+                }
+
+                builder.Append($" L{layer}=可填但BFS未达");
+            }
+
+            builder.AppendLine("（L0 永不填）");
+        }
+
+        return builder.ToString();
+    }
+
+    private static string BlockingRules(bool[,] native, ShapeDocument shape, int layer, int part)
+    {
+        var hits = new List<string>();
+
+        if (shape[layer, part].Type != CellType.Empty)
+        {
+            hits.Add("①非空");
+        }
+
+        foreach ((int otherLayer, int otherPart) in Neighbours(
+                     layer, part, shape.LayerCount, shape.PartCount))
+        {
+            if ((otherLayer >= 0 && otherLayer < shape.LayerCount) &&
+                native[otherLayer, otherPart])
+            {
+                hits.Add("②邻原生晶体");
+                break;
+            }
+        }
+
+        bool belowEmpty = true;
+
+        for (int other = layer - 1; other >= 0; other--)
+        {
+            if (shape[other, part].Type != CellType.Empty)
+            {
+                belowEmpty = false;
+                break;
+            }
+        }
+
+        if (belowEmpty)
+        {
+            hits.Add("③下方全空");
+        }
+
+        if (layer + 1 < shape.LayerCount &&
+            shape[layer + 1, part].Type == CellType.Pin)
+        {
+            hits.Add("④上方顶针");
+        }
+
+        for (int other = layer - 1; other >= 0; other--)
+        {
+            CellType type = shape[other, part].Type;
+
+            if (type == CellType.Empty)
+            {
+                continue;
+            }
+
+            if (type == CellType.Pin &&
+                other - 1 >= 0 &&
+                shape[other - 1, part].Type is CellType.Shape or CellType.Crystal)
+            {
+                hits.Add("④b顶针传播");
+            }
+
+            break;
+        }
+
+        if (layer - 2 >= 0 &&
+            native[layer - 2, part] &&
+            shape[layer - 1, part].Type == CellType.Empty)
+        {
+            hits.Add("⑤下方隔空晶体");
+        }
+
+        if (layer + 2 < shape.LayerCount &&
+            native[layer + 2, part] &&
+            shape[layer + 1, part].Type == CellType.Empty)
+        {
+            hits.Add("⑥上方隔空晶体");
+        }
+
+        return hits.Count == 0 ? "无" : string.Join("、", hits);
     }
 
     /// <summary>图形自身的晶体掩码（native：原图里的晶体，不含本次填充的）。</summary>

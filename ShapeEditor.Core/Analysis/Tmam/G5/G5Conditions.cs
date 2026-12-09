@@ -120,7 +120,35 @@ public sealed class G5ConditionSet
 
         _predicateOrder.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
 
+        foreach (G5IterationPlan plan in _iterations.Values)
+        {
+            foreach (G5LayerPlan layerPlan in plan.Layers.Values)
+            {
+                ValidateInlineReferences(layerPlan, layerPlan.Rules);
+                ValidateInlineReferences(layerPlan, layerPlan.DenyRules);
+            }
+        }
+
         SourceJson = sourceJson;
+    }
+
+    private void ValidateInlineReferences(G5LayerPlan layerPlan, IReadOnlyList<G5Rule> rules)
+    {
+        foreach (G5Rule rule in rules)
+        {
+            foreach (G5InlinePredicate predicate in rule.InlinePredicates)
+            {
+                foreach (string id in predicate.ReferencedIds)
+                {
+                    if (!_predicates.ContainsKey(id))
+                    {
+                        throw new FormatException(
+                            $"内联谓词引用了不存在的谓词 \"{id}\"" +
+                            $"（层 {layerPlan.LayerKey} 规则 order={rule.Order}）。");
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>本轮名字（例如 <c>G5-R1</c>）。</summary>

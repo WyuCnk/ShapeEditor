@@ -219,7 +219,7 @@ internal static class G5Probe
         bool collectDecisions = decisionStatsPath.Length > 0;
 
         DecisionStats? decisionStats = collectDecisions
-            ? new DecisionStats(decisionStatsPath)
+            ? new DecisionStats(decisionStatsPath, options.DecisionLayout)
             : null;
 
         ProbeSampling? sampling = statsPath.Length == 0 &&
@@ -625,14 +625,21 @@ internal static class G5Probe
                 fillMode: _fillMode);
         }
 
-        DecisionKey[]? decisions = wantDecisions
+        DecisionSample? decisions = wantDecisions
             ? BuildDecisions(document, decisionMasks, decisionSeen, decisionFacts)
             : null;
 
-        return new Row(value, failed ? document : null, verdict, sampled, ruleHits, decisions);
+        return new Row(
+            value,
+            failed ? document : null,
+            verdict,
+            sampled,
+            ruleHits,
+            decisions?.Layers,
+            decisions?.Columns);
     }
 
-    private static DecisionKey[] BuildDecisions(
+    private static DecisionSample BuildDecisions(
         ShapeDocument document,
         int[] masks,
         bool[] seen,
@@ -642,7 +649,7 @@ internal static class G5Probe
 
         G5Precompute pre = G5Precompute.Compute(canonical);
 
-        var decisions = new DecisionKey[canonical.LayerCount];
+        var layers = new DecisionKey[canonical.LayerCount];
 
         for (int layer = 0; layer < canonical.LayerCount; layer++)
         {
@@ -655,10 +662,73 @@ internal static class G5Probe
 
             int mask = seen[layer] ? masks[layer] : 0;
 
-            decisions[layer] = new DecisionKey(key, (byte)(mask & 0xF));
+            layers[layer] = new DecisionKey(key, (byte)(mask & 0xF));
         }
 
-        return decisions;
+        var columns = new DecisionKey[4];
+
+        for (int column = 0; column < 4; column++)
+        {
+            columns[column] = PackColumnDecision(
+                canonical,
+                pre,
+                column,
+                masks,
+                seen,
+                facts);
+        }
+
+        return new DecisionSample(layers, columns);
+    }
+
+    private static DecisionKey PackColumnDecision(
+        ShapeDocument document,
+        G5Precompute pre,
+        int column,
+        int[] masks,
+        bool[] seen,
+        G5KeyFacts?[] facts)
+    {
+        ulong key = 0;
+        int stripMask = 0;
+        int left = (column + 3) % 4;
+        int right = (column + 1) % 4;
+
+        for (int layer = 0; layer < document.LayerCount && layer < 5; layer++)
+        {
+            key |= (ulong)MapDecisionType(document[layer, column].Type) << (layer * 2);
+
+            bool enabled = facts[layer] is { } layerFacts &&
+                           column < layerFacts.Enable.Count &&
+                           layerFacts.Enable[column];
+
+            if (enabled)
+            {
+                key |= 1UL << (10 + layer);
+            }
+
+            key |= (ulong)MapDecisionType(document[layer, left].Type) << (15 + layer * 2);
+            key |= (ulong)MapDecisionType(document[layer, right].Type) << (25 + layer * 2);
+
+            G5SupportFlags support = pre.Support(layer, column);
+
+            for (int flag = 0; flag < 4; flag++)
+            {
+                if (support[flag])
+                {
+                    key |= 1UL << (35 + layer * 4 + flag);
+                }
+            }
+
+            if (seen[layer] && (masks[layer] & (1 << column)) != 0)
+            {
+                stripMask |= 1 << layer;
+            }
+        }
+
+        key |= (ulong)(column & 0x7) << 55;
+
+        return new DecisionKey(key, (byte)(stripMask & 0x1F));
     }
 
     private static ulong PackDecisionKey(
@@ -772,7 +842,7 @@ internal static class G5Probe
 
             if (row.Decisions is not null)
             {
-                decisionStats?.Add(row.Decisions);
+                decisionStats?.Add(row.Decisions, row.ColumnDecisions);
             }
         }
 
@@ -1302,15 +1372,22 @@ internal static class G5Probe
     {
         string code = options.Shape.Trim();
 
-        int layers = code.Split(':').Length;
+        int naturalLayers = code.Split(':').Length;
 
-        ParseResult parsed = new ShortCodeParser().Parse(code, layers, 4);
+        ParseResult parsed = new ShortCodeParser().Parse(
+            code,
+            options.ShapeLayers,
+            options.ShapeParts);
 
         if (!parsed.Success || parsed.Document is null)
         {
             Console.WriteLine($"短代码解析失败：{parsed.Error}");
             return 2;
         }
+
+        string? padNote = naturalLayers < options.ShapeLayers
+            ? $"已按配置补齐：{naturalLayers} 层 → {options.ShapeLayers} 层"
+            : null;
 
         G5ConditionSet set = string.IsNullOrEmpty(options.Conditions)
             ? G5ConditionSet.Baseline()
@@ -1337,7 +1414,7 @@ internal static class G5Probe
             halves,
             fillMode: options.FillMode);
 
-        string text = DescribeSingle(code, parsed.Document, verdict);
+        string text = DescribeSingle(code, parsed.Document, verdict, padNote);
 
         Console.WriteLine(text);
 
@@ -1358,7 +1435,11 @@ internal static class G5Probe
     }
 
     /// <summary>单图形的结论 + 管线轨迹（每步都有竖式图，复用 Solver4Text）。</summary>
-    private static string DescribeSingle(string code, ShapeDocument document, G5Verdict verdict)
+    private static string DescribeSingle(
+        string code,
+        ShapeDocument document,
+        G5Verdict verdict,
+        string? padNote)
     {
         var builder = new StringBuilder();
 
@@ -1370,6 +1451,12 @@ internal static class G5Probe
         G5Ladder.AppendShape(builder, "  ", document);
 
         builder.AppendLine($"层 × 象限   {document.LayerCount} × {document.PartCount}");
+
+        if (!string.IsNullOrEmpty(padNote))
+        {
+            builder.AppendLine($"补齐        {padNote}");
+        }
+
         builder.AppendLine($"结论        {verdict.Outcome}");
         builder.AppendLine($"原因        {verdict.Reason}");
 
@@ -1970,56 +2057,76 @@ internal static class G5Probe
         }
     }
 
-    /// <summary>局部键 → strip mask 的采样聚合（每层独立 16 桶计数）。</summary>
+    /// <summary>局部键 → mask 的采样聚合（按层 / 按列）。</summary>
     private sealed class DecisionStats
     {
         private const int MaxKeys = 20_000_000;
 
         private readonly string _path;
+        private readonly DecisionLayout _layout;
         private readonly Dictionary<ulong, int[]>[] _layers =
         {
             new(), new(), new(), new(), new()
         };
 
+        private readonly Dictionary<ulong, int[]>[] _columns =
+        {
+            new(), new(), new(), new()
+        };
+
         private long _samples;
         private bool _warned;
 
-        public DecisionStats(string path)
+        public DecisionStats(string path, DecisionLayout layout)
         {
             _path = path;
+            _layout = layout;
         }
 
         public long Samples => _samples;
 
-        public void Add(DecisionKey[] decisions)
+        public void Add(DecisionKey[] layers, DecisionKey[]? columns)
         {
             _samples++;
 
-            for (int layer = 0; layer < decisions.Length && layer < _layers.Length; layer++)
+            if (_layout != DecisionLayout.Column)
             {
-                Dictionary<ulong, int[]> table = _layers[layer];
-                ulong key = decisions[layer].Key;
-
-                if (!table.TryGetValue(key, out int[]? buckets))
+                for (int layer = 0; layer < layers.Length && layer < _layers.Length; layer++)
                 {
-                    if (table.Count >= MaxKeys)
-                    {
-                        if (!_warned)
-                        {
-                            _warned = true;
-                            Console.WriteLine(
-                                $"警告：决策统计键数超过 {MaxKeys:N0}，后续新键只计数不保留。");
-                        }
+                    Count(_layers[layer], layers[layer]);
+                }
+            }
 
-                        continue;
+            if (_layout != DecisionLayout.Layer && columns is not null)
+            {
+                for (int column = 0; column < columns.Length && column < _columns.Length; column++)
+                {
+                    Count(_columns[column], columns[column]);
+                }
+            }
+        }
+
+        private void Count(Dictionary<ulong, int[]> table, DecisionKey decision)
+        {
+            if (!table.TryGetValue(decision.Key, out int[]? buckets))
+            {
+                if (table.Count >= MaxKeys)
+                {
+                    if (!_warned)
+                    {
+                        _warned = true;
+                        Console.WriteLine(
+                            $"警告：决策统计键数超过 {MaxKeys:N0}，后续新键只计数不保留。");
                     }
 
-                    buckets = new int[16];
-                    table[key] = buckets;
+                    return;
                 }
 
-                buckets[decisions[layer].Mask & 0xF]++;
+                buckets = new int[32];
+                table[decision.Key] = buckets;
             }
+
+            buckets[decision.Mask & 0x1F]++;
         }
 
         public void Write()
@@ -2031,58 +2138,110 @@ internal static class G5Probe
 
             Directory.CreateDirectory(Path.GetDirectoryName(_path) ?? ".");
 
-            var csv = new StringBuilder();
+            if (_layout != DecisionLayout.Column)
+            {
+                WriteLayerCsv();
+                WriteSummary(
+                    _path + ".summary.md",
+                    "按层（局部键 → strip mask）",
+                    _layers,
+                    16,
+                    "L");
+            }
 
+            if (_layout != DecisionLayout.Layer)
+            {
+                WriteColumnCsv();
+                WriteSummary(
+                    _path + ".col.summary.md",
+                    "按列（列键 → 5 位 strip mask）",
+                    _columns,
+                    32,
+                    "q");
+            }
+        }
+
+        private void WriteLayerCsv()
+        {
+            var csv = new StringBuilder();
             csv.AppendLine("layer,keyhex,mask,count");
 
             for (int layer = _layers.Length - 1; layer >= 0; layer--)
             {
-                foreach (KeyValuePair<ulong, int[]> pair in _layers[layer]
-                             .OrderByDescending(pair => pair.Value.Sum())
-                             .ThenBy(pair => pair.Key))
-                {
-                    int[] buckets = pair.Value;
-
-                    for (int mask = 0; mask < 16; mask++)
-                    {
-                        if (buckets[mask] <= 0)
-                        {
-                            continue;
-                        }
-
-                        csv.Append("L");
-                        csv.Append(layer);
-                        csv.Append(',');
-                        csv.Append(pair.Key.ToString("X16", CultureInfo.InvariantCulture));
-                        csv.Append(',');
-                        csv.Append(mask);
-                        csv.Append(',');
-                        csv.Append(buckets[mask].ToString(CultureInfo.InvariantCulture));
-                        csv.AppendLine();
-                    }
-                }
+                WriteCsvRows(csv, "L" + layer, _layers[layer], 16);
             }
 
             File.WriteAllText(_path + ".keys.csv", csv.ToString(), Utf8NoBom);
+        }
 
+        private void WriteColumnCsv()
+        {
+            var csv = new StringBuilder();
+            csv.AppendLine("column,keyhex,mask,count");
+
+            for (int column = _columns.Length - 1; column >= 0; column--)
+            {
+                WriteCsvRows(csv, "q" + column, _columns[column], 32);
+            }
+
+            File.WriteAllText(_path + ".col.keys.csv", csv.ToString(), Utf8NoBom);
+        }
+
+        private void WriteCsvRows(
+            StringBuilder csv,
+            string label,
+            Dictionary<ulong, int[]> table,
+            int maskCount)
+        {
+            foreach (KeyValuePair<ulong, int[]> pair in table
+                         .OrderByDescending(pair => pair.Value.Sum())
+                         .ThenBy(pair => pair.Key))
+            {
+                int[] buckets = pair.Value;
+
+                for (int mask = 0; mask < maskCount; mask++)
+                {
+                    if (buckets[mask] <= 0)
+                    {
+                        continue;
+                    }
+
+                    csv.Append(label);
+                    csv.Append(',');
+                    csv.Append(pair.Key.ToString("X16", CultureInfo.InvariantCulture));
+                    csv.Append(',');
+                    csv.Append(mask);
+                    csv.Append(',');
+                    csv.Append(buckets[mask].ToString(CultureInfo.InvariantCulture));
+                    csv.AppendLine();
+                }
+            }
+        }
+
+        private void WriteSummary(
+            string path,
+            string title,
+            Dictionary<ulong, int[]>[] tables,
+            int maskCount,
+            string labelName)
+        {
             var summary = new StringBuilder();
 
-            summary.AppendLine("# G5 决策统计（局部键 → strip mask）");
+            summary.AppendLine("# G5 决策统计（" + title + "）");
             summary.AppendLine();
             summary.AppendLine($"- 采样 {_samples:N0} 条");
             summary.AppendLine();
 
-            for (int layer = _layers.Length - 1; layer >= 0; layer--)
+            for (int index = tables.Length - 1; index >= 0; index--)
             {
-                Dictionary<ulong, int[]> table = _layers[layer];
-
+                Dictionary<ulong, int[]> table = tables[index];
                 long total = table.Values.Sum(buckets => buckets.Sum());
                 int distinct = table.Count;
-                int conflicts = table.Values.Count(buckets => buckets.Count(count => count > 0) >= 2);
+                int conflicts = table.Values.Count(
+                    buckets => buckets.Take(maskCount).Count(count => count > 0) >= 2);
                 long conflictSamples = table.Values
-                    .Where(buckets => buckets.Count(count => count > 0) >= 2)
+                    .Where(buckets => buckets.Take(maskCount).Count(count => count > 0) >= 2)
                     .Sum(buckets => buckets.Sum());
-
                 double ratio = total == 0 ? 0 : (double)conflictSamples / total;
 
                 var ordered = table
@@ -2104,7 +2263,7 @@ internal static class G5Probe
                     }
                 }
 
-                summary.AppendLine($"## L{layer}");
+                summary.AppendLine($"## {labelName} {index}");
                 summary.AppendLine();
                 summary.AppendLine($"- 样本 {total:N0}");
                 summary.AppendLine($"- 不同键 {distinct:N0}");
@@ -2121,18 +2280,18 @@ internal static class G5Probe
                     int[] buckets = pair.Value;
                     string masks = string.Join(
                         " ",
-                        Enumerable.Range(0, 16)
+                        Enumerable.Range(0, maskCount)
                             .Where(mask => buckets[mask] > 0)
                             .Select(mask => $"{mask}:{buckets[mask]}"));
 
                     summary.AppendLine(
-                        $"- `{pair.Key:X16}` total={buckets.Sum()} masks {masks}");
+                        $"{pair.Key:X16} total={buckets.Sum()} masks {masks}");
                 }
 
                 summary.AppendLine();
             }
 
-            File.WriteAllText(_path + ".summary.md", summary.ToString(), Utf8NoBom);
+            File.WriteAllText(path, summary.ToString(), Utf8NoBom);
         }
     }
 
@@ -2162,7 +2321,8 @@ internal static class G5Probe
             G5Verdict verdict,
             bool sampled,
             List<RuleHit>? ruleHits,
-            DecisionKey[]? decisions)
+            DecisionKey[]? decisions,
+            DecisionKey[]? columnDecisions)
         {
             Value = value;
             Document = document;
@@ -2170,6 +2330,7 @@ internal static class G5Probe
             Sampled = sampled;
             RuleHits = ruleHits;
             Decisions = decisions;
+            ColumnDecisions = columnDecisions;
         }
 
         public ulong Value { get; }
@@ -2186,9 +2347,21 @@ internal static class G5Probe
 
         /// <summary>采样记录才有：每个层（下标 = 层号）的局部键 + strip mask。</summary>
         public DecisionKey[]? Decisions { get; }
+
+        /// <summary>采样记录才有：q0..q3 的列键 + 5 位列 mask。</summary>
+        public DecisionKey[]? ColumnDecisions { get; }
     }
 
     private readonly record struct DecisionKey(ulong Key, byte Mask);
+
+    private readonly record struct DecisionSample(DecisionKey[] Layers, DecisionKey[] Columns);
+
+    private enum DecisionLayout
+    {
+        Layer,
+        Column,
+        Both
+    }
 
     /// <summary>一条 I2 规则命中（层 + order + group）。</summary>
     private sealed record RuleHit(int Layer, int Order, string Group);
@@ -2379,11 +2552,17 @@ internal static class G5Probe
 
         public string DecisionStatsPath { get; private init; } = string.Empty;
 
+        public DecisionLayout DecisionLayout { get; private init; } = DecisionLayout.Layer;
+
         public int StatsStride { get; private init; } = 1_000;
 
         public string Out { get; private init; } = string.Empty;
 
         public string Shape { get; private init; } = string.Empty;
+
+        public int ShapeLayers { get; private init; } = 5;
+
+        public int ShapeParts { get; private init; } = 4;
 
         /// <summary>填充实现：默认 old；fast = 4q5l 打表 FastFill。</summary>
         public G5FillMode FillMode { get; private init; } = G5FillMode.Old;
@@ -2400,12 +2579,15 @@ internal static class G5Probe
             string mode = "failfast";
             string outPath = string.Empty;
             string shape = string.Empty;
+            int shapeLayers = 5;
+            int shapeParts = 4;
             string fill = "old";
             bool fillTrace = false;
             string failuresBin = string.Empty;
             string statsPath = string.Empty;
             string verdictsPath = string.Empty;
             string decisionStatsPath = string.Empty;
+            string decisionLayout = "layer";
             int statsStride = 1_000;
             int limit = 0;
             long skip = 0;
@@ -2430,6 +2612,14 @@ internal static class G5Probe
                 {
                     case "--shape":
                         shape = Next(name);
+                        break;
+
+                    case "--layers":
+                        shapeLayers = ParseInt(name, Next(name));
+                        break;
+
+                    case "--parts":
+                        shapeParts = ParseInt(name, Next(name));
                         break;
 
                     case "--file":
@@ -2488,6 +2678,10 @@ internal static class G5Probe
                         decisionStatsPath = Next(name);
                         break;
 
+                    case "--decision-layout":
+                        decisionLayout = Next(name).Trim().ToLowerInvariant();
+                        break;
+
                     case "--stats-stride":
                         statsStride = ParseInt(name, Next(name));
                         break;
@@ -2512,6 +2706,18 @@ internal static class G5Probe
                 throw new FormatException($"--stats-stride 必须 > 0（当前 {statsStride}）。");
             }
 
+            if (decisionLayout is not ("layer" or "column" or "both"))
+            {
+                throw new FormatException(
+                    $"--decision-layout 只能是 layer / column / both（当前 {decisionLayout}）。");
+            }
+
+            if (shapeLayers <= 0 || shapeParts < 2 || shapeParts % 2 != 0)
+            {
+                throw new FormatException(
+                    $"--layers 必须 > 0，--parts 必须是正偶数（当前 {shapeLayers} × {shapeParts}）。");
+            }
+
             options = new Options
             {
                 File = file,
@@ -2525,9 +2731,17 @@ internal static class G5Probe
                 StatsPath = statsPath,
                 VerdictsPath = verdictsPath,
                 DecisionStatsPath = decisionStatsPath,
+                DecisionLayout = decisionLayout switch
+                {
+                    "column" => DecisionLayout.Column,
+                    "both" => DecisionLayout.Both,
+                    _ => DecisionLayout.Layer
+                },
                 StatsStride = statsStride,
                 Out = outPath,
                 Shape = shape,
+                ShapeLayers = shapeLayers,
+                ShapeParts = shapeParts,
                 FillMode = fill == "fast" ? G5FillMode.Fast : G5FillMode.Old,
                 FillTrace = fillTrace
             };

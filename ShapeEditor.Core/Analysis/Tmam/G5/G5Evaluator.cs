@@ -755,7 +755,9 @@ public sealed class G5Evaluator
         ShapeDocument document,
         G5Precompute pre,
         G5Hybrid hybrid,
-        List<G5TraceStep>? trace)
+        List<G5TraceStep>? trace,
+        G5PredicateEvaluator? predicates = null,
+        G5SupportFlags[,]? supportsOverride = null)
     {
         int denied = 0;
 
@@ -772,7 +774,8 @@ public sealed class G5Evaluator
 
             Array.Fill(enable, true);
 
-            var context = new G5EvalContext(document, pre, layer, enable, hybrid);
+            var context = new G5EvalContext(
+                document, pre, layer, enable, hybrid, predicates, supportsOverride);
 
             foreach (G5Rule rule in layerPlan.DenyRules)
             {
@@ -1083,6 +1086,8 @@ public sealed class G5Evaluator
         string stopReason = string.Empty;
         int stopLayer = -1;
 
+        G5SupportFlags[,]? supportOverride = null;
+
         /*
          * 层初始化之后先校验一次：hybrid 初值 = 顶部连续无晶体层，
          * 「原图 − 初始 hybrid」就是层初始化后的 swapOnly。
@@ -1135,9 +1140,10 @@ public sealed class G5Evaluator
 
             var enableSnapshot = (bool[])enable.Clone();
 
-            var context = new G5EvalContext(document, pre, layer, enableSnapshot, hybrid);
+            var context = new G5EvalContext(
+                document, pre, layer, enableSnapshot, hybrid, predicates, supportOverride);
 
-            G5KeyFacts facts = BuildFacts(pre, document, layer, enableSnapshot);
+            G5KeyFacts facts = BuildFacts(pre, document, layer, enableSnapshot, supportOverride);
 
             ChainHit chain = EvaluateChain(layerPlan, facts, context, predicates, null);
 
@@ -1253,6 +1259,38 @@ public sealed class G5Evaluator
                     $"{DescribeAction(chain)} → hybrid {hybrid.Count} 格 → 不拆"));
             }
 
+            // L4 落地后，只对 L3q0 做一次定向重算（标记1/标记2），其它标记不动。
+            if (layer == document.LayerCount - 1 &&
+                document.LayerCount > 3 && parts > 0)
+            {
+                ShapeDocument current = pre.BuildSwapOnly();
+                G5SupportFlags before = pre.Support(3, 0);
+
+                if (current[3, 0].Type == CellType.Crystal &&
+                    current[2, 0].Type == CellType.Empty &&
+                    !before.Left && !before.Right)
+                {
+                    G5SupportFlags[,] fresh = G5Precompute.ComputeSupports(current);
+                    var merged = new G5SupportFlags[document.LayerCount, parts];
+
+                    for (int row = 0; row < document.LayerCount; row++)
+                    {
+                        for (int column = 0; column < parts; column++)
+                        {
+                            merged[row, column] = pre.Support(row, column);
+                        }
+                    }
+
+                    merged[3, 0] = fresh[3, 0];
+                    supportOverride = merged;
+
+                    trace?.Add(new G5TraceStep(
+                        "L3q0 支撑定向重算（L4 后）",
+                        $"L3q0 晶体 / L2q0 空 / 原图 L3q0 标记1、2 都为假" +
+                        $" ⇒ 标记1={fresh[3, 0].Left} 标记2={fresh[3, 0].Right}"));
+                }
+            }
+
             // 累积：上层可拆是下层可拆的前提。
             for (int quadrant = 0; quadrant < enable.Length && quadrant < parts; quadrant++)
             {
@@ -1261,7 +1299,8 @@ public sealed class G5Evaluator
         }
 
         // strip 循环全部结束后，再按层跑 denyRules（把多拆的块还回去）。
-        ApplyDenyRules(plan, document, pre, hybrid, trace);
+        // deny 复用 L4 后的定向重算结果；不再整图重算。
+        ApplyDenyRules(plan, document, pre, hybrid, trace, predicates, supportOverride);
 
         if (stopReason == "enable-zero")
         {
@@ -1269,11 +1308,12 @@ public sealed class G5Evaluator
             // 失败定位放在「最后查过表的那一层」（有信息可读）；剪枝的层只写进说明。
             LayerProbe probe = lastStrip ?? top ?? new LayerProbe(
                 stopLayer,
-                BuildFacts(pre, document, stopLayer, enable),
+                BuildFacts(pre, document, stopLayer, enable, supportOverride),
                 ChainHit.Default(G5Action.Keep),
                 plan.LayerOrDefault(LayerKey(stopLayer)),
                 enable,
-                new G5EvalContext(document, pre, stopLayer, enable, hybrid));
+                new G5EvalContext(
+                    document, pre, stopLayer, enable, hybrid, predicates, supportOverride));
 
             ShapeDocument current = pre.BuildSwapOnly();
 
@@ -1328,11 +1368,12 @@ public sealed class G5Evaluator
 
             LayerProbe probe = top ?? new LayerProbe(
                 fallbackLayer,
-                BuildFacts(pre, document, fallbackLayer, enable),
+                BuildFacts(pre, document, fallbackLayer, enable, supportOverride),
                 ChainHit.Default(G5Action.Keep),
                 plan.LayerOrDefault(LayerKey(fallbackLayer)),
                 enable,
-                new G5EvalContext(document, pre, fallbackLayer, enable, hybrid));
+                new G5EvalContext(
+                    document, pre, fallbackLayer, enable, hybrid, predicates, supportOverride));
 
             ShapeDocument current = pre.BuildSwapOnly();
 
@@ -1800,7 +1841,8 @@ public sealed class G5Evaluator
         G5Precompute pre,
         ShapeDocument document,
         int layer,
-        bool[] enable)
+        bool[] enable,
+        G5SupportFlags[,]? supportsOverride = null)
     {
         int parts = document.PartCount;
 
@@ -1814,7 +1856,11 @@ public sealed class G5Evaluator
         {
             types[quadrant] = document[layer, quadrant].Type;
 
-            G5SupportFlags flags = pre.Support(layer, quadrant);
+            G5SupportFlags flags = supportsOverride is not null &&
+                                   layer >= 0 && layer < supportsOverride.GetLength(0) &&
+                                   quadrant < supportsOverride.GetLength(1)
+                ? supportsOverride[layer, quadrant]
+                : pre.Support(layer, quadrant);
 
             for (int flag = 0; flag < supports.Length; flag++)
             {

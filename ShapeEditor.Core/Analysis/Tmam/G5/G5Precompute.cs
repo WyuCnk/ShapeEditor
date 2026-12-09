@@ -588,7 +588,7 @@ public sealed class G5Precompute
     /// <summary>
     /// 附录 D：在给定图形上把四个支撑标记一次算完。
     /// </summary>
-    private static G5SupportFlags[,] ComputeSupports(ShapeDocument shape)
+    public static G5SupportFlags[,] ComputeSupports(ShapeDocument shape)
     {
         int layers = shape.LayerCount;
         int parts = shape.PartCount;

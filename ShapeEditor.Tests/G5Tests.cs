@@ -576,8 +576,8 @@ internal static class G5Tests
     }
 
     /// <summary>
-    /// 堆叠必须真实调用 Stack：这一层放不住（料被塌到别处）⇒ 记 `stack@z<层>` 失败，
-    /// 不允许"直接把格子摆上去"式假成功。
+    /// 堆叠必须真实调用 Stack：这一层放不住（料被塌到别处）⇒ Stack 成功后由
+    /// compare 判失败，不允许"直接把格子摆上去"式假成功。
     /// </summary>
     public static void StackFailureIsReported()
     {
@@ -593,13 +593,12 @@ internal static class G5Tests
         var stage = new G5PinStackStage();
         G5StageResult result = stage.Execute(context);
 
-        Assert.False(result.Success, "放不住的层不能被当成堆叠成功");
+        Assert.False(result.Success, "放不住的层不能被当成构造成功");
+        Assert.Equal("compare", result.Stage, "物理 Stack 成功后应由 compare 判失败");
         Assert.True(
-            result.Stage.StartsWith("stack@", StringComparison.Ordinal),
-            "失败阶段应记成 stack@z<层>：" + result.Stage);
-        Assert.True(
-            result.Note.Contains("堆叠失败", StringComparison.Ordinal),
-            "说明里应写明堆叠失败：" + result.Note);
+            result.Note.Contains("不一致", StringComparison.Ordinal) ||
+            result.Note.Contains("期望", StringComparison.Ordinal),
+            "说明里应写明与目标的差异：" + result.Note);
 
         Console.WriteLine("        （堆叠失败用例：" + result.Stage + "）");
     }
@@ -831,8 +830,9 @@ internal static class G5Tests
     {
         var shape = new ShapeDocument(5, 4);
 
-        BlockQ2(shape);
         shape[0, 0] = ShapeCell.Pin();
+        shape[0, 1] = ShapeCell.Pin();
+        shape[0, 2] = ShapeCell.Pin();
         shape[2, 0] = ShapeCell.Shape('C', 'u');
 
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
@@ -846,8 +846,9 @@ internal static class G5Tests
     {
         var shape = new ShapeDocument(5, 4);
 
-        BlockQ2(shape);
         shape[0, 0] = ShapeCell.Pin();
+        shape[0, 1] = ShapeCell.Pin();
+        shape[0, 2] = ShapeCell.Pin();
         shape[3, 0] = ShapeCell.Shape('C', 'u');
 
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
@@ -873,13 +874,27 @@ internal static class G5Tests
         Assert.Equal(CellType.Empty, filled.Shape[0, 0].Type);
     }
 
+    /// <summary>q2 填完后，L1q2 空 ∧ L0q2=P ⇒ 补充填 L1q2。</summary>
+    public static void FastFillQ2L1SupplementAfterQ2()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 2] = ShapeCell.Pin();
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 2].Type);
+    }
+
     /// <summary>FastFill q1 的 L2 命中：L1q1 先被填，L2q1 由 filledQ 接上。</summary>
     public static void FastFillSideL2AtQ1()
     {
         var shape = new ShapeDocument(5, 4);
 
-        BlockQ2(shape);
         shape[0, 1] = ShapeCell.Pin();
+        shape[0, 2] = ShapeCell.Pin();
 
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
 
@@ -893,8 +908,8 @@ internal static class G5Tests
     {
         var shape = new ShapeDocument(5, 4);
 
-        BlockQ2(shape);
         shape[0, 3] = ShapeCell.Pin();
+        shape[0, 2] = ShapeCell.Pin();
 
         G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
 
@@ -902,6 +917,119 @@ internal static class G5Tests
         Assert.Equal(CellType.Crystal, filled.Shape[0, 3].Type);
         Assert.Equal(CellType.Crystal, filled.Shape[1, 3].Type);
         Assert.Equal(CellType.Crystal, filled.Shape[2, 3].Type);
+    }
+
+    /// <summary>q1 有填充但 q2 同层都没有填充 ⇒ 连通检查撤掉 q1 的 L1/L2/L3。</summary>
+    public static void FastFillDisconnectedQ1IsUndone()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 1] = ShapeCell.Pin();
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 1].Type);
+        Assert.Equal(CellType.Empty, filled.Shape[1, 1].Type);
+        Assert.True(
+            filled.Note.Contains("连通检查撤销", StringComparison.Ordinal),
+            "Note 应记录连通撤销：" + filled.Note);
+    }
+
+    /// <summary>q1 与 q2 在同层都有填充 ⇒ 连通检查保留。</summary>
+    public static void FastFillConnectedQ1IsKept()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        shape[0, 1] = ShapeCell.Pin();
+        shape[0, 2] = ShapeCell.Pin();
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Crystal, filled.Shape[0, 1].Type);
+        Assert.Equal(CellType.Crystal, filled.Shape[1, 1].Type);
+    }
+
+    /// <summary>q3 与 q2/q0 都不连通 ⇒ 撤销 q3。</summary>
+    public static void FastFillDisconnectedQ3IsUndone()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 3] = ShapeCell.Pin();
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 3].Type);
+        Assert.Equal(CellType.Empty, filled.Shape[1, 3].Type);
+    }
+
+    /// <summary>q1/q3 同时断开 ⇒ 两条规则各撤各的。</summary>
+    public static void FastFillDisconnectedQ1AndQ3AreUndone()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 1] = ShapeCell.Pin();
+        shape[0, 3] = ShapeCell.Pin();
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 1].Type);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 3].Type);
+    }
+
+    /// <summary>规则④：!c01 ∧ !c32 ⇒ 撤销 q0 和 q3。</summary>
+    public static void FastFillRule4RevokesQ0AndQ3()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 0] = ShapeCell.Pin();
+        shape[3, 0] = ShapeCell.Shape('C', 'u');
+        shape[0, 3] = ShapeCell.Pin();
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 0].Type);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 3].Type);
+    }
+
+    /// <summary>规则⑤：!c03 ∧ !c12 ⇒ 撤销 q0 和 q1。</summary>
+    public static void FastFillRule5RevokesQ0AndQ1()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        BlockQ2(shape);
+        shape[0, 0] = ShapeCell.Pin();
+        shape[3, 0] = ShapeCell.Shape('C', 'u');
+        shape[0, 1] = ShapeCell.Pin();
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 0].Type);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 1].Type);
+    }
+
+    /// <summary>q0 有填充但 q1/q3 都没有填充 ⇒ 连通检查撤掉 q0。</summary>
+    public static void FastFillDisconnectedQ0IsUndone()
+    {
+        var shape = new ShapeDocument(5, 4);
+
+        shape[0, 0] = ShapeCell.Pin();
+        shape[3, 0] = ShapeCell.Shape('C', 'u');
+
+        G5CrystalFillResult filled = G5CrystalFill.FastFill(shape);
+
+        Assert.True(filled.Success, filled.Error);
+        Assert.Equal(CellType.Empty, filled.Shape[0, 0].Type);
+        Assert.Equal(CellType.Empty, filled.Shape[1, 0].Type);
     }
 
     /// <summary>FastFill q2 的 L4 命中：L4q2 空、左右 q1/q3 不是晶体。</summary>
@@ -2219,7 +2347,7 @@ internal static class G5Tests
             out int exitCode);
 
         Assert.True(handled, "单图形模式应由 G5Probe 处理");
-        Assert.Equal(0, exitCode, "该图形在 R7 条件表下走 I3 半边白名单成功 ⇒ 退出码 0");
+        Assert.Equal(0, exitCode, "该图形经 I4 抬升 + 顶针 1 次后构造成功 ⇒ 退出码 0");
 
         string single = Path.Combine(outDir, "single.md");
 
@@ -2493,6 +2621,85 @@ internal static class G5Tests
         G5InlinePredicate fail = G5InlinePredicate.Parse(failing.RootElement);
 
         Assert.False(fail.Holds(context), "两条 any 都不成立：" + fail.Text);
+    }
+
+    /// <summary>内联条件里的 any/all/not 可以引用谓词库 P 编号。</summary>
+    public static void InlinePredicatesCanReferencePredicateIds()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "inline-refs",
+  "predicates": {
+    "P10": { "kind": "cellType", "args": { "at": "L4:q0", "value": "crystal" } },
+    "P21": { "kind": "cellType", "args": { "at": "L2:q0", "value": "shape" } },
+    "P27": { "kind": "cellType", "args": { "at": "L1:q3", "value": "pin" } }
+  },
+  "iteration": {}
+}
+""");
+
+        var evaluator = new G5PredicateEvaluator(set);
+
+        ShapeDocument shape = FromTopDown(
+            "c...",
+            "....",
+            "T...",
+            "...P",
+            "....");
+
+        var context = new G5EvalContext(
+            shape,
+            null,
+            1,
+            new[] { true, true, true, true },
+            null,
+            evaluator);
+
+        using JsonDocument doc = JsonDocument.Parse("""
+{ "any": [ "P10", { "all": [ "P27", "P21" ] } ] }
+""");
+
+        G5InlinePredicate predicate = G5InlinePredicate.Parse(doc.RootElement);
+
+        Assert.True(predicate.Holds(context), "P10 成立 ⇒ any 成立：" + predicate.Text);
+        Assert.True(
+            predicate.Text.Contains("P10", StringComparison.Ordinal) &&
+            predicate.Text.Contains("P27", StringComparison.Ordinal),
+            "Text 应保留 P 编号：" + predicate.Text);
+    }
+
+    /// <summary>内联条件引用不存在的 P 编号 ⇒ 加载条件表时明确报错。</summary>
+    public static void InlinePredicateMissingReferenceFailsLoad()
+    {
+        const string json = """
+{
+  "name": "inline-missing",
+  "predicates": {},
+  "iteration": {
+    "I2": {
+      "layers": {
+        "L1": {
+          "rules": [
+            { "order": 1, "predicates": [ { "any": [ "P999" ] } ], "action": "keep" }
+          ]
+        }
+      }
+    }
+  }
+}
+""";
+
+        try
+        {
+            G5ConditionSet.Parse(json);
+            Assert.True(false, "引用不存在的 P999 应抛 FormatException");
+        }
+        catch (FormatException error)
+        {
+            Assert.True(
+                error.Message.Contains("P999", StringComparison.Ordinal),
+                "错误信息应指出 P999：" + error.Message);
+        }
     }
 
     /// <summary>内联谓词 not：可包 all/any，真值取反。</summary>

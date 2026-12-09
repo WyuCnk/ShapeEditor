@@ -336,6 +336,16 @@ public sealed class G5FillCrystalsStage : G5PipelineStage
             return G5StageResult.Ok(Name, "没有晶体 ⇒ 跳过填充晶体。", context.Current);
         }
 
+        if (context.FillMode == G5FillMode.Old && context.Pre is not null)
+        {
+            context.Trace.Add(new G5TraceStep(
+                "fill 诊断",
+                $"顶晶 q{context.Pre.TopCrystalPart}；" +
+                $"主水晶塔 q{context.Pre.MainCrystalTowerPart}；" +
+                $"主象限 q{context.Pre.MainPart}\n" +
+                G5CrystalFill.ExplainFill(context.Current, part.Value)));
+        }
+
         G5CrystalFillResult filled = context.FillMode == G5FillMode.Fast
             ? G5CrystalFill.FastFill(context.Current, part.Value)
             : G5CrystalFill.Fill(context.Current, part.Value);
@@ -343,6 +353,16 @@ public sealed class G5FillCrystalsStage : G5PipelineStage
         if (!filled.Success)
         {
             return G5StageResult.Failed("fill", filled.Error);
+        }
+
+        if (!string.IsNullOrEmpty(filled.SupplementNote))
+        {
+            context.Trace.Add(new G5TraceStep("q2 L1 补充", filled.SupplementNote));
+        }
+
+        if (!string.IsNullOrEmpty(filled.ConnectivityNote))
+        {
+            context.Trace.Add(new G5TraceStep("连通检查", filled.ConnectivityNote));
         }
 
         context.FilledCount += filled.FilledCount;
@@ -371,163 +391,109 @@ public sealed class G5PinStackStage : G5PipelineStage
 
     public override bool IsImplemented => true;
 
-    public override string Describe => "顶针（rank 次）+ 堆叠 stack";
+    public override string Describe => "固定顶针 1 次 + 堆叠 stack + 逐格比对";
 
     public override G5StageResult Execute(G5PipelineContext context)
     {
-        int bound = G5PinBound.Compute(context.Target);
-
         int parts = context.Current.PartCount;
-        int heightLimit = context.Target.LayerCount;
         int layers = context.Target.LayerCount;
 
-        ShapeDocument? fallback = null;
-        int fallbackRank = 0;
-        string pinError = string.Empty;
-        int failedStackLayer = -1;
-        string stackError = string.Empty;
-        bool anyCandidate = false;
+        context.Rank = 1;
 
-        for (int rank = 0; rank <= bound; rank++)
+        PhysicsResult pin = ShapePhysics.Pin(context.Current);
+
+        if (!pin.Success || pin.Document is null)
         {
-            ShapeDocument pinned = context.Current;
-
-            bool pinFailed = false;
-
-            for (int step = 0; step < rank; step++)
-            {
-                PhysicsResult pin = ShapePhysics.Pin(pinned);
-
-                if (!pin.Success || pin.Document is null)
-                {
-                    pinError = $"rank {rank}：顶针失败（{pin.Error}）";
-                    pinFailed = true;
-                    break;
-                }
-
-                pinned = pin.Document;
-            }
-
-            if (pinFailed)
-            {
-                continue;
-            }
-
-            ShapeDocument stacked = pinned;
-            int stackedLayers = 0;
-            bool stackFailed = false;
-
-            for (int layer = 0; layer < layers; layer++)
-            {
-                if (context.Stack is null || !LayerHasMaterial(context.Stack, layer, parts))
-                {
-                    continue;
-                }
-
-                var material = new ShapeDocument(1, parts);
-
-                for (int part = 0; part < parts; part++)
-                {
-                    if (context.Stack!.Contains(layer, part))
-                    {
-                        material[0, part] = context.Target[layer, part].Clone();
-                    }
-                }
-
-                // 真实堆叠：把这一层当成一层料调用 ShapePhysics.Stack，绝不直接写格子。
-                // 先把底料裁到「内容高度」，Stack 才会把料放在内容顶上一层（而不是空层之上）。
-                int contentHeight = G5Judge.HighestNonEmptyLayer(stacked) + 1;
-
-                if (contentHeight <= 0)
-                {
-                    contentHeight = 1;
-                }
-
-                ShapeDocument baseDocument = stacked.Resize(contentHeight, parts);
-
-                PhysicsResult stack = ShapePhysics.Stack(baseDocument, material, heightLimit);
-
-                if (!stack.Success || stack.Document is null)
-                {
-                    stackError = $"L{layer} 堆叠返回失败（{stack.Error}）";
-                    failedStackLayer = layer;
-                    stackFailed = true;
-                    break;
-                }
-
-                ShapeDocument next = stack.Document;
-
-                // 堆叠必须真的把这一层加高（否则说明放不住 / 被截断）。
-                if (next.LayerCount <= contentHeight)
-                {
-                    stackError = $"L{layer} 放不住（堆叠后层数没有增加）";
-                    failedStackLayer = layer;
-                    stackFailed = true;
-                    break;
-                }
-
-                // 这一层的块必须真的出现在堆叠结果的顶层。
-                if (!TopLayerContains(next, material, parts))
-                {
-                    stackError = $"L{layer} 堆叠后内容不符（料没有留在顶层）";
-                    failedStackLayer = layer;
-                    stackFailed = true;
-                    break;
-                }
-
-                stacked = next;
-                stackedLayers++;
-            }
-
-            if (stackFailed)
-            {
-                continue;
-            }
-
-            anyCandidate = true;
-
-            if (G5Judge.SameStructure(
-                    stacked.Resize(context.Target.LayerCount, parts),
-                    context.Target))
-            {
-                context.Rank = rank;
-                context.StackedLayers = stackedLayers;
-
-                return G5StageResult.Ok(
-                    Name,
-                    $"顶针 {rank} 次 + 堆叠 {stackedLayers} 层（真实 Stack）：与目标一致（rank={rank}）。",
-                    stacked.Resize(context.Target.LayerCount, parts));
-            }
-
-            if (fallback is null)
-            {
-                fallback = stacked;
-                fallbackRank = rank;
-            }
-        }
-
-        if (!anyCandidate)
-        {
-            if (failedStackLayer >= 0)
-            {
-                return G5StageResult.Failed(
-                    $"stack@z{failedStackLayer}",
-                    $"I3 堆叠失败@z{failedStackLayer}：{stackError}；" +
-                    $"rank 0..{bound} 都试过了。");
-            }
+            context.Trace.Add(new G5TraceStep(
+                "顶一次后",
+                "顶针失败：" + (!string.IsNullOrEmpty(pin.Error) ? pin.Error : "未知原因")));
 
             return G5StageResult.Failed(
                 "pin",
-                "rank 0.." + bound + " 的顶针都失败" +
-                (pinError.Length > 0 ? "：" + pinError : "。"));
+                "固定 rank 1 顶针失败" +
+                (string.IsNullOrEmpty(pin.Error) ? "。" : "：" + pin.Error));
         }
 
-        context.Rank = fallbackRank;
+        ShapeDocument pinned = pin.Document!;
+
+        context.Trace.Add(new G5TraceStep("顶一次后", "顶针 1 次", pinned));
+
+        ShapeDocument stacked = pinned;
+        int stackedLayers = 0;
+
+        for (int layer = 0; layer < layers; layer++)
+        {
+            if (context.Stack is null || !LayerHasMaterial(context.Stack, layer, parts))
+            {
+                continue;
+            }
+
+            var material = new ShapeDocument(1, parts);
+
+            for (int part = 0; part < parts; part++)
+            {
+                if (context.Stack.Contains(layer, part))
+                {
+                    material[0, part] = context.Target[layer, part].Clone();
+                }
+            }
+
+            int contentHeight = G5Judge.HighestNonEmptyLayer(stacked) + 1;
+
+            if (contentHeight <= 0)
+            {
+                contentHeight = 1;
+            }
+
+            ShapeDocument baseDocument = stacked.Resize(contentHeight, parts);
+
+            PhysicsResult stack = ShapePhysics.Stack(baseDocument, material, layers);
+
+            if (!stack.Success || stack.Document is null)
+            {
+                context.Trace.Add(new G5TraceStep(
+                    "堆叠 hybrid 后",
+                    $"L{layer} 堆叠失败（{stack.Error}）",
+                    stacked));
+
+                return G5StageResult.Failed(
+                    "stack",
+                    $"L{layer} 堆叠失败（{stack.Error}）。");
+            }
+
+            ShapeDocument next = stack.Document;
+
+            // 层数是否增加、料是否在顶层都只是启发式；合法「填空型堆叠」不会增加高度。
+            // 这里只认 Stack 的物理成功，最终由 Target 逐格比对裁决。
+            stacked = next;
+            stackedLayers++;
+        }
+
+        ShapeDocument compared = stacked.Resize(layers, parts);
+
+        context.Trace.Add(new G5TraceStep(
+            "堆叠 hybrid 后",
+            $"堆叠 {stackedLayers} 层（真实 Stack）",
+            compared));
+
+        context.StackedLayers = stackedLayers;
+
+        string diff = G5ShapeDiff.Describe(context.Target, compared);
+
+        if (diff.Length > 0)
+        {
+            context.Trace.Add(new G5TraceStep("compare 差异", diff, compared));
+
+            return G5StageResult.Failed(
+                "compare",
+                $"顶针 1 次 + 堆叠 {stackedLayers} 层后与目标不一致：{diff}。",
+                compared);
+        }
 
         return G5StageResult.Ok(
             Name,
-            $"顶针 {fallbackRank} 次 + 堆叠完成，但与目标不一致（交给 compare）。",
-            fallback);
+            $"顶针 1 次 + 堆叠 {stackedLayers} 层（真实 Stack）：与目标逐格一致。",
+            compared);
     }
 
     /// <summary>该层的 stack 里是否有块。</summary>
@@ -543,35 +509,8 @@ public sealed class G5PinStackStage : G5PipelineStage
 
         return false;
     }
-
-    /// <summary>堆叠结果的顶层是否真的包含这一层料（类型一致）。</summary>
-    private static bool TopLayerContains(ShapeDocument stacked, ShapeDocument material, int parts)
-    {
-        int top = stacked.LayerCount - 1;
-
-        for (int part = 0; part < parts; part++)
-        {
-            CellType expected = material[0, part].Type;
-
-            if (expected == CellType.Empty)
-            {
-                continue;
-            }
-
-            if (stacked[top, part].Type != expected)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 }
-/// <summary>
-/// 顶针次数上界 pin_bound（理论 II §1.5）：
-/// <c>min(最低晶体层, max(0, 最高晶体层 − 1))</c>；五层再收紧
-/// （z4 含晶体 ⇒ ≤ 2，否则 ≤ 1）。没有晶体 ⇒ 0。
-/// </summary>
+
 public static class G5PinBound
 {
     public static int Compute(ShapeDocument target)
@@ -689,15 +628,143 @@ public sealed class G5PipelineResult
 }
 
 /// <summary>
-/// I3 / I4 的管线：<b>（抬升 →）填充 → 半边白名单判定</b>，每一步可插拔。
+/// I3 / I4 的收尾：把 hybrid（context.Stack）按层从低到高用真实
+/// <see cref="ShapePhysics.Stack"/> 堆到当前 fill 结果上，再与目标逐格比对。
+/// 不做顶针（顶针留给 I5）。
+/// </summary>
+public sealed class G5StackCompareStage : G5PipelineStage
+{
+    public override string Name => "stack-compare";
+
+    public override bool IsImplemented => true;
+
+    public override string Describe => "堆回 hybrid 并与目标逐格比对";
+
+    public override G5StageResult Execute(G5PipelineContext context)
+    {
+        int parts = context.Current.PartCount;
+        int layers = context.Target.LayerCount;
+
+        ShapeDocument stacked = context.Current;
+        int stackedLayers = 0;
+
+        for (int layer = 0; layer < layers; layer++)
+        {
+            if (context.Stack is null || !LayerHasMaterial(context.Stack, layer, parts))
+            {
+                continue;
+            }
+
+            var material = new ShapeDocument(1, parts);
+
+            for (int part = 0; part < parts; part++)
+            {
+                if (context.Stack.Contains(layer, part))
+                {
+                    material[0, part] = context.Target[layer, part].Clone();
+                }
+            }
+
+            int contentHeight = G5Judge.HighestNonEmptyLayer(stacked) + 1;
+
+            if (contentHeight <= 0)
+            {
+                contentHeight = 1;
+            }
+
+            ShapeDocument baseDocument = stacked.Resize(contentHeight, parts);
+
+            PhysicsResult stack = ShapePhysics.Stack(baseDocument, material, layers);
+
+            if (!stack.Success || stack.Document is null)
+            {
+                return G5StageResult.Failed(
+                    "stack",
+                    $"L{layer} 堆叠失败（{stack.Error}）。");
+            }
+
+            ShapeDocument next = stack.Document;
+
+            if (next.LayerCount <= contentHeight)
+            {
+                return G5StageResult.Failed(
+                    "stack",
+                    $"L{layer} 放不住（堆叠后层数没有增加）。");
+            }
+
+            if (!TopLayerContains(next, material, parts))
+            {
+                return G5StageResult.Failed(
+                    "stack",
+                    $"L{layer} 堆叠后内容不符（料没有留在顶层）。");
+            }
+
+            stacked = next;
+            stackedLayers++;
+        }
+
+        ShapeDocument compared = stacked.Resize(layers, parts);
+
+        string diff = G5ShapeDiff.Describe(context.Target, compared);
+
+        if (diff.Length > 0)
+        {
+            return G5StageResult.Failed(
+                "compare",
+                $"堆回 {stackedLayers} 层后与目标不一致：{diff}。");
+        }
+
+        context.StackedLayers = stackedLayers;
+
+        return G5StageResult.Ok(
+            Name,
+            $"堆回 {stackedLayers} 层（真实 Stack）：与目标逐格一致。",
+            compared);
+    }
+
+    private static bool LayerHasMaterial(G5Hybrid stack, int layer, int parts)
+    {
+        for (int part = 0; part < parts; part++)
+        {
+            if (stack.Contains(layer, part))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TopLayerContains(ShapeDocument stacked, ShapeDocument material, int parts)
+    {
+        int top = stacked.LayerCount - 1;
+
+        for (int part = 0; part < parts; part++)
+        {
+            CellType expected = material[0, part].Type;
+
+            if (expected == CellType.Empty)
+            {
+                continue;
+            }
+
+            if (stacked[top, part].Type != expected)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+/// <summary>
+/// I3 / I4 的管线：<b>（抬升 →）填充 → 半边白名单判定 → 顶针 + 堆回比对</b>。
 ///
 /// <list type="bullet">
-/// <item><b>I3</b>：填充 → 半边白名单（<see cref="I3"/>）；</item>
-/// <item><b>I4</b>：抬升 → 填充 → 半边白名单（<see cref="I4"/>）。</item>
+/// <item><b>I3</b>：填充 → 半边白名单 → pin-stack（<see cref="I3"/>）；</item>
+/// <item><b>I4</b>：抬升 → 填充 → 半边白名单 → pin-stack（<see cref="I4"/>）。</item>
 /// </list>
-///
-/// <para>现在填充 / 顶针 / 抬升三步都返回「未实现」，管线停在对应阶段并记录阶段名；
-/// 只有比对那一步是真实现。</para>
 /// </summary>
 public sealed class G5Pipeline
 {
@@ -708,16 +775,18 @@ public sealed class G5Pipeline
         _stages = stages ?? Array.Empty<G5PipelineStage>();
     }
 
-    /// <summary>I3 管线：填充 → 顶针/堆叠 → 比对。</summary>
+    /// <summary>I3 管线：填充 → 半边白名单 → 固定顶针 1 次 + 堆回比对。</summary>
     public static G5Pipeline I3 { get; } = new(
         new G5FillCrystalsStage(),
-        new G5HalvesStage());
+        new G5HalvesStage(),
+        new G5PinStackStage());
 
-    /// <summary>I4 管线：抬升 → 填充 → 顶针/堆叠 → 比对。</summary>
+    /// <summary>I4 管线：抬升 → 填充 → 半边白名单 → 固定顶针 1 次 + 堆回比对。</summary>
     public static G5Pipeline I4 { get; } = new(
         new G5LiftStage(),
         new G5FillCrystalsStage(),
-        new G5HalvesStage());
+        new G5HalvesStage(),
+        new G5PinStackStage());
 
     /// <summary>各阶段名（日志里打印管线结构）。</summary>
     public IReadOnlyList<string> StageNames
@@ -775,8 +844,12 @@ public sealed class G5Pipeline
 
             if (step.Shape is not null)
             {
+                string traceTitle = stage.Name == "pin-stack"
+                    ? $"pin-stack（rank {context.Rank}）"
+                    : stage.Name;
+
                 context.Trace.Add(new G5TraceStep(
-                    stage.Name,
+                    traceTitle,
                     step.Note,
                     step.Shape.Clone()));
             }
@@ -788,12 +861,14 @@ public sealed class G5Pipeline
 
             if (!step.Success)
             {
+                context.Trace.Add(new G5TraceStep(step.Stage, step.Note, step.Shape));
+
                 return new G5PipelineResult(
                     false,
                     false,
                     step.Stage,
                     step.Note,
-                    context.Current,
+                    step.Shape ?? context.Current,
                     context.Rank);
             }
         }

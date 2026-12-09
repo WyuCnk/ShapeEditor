@@ -18,11 +18,15 @@ public sealed class G5EvalContext
         G5Precompute? pre,
         int layer,
         IReadOnlyList<bool>? enable,
-        G5Hybrid? hybrid)
+        G5Hybrid? hybrid,
+        G5PredicateEvaluator? predicateEvaluator = null,
+        G5SupportFlags[,]? supports = null)
     {
         Shape = shape;
         Pre = pre;
         Layer = layer;
+        PredicateEvaluator = predicateEvaluator;
+        SupportsOverride = supports;
 
         var enableBits = new bool[shape.PartCount];
 
@@ -52,6 +56,25 @@ public sealed class G5EvalContext
 
     /// <summary>当前 hybrid（= stack；null = 还没拆任何东西）。<c>stripped</c> 谓词查的就是它。</summary>
     public G5Hybrid? Hybrid { get; }
+
+    /// <summary>谓词库求值器（内联条件引用 P 编号时用；I0 伪层可为 null）。</summary>
+    public G5PredicateEvaluator? PredicateEvaluator { get; }
+
+    /// <summary>I2 动态重算的支撑标记；null = 用 <see cref="Pre"/> 的初始值。</summary>
+    public G5SupportFlags[,]? SupportsOverride { get; }
+
+    /// <summary>当前应使用的支撑标记。</summary>
+    public G5SupportFlags Support(int layer, int part)
+    {
+        if (SupportsOverride is not null &&
+            layer >= 0 && layer < SupportsOverride.GetLength(0) &&
+            part >= 0 && part < SupportsOverride.GetLength(1))
+        {
+            return SupportsOverride[layer, part];
+        }
+
+        return Pre?.Support(layer, part) ?? default;
+    }
 
     /// <summary>该格是否已被拆（在 hybrid 里）。</summary>
     public bool IsStripped(int layer, int part)
@@ -466,7 +489,7 @@ public sealed class G5PredicateEvaluator
 
         foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
         {
-            bool actual = context.Pre.Support(layer, quadrant)[flag];
+            bool actual = context.Support(layer, quadrant)[flag];
 
             result = all ? result && actual == expected : result || actual == expected;
         }

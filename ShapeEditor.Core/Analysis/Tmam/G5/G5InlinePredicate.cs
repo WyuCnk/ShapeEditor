@@ -21,7 +21,8 @@ public sealed class G5InlinePredicate
         Cell,
         Any,
         All,
-        Not
+        Not,
+        Ref
     }
 
     private readonly Kind _kind;
@@ -31,6 +32,7 @@ public sealed class G5InlinePredicate
     private readonly bool _negate;
     private readonly bool _fillable;
     private readonly bool _stripped;
+    private readonly string _refId;
 
     private G5InlinePredicate(
         Kind kind,
@@ -39,7 +41,8 @@ public sealed class G5InlinePredicate
         G5CellPattern value,
         bool negate,
         bool fillable,
-        bool stripped = false)
+        bool stripped = false,
+        string refId = "")
     {
         _kind = kind;
         _children = children ?? Array.Empty<G5InlinePredicate>();
@@ -48,6 +51,7 @@ public sealed class G5InlinePredicate
         _negate = negate;
         _fillable = fillable;
         _stripped = stripped;
+        _refId = refId;
     }
 
     /// <summary>条件的显示文本。</summary>
@@ -56,6 +60,7 @@ public sealed class G5InlinePredicate
         Kind.Any => "any(" + string.Join(" | ", _children.Select(child => child.Text)) + ")",
         Kind.All => "all(" + string.Join(" & ", _children.Select(child => child.Text)) + ")",
         Kind.Not => "not(" + _children[0].Text + ")",
+        Kind.Ref => _refId,
         _ => $"{_at} {(_negate ? "≠" : "=")} " +
              (_stripped
                  ? "stripped"
@@ -64,12 +69,53 @@ public sealed class G5InlinePredicate
                      : G5Patterns.CellChar(_value).ToString())
     };
 
-    /// <summary>从 JSON 解析（支持 any / all / not / 简单条件）。</summary>
+    /// <summary>该条件树里引用的所有 P 编号（去重前）。</summary>
+    public IEnumerable<string> ReferencedIds
+    {
+        get
+        {
+            if (_kind == Kind.Ref)
+            {
+                yield return _refId;
+                yield break;
+            }
+
+            foreach (G5InlinePredicate child in _children)
+            {
+                foreach (string id in child.ReferencedIds)
+                {
+                    yield return id;
+                }
+            }
+        }
+    }
+
+    /// <summary>从 JSON 解析（支持字符串 P 编号 / any / all / not / 简单条件）。</summary>
     public static G5InlinePredicate Parse(JsonElement element)
     {
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            string? id = element.GetString()?.Trim();
+
+            if (string.IsNullOrEmpty(id))
+            {
+                throw new FormatException("内联谓词引用的 P 编号不能为空。");
+            }
+
+            return new G5InlinePredicate(
+                Kind.Ref,
+                null,
+                string.Empty,
+                G5CellPattern.Any,
+                negate: false,
+                fillable: false,
+                refId: id);
+        }
+
         if (element.ValueKind != JsonValueKind.Object)
         {
-            throw new FormatException("内联谓词必须是对象（例如 { \"at\": \"L0:q0\", \"value\": \"empty\" }）。");
+            throw new FormatException(
+                "内联谓词必须是对象或 P 编号字符串（例如 { \"at\": \"L0:q0\", \"value\": \"empty\" } / \"P10\"）。");
         }
 
         if (element.TryGetProperty("any", out JsonElement anySection))
@@ -84,9 +130,10 @@ public sealed class G5InlinePredicate
 
         if (element.TryGetProperty("not", out JsonElement notSection))
         {
-            if (notSection.ValueKind != JsonValueKind.Object)
+            if (notSection.ValueKind is not (JsonValueKind.Object or JsonValueKind.String))
             {
-                throw new FormatException("内联谓词的 not 必须是对象（例如 { \"not\": { \"all\": [...] } }）。");
+                throw new FormatException(
+                    "内联谓词的 not 必须是对象或 P 编号字符串（例如 { \"not\": { \"all\": [...] } } / { \"not\": \"P10\" }）。");
             }
 
             return new G5InlinePredicate(
@@ -226,6 +273,12 @@ public sealed class G5InlinePredicate
 
             case Kind.Not:
                 return !_children[0].Holds(context);
+
+            case Kind.Ref:
+                return context.PredicateEvaluator is not null &&
+                       context.PredicateEvaluator.Evaluate(
+                           _refId, context, out bool refValue, out _) &&
+                       refValue;
 
             default:
                 return HoldsCell(context);
