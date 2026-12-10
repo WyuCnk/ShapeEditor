@@ -8,8 +8,9 @@
 
 | 口径 | 数据 | 结果 |
 |---|---|---|
-| 全集 full | `unswappable-shapes.bin`（251,177,410 条） | 修复管线后尚未跑全量；3M 切片（52M–55M）FastFill 失败 **0** / 3000000 |
-| 归档子集 | `artifacts/g5/archive/fit-1502-set.bin`（1502 条） | 失败 **1502** |
+| 全量（251,177,410 条） | `unswappable-shapes.bin` | R101 跑完：失败 **6240**（0.0025%） |
+| 失败集（`failures/R101.bin`，6240 条） | 当前条件表剩余 | 失败 **580**（历史最好 560） |
+| 3M 切片（52M–55M） | 回归检查 | 失败 **0** / 3000000 |
 
 > 子集迭代时记得 `halves.bin` 要在子集 bin 同目录（`artifacts/g5/failures/halves.bin`）。
 ## 0b. 归档（不启用）
