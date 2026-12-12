@@ -20,8 +20,15 @@ namespace ShapeEditor.Tests;
 /// <code>
 /// ShapeEditor.Tests --g5 run --file &lt;bin&gt; [--conditions &lt;json&gt;] [--mode failfast|full]
 ///                         [--limit N] [--threads 1] [--max-failures N] [--out artifacts/g5/R1]
+///                         [--rules-hit] [--action-hash]
+///                         [--action-digest --action-digest-limit N] [--prefix-redundancy]
 /// ShapeEditor.Tests --g5 help
 /// </code>
+///
+/// <para>统计产物（都可选）：<c>rules-hit.tsv</c>（每条规则的三计数）、
+/// <c>actions.hash</c>（全部记录的动作流式哈希，推荐）、
+/// <c>actions.bin</c>（逐条摘要，<b>必须</b>给 <c>--action-digest-limit</c> 上限）、
+/// <c>prefix-redundancy.tsv</c>（每条非 continue 规则每个顶层谓词的 would_change）。</para>
 ///
 /// <para>每轮产物目录（默认 <c>artifacts/g5/R&lt;n&gt;/</c>）：</para>
 /// <list type="bullet">
@@ -101,8 +108,9 @@ internal static class G5Probe
         Console.WriteLine(
             "用法：ShapeEditor.Tests --g5 run --file <bin> [--conditions <json>] " +
             "[--mode failfast|full] [--limit N] [--skip N] [--threads N] [--max-failures N] " +
-            "[--failures-bin <path>] [--mirror-check] [--rules-hit] [--action-digest] " +
-            "[--prefix-redundancy] [--out artifacts/g5/R1]");
+            "[--failures-bin <path>] [--mirror-check] [--rules-hit] [--action-hash] " +
+            "[--action-digest --action-digest-limit N] [--prefix-redundancy] " +
+            "[--out artifacts/g5/R1]");
     }
 
     private static HalfWhitelist? _halves;
@@ -127,8 +135,8 @@ internal static class G5Probe
     /// <summary>本轮是否收集 prefix-redundancy 的 would_change。</summary>
     private static bool _collectPrefix;
 
-    /// <summary>本轮是否生成动作摘要（--action-digest）。</summary>
-    private static bool _collectActionDigest;
+    /// <summary>本轮是否生成动作观测（--action-digest / --action-hash 都需要）。</summary>
+    private static bool _collectActionObservation;
 
     [ThreadStatic]
     private static G5ActionObservation? _threadObservation;
@@ -146,10 +154,11 @@ internal static class G5Probe
                 return 1;
             }
 
-            if (options.RulesHit || options.ActionDigest || options.PrefixRedundancy)
+            if (options.RulesHit || options.ActionDigest ||
+                options.ActionHash || options.PrefixRedundancy)
             {
                 Console.WriteLine(
-                    "--rules-hit / --action-digest / --prefix-redundancy " +
+                    "--rules-hit / --action-digest / --action-hash / --prefix-redundancy " +
                     "只支持批量模式（--file），--shape 模式不能用。");
 
                 return 1;
@@ -160,7 +169,7 @@ internal static class G5Probe
 
         _collectRuleStats = options.RulesHit || options.PrefixRedundancy;
         _collectPrefix = options.PrefixRedundancy;
-        _collectActionDigest = options.ActionDigest;
+        _collectActionObservation = options.ActionDigest || options.ActionHash;
         _ruleStatsRun++;
         _ruleStatsCollectors = _collectRuleStats
             ? new ConcurrentBag<G5RuleStats>()
@@ -189,7 +198,9 @@ internal static class G5Probe
 
         if (options.ActionDigest)
         {
-            actionWriter = new ActionDigestWriter(Path.Combine(outDir, "actions.bin"));
+            actionWriter = new ActionDigestWriter(
+                Path.Combine(outDir, "actions.bin"),
+                options.ActionDigestLimit);
         }
 
         string conditionsPath = ResolveConditions(options, outDir);
@@ -320,6 +331,10 @@ internal static class G5Probe
 
         long index = 0;
 
+        // 动作哈希：按记录顺序流式喂入（16 字节/条），不落盘、不分配。
+        ulong actionHash = ActionHashSeed;
+        long actionHashCount = 0;
+
         long lastProgressIndex = 0;
 
         TimeSpan lastProgressAt = TimeSpan.Zero;
@@ -397,20 +412,29 @@ internal static class G5Probe
 
             for (int offset = 0; offset < count; offset++)
             {
-                if (rows[offset] is not null)
+                if (rows[offset] is not { } mergedRow)
                 {
-                    Merge(
-                        rows[offset],
-                        index + offset,
-                        stats,
-                        failures,
-                        options,
-                        ref firstFailure,
-                        failureRaw,
-                        sampling,
-                        decisionStats,
-                        verdictWriter,
-                        actionWriter);
+                    continue;
+                }
+
+                Merge(
+                    mergedRow,
+                    index + offset,
+                    stats,
+                    failures,
+                    options,
+                    ref firstFailure,
+                    failureRaw,
+                    sampling,
+                    decisionStats,
+                    verdictWriter,
+                    actionWriter);
+
+                if (options.ActionHash)
+                {
+                    actionHash = FeedActionHash(
+                        actionHash, mergedRow.Value, mergedRow.ActionDigest);
+                    actionHashCount++;
                 }
             }
 
@@ -458,9 +482,26 @@ internal static class G5Probe
         watch.Stop();
 
         long actionCount = actionWriter?.Count ?? 0;
+        bool actionTruncated = actionWriter?.Truncated ?? false;
 
         actionWriter?.Dispose();
         actionWriter = null;
+
+        if (options.ActionHash)
+        {
+            string actionHashPath = Path.Combine(outDir, "actions.hash");
+
+            string text =
+                "count " + actionHashCount.ToString(CultureInfo.InvariantCulture) + "\n" +
+                "hash  0x" + actionHash.ToString("X16", CultureInfo.InvariantCulture) + "\n" +
+                "seed  0x" + ActionHashSeed.ToString("X16", CultureInfo.InvariantCulture) + "\n";
+
+            File.WriteAllText(actionHashPath, text, Utf8NoBom);
+
+            Console.WriteLine(
+                $"动作哈希：{actionHashPath}（count {actionHashCount:N0}；" +
+                $"hash 0x{actionHash:X16}）");
+        }
 
         double seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.001);
 
@@ -556,7 +597,11 @@ internal static class G5Probe
         if (options.ActionDigest)
         {
             Console.WriteLine(
-                $"动作摘要：{Path.Combine(outDir, "actions.bin")}（{actionCount:N0} 条）");
+                $"动作摘要：{Path.Combine(outDir, "actions.bin")}（{actionCount:N0} 条" +
+                (actionTruncated
+                    ? $"，达到 --action-digest-limit {options.ActionDigestLimit:N0}，后续未写"
+                    : string.Empty) +
+                "）");
         }
 
         if (G5ChainAudit.Enabled)
@@ -697,7 +742,7 @@ internal static class G5Probe
 
         G5ActionObservation? observation = null;
 
-        if (_collectActionDigest)
+        if (_collectActionObservation)
         {
             observation = _threadObservation ??= new G5ActionObservation();
             observation.Reset();
@@ -2674,6 +2719,32 @@ internal static class G5Probe
         return hash;
     }
 
+    /// <summary>
+    /// 动作哈希的固定 seed（FNV-1a 64 的 offset basis）。写进 actions.hash，
+    /// 方便以后换 seed 时仍然可复现。
+    /// </summary>
+    private const ulong ActionHashSeed = 14695981039346656037UL;
+
+    /// <summary>
+    /// 把一条动作记录（uint64 shapeKey + uint64 digest，小端 16 字节）喂进滚动哈希。
+    /// 只做栈上 16 字节写入，无堆分配。
+    /// </summary>
+    private static ulong FeedActionHash(ulong hash, ulong shapeKey, ulong digest)
+    {
+        Span<byte> record = stackalloc byte[16];
+
+        BinaryPrimitives.WriteUInt64LittleEndian(record, shapeKey);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[8..], digest);
+
+        foreach (byte value in record)
+        {
+            hash ^= value;
+            hash *= 1099511628211UL;
+        }
+
+        return hash;
+    }
+
     /// <summary>流式写 actions.bin：占位 header → 每行 16 字节 → 回填 count。</summary>
     private sealed class ActionDigestWriter : IDisposable
     {
@@ -2681,10 +2752,14 @@ internal static class G5Probe
 
         private readonly BinaryWriter _writer;
 
+        private readonly long _limit;
+
         private bool _disposed;
 
-        public ActionDigestWriter(string path)
+        public ActionDigestWriter(string path, long limit)
         {
+            _limit = limit;
+
             Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
 
             _stream = new FileStream(
@@ -2705,11 +2780,20 @@ internal static class G5Probe
             _writer.Write(ActionDigestRecordSize);
         }
 
-        /// <summary>已写入的记录数。</summary>
+        /// <summary>已写入的记录数（上限之后不再增加）。</summary>
         public long Count { get; private set; }
+
+        /// <summary>是否因为 <c>--action-digest-limit</c> 停止写入。</summary>
+        public bool Truncated { get; private set; }
 
         public void Write(ulong shapeKey, ulong digest)
         {
+            if (Count >= _limit)
+            {
+                Truncated = true;
+                return;
+            }
+
             _writer.Write(shapeKey);
             _writer.Write(digest);
             Count++;
@@ -3280,8 +3364,14 @@ internal static class G5Probe
         /// <summary>批量规则三计数（写 rules-hit.tsv）。</summary>
         public bool RulesHit { get; private init; }
 
-        /// <summary>批量动作摘要（写 actions.bin）。</summary>
+        /// <summary>批量动作摘要（写 actions.bin；必须同时给 --action-digest-limit）。</summary>
         public bool ActionDigest { get; private init; }
+
+        /// <summary>actions.bin 最多写多少条（--action-digest 必填）。</summary>
+        public int ActionDigestLimit { get; private init; }
+
+        /// <summary>批量动作流式哈希（写 actions.hash；不落逐条文件）。</summary>
+        public bool ActionHash { get; private init; }
 
         /// <summary>批量前缀冗余（写 prefix-redundancy.tsv）。</summary>
         public bool PrefixRedundancy { get; private init; }
@@ -3302,6 +3392,8 @@ internal static class G5Probe
             bool mirrorCheck = false;
             bool rulesHit = false;
             bool actionDigest = false;
+            bool actionHash = false;
+            int actionDigestLimit = 0;
             bool prefixRedundancy = false;
             string failuresBin = string.Empty;
             string statsPath = string.Empty;
@@ -3372,6 +3464,14 @@ internal static class G5Probe
 
                     case "--action-digest":
                         actionDigest = true;
+                        break;
+
+                    case "--action-digest-limit":
+                        actionDigestLimit = ParseInt(name, Next(name));
+                        break;
+
+                    case "--action-hash":
+                        actionHash = true;
                         break;
 
                     case "--prefix-redundancy":
@@ -3454,6 +3554,19 @@ internal static class G5Probe
                     $"--layers 必须 > 0，--parts 必须是正偶数（当前 {shapeLayers} × {shapeParts}）。");
             }
 
+            if (actionDigest && actionDigestLimit <= 0)
+            {
+                throw new FormatException(
+                    "--action-digest 必须同时给 --action-digest-limit N（N > 0），" +
+                    "避免把逐条摘要写到写满磁盘。少量对比请用 --action-hash。");
+            }
+
+            if (!actionDigest && actionDigestLimit > 0)
+            {
+                throw new FormatException(
+                    "--action-digest-limit 只能和 --action-digest 一起用。");
+            }
+
             options = new Options
             {
                 File = file,
@@ -3483,6 +3596,8 @@ internal static class G5Probe
                 MirrorCheck = mirrorCheck,
                 RulesHit = rulesHit,
                 ActionDigest = actionDigest,
+                ActionDigestLimit = Math.Max(0, actionDigestLimit),
+                ActionHash = actionHash,
                 PrefixRedundancy = prefixRedundancy
             };
 

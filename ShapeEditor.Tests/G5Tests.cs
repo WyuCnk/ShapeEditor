@@ -2926,19 +2926,47 @@ internal static class G5Tests
     }
 
     /// <summary>
-    /// 三个批量统计开关：参数能被解析，但 <c>--shape</c> 模式必须报错退出（返回码 1）。
+    /// 批量统计开关：参数能被解析，但 <c>--shape</c> 模式必须报错退出（返回码 1）；
+    /// 另外 <c>--action-digest</c> 必须显式给上限，<c>--action-digest-limit</c> 不能单独用。
     /// </summary>
     public static void ProbeBatchStatsSwitchesRejectSingleShapeMode()
     {
-        foreach (string flag in new[] { "--rules-hit", "--action-digest", "--prefix-redundancy" })
+        // --shape 模式：批量统计开关一律拒绝（action-digest 已带合法上限）。
+        foreach (string flag in new[]
+                 {
+                     "--rules-hit",
+                     "--action-digest",
+                     "--action-hash",
+                     "--prefix-redundancy"
+                 })
         {
-            bool handled = G5Probe.TryRun(
-                new[] { "--g5", "run", "--shape", "T.", flag },
-                out int exitCode);
+            string[] args = flag == "--action-digest"
+                ? new[] { "--g5", "run", "--shape", "T.", flag, "--action-digest-limit", "10" }
+                : new[] { "--g5", "run", "--shape", "T.", flag };
+
+            bool handled = G5Probe.TryRun(args, out int exitCode);
 
             Assert.True(handled, flag + " 应由 G5Probe 处理");
             Assert.Equal(1, exitCode, flag + " 只支持批量模式，--shape 模式应报错退出");
         }
+
+        // --action-digest 不给上限 ⇒ 参数错误、直接失败（避免写满磁盘）。
+        Assert.True(
+            G5Probe.TryRun(
+                new[] { "--g5", "run", "--action-digest" },
+                out int missingLimitExit),
+            "--action-digest 应由 G5Probe 处理");
+
+        Assert.Equal(1, missingLimitExit, "--action-digest 缺少 --action-digest-limit 应失败");
+
+        // --action-digest-limit 单独用 ⇒ 参数错误。
+        Assert.True(
+            G5Probe.TryRun(
+                new[] { "--g5", "run", "--action-digest-limit", "10" },
+                out int orphanLimitExit),
+            "--action-digest-limit 应由 G5Probe 处理");
+
+        Assert.Equal(1, orphanLimitExit, "--action-digest-limit 不能单独使用");
     }
 
     /// <summary>
@@ -2961,34 +2989,50 @@ internal static class G5Tests
 
         string out1 = Path.Combine(dir, "out1");
         string out2 = Path.Combine(dir, "out2");
+        string out3 = Path.Combine(dir, "out3");
 
         try
         {
-            int Run(string outDir, int threads)
+            int Run(string outDir, int threads, bool withDigest, bool withHash)
             {
-                bool handled = G5Probe.TryRun(
-                    new[]
-                    {
-                        "--g5", "run",
-                        "--file", file,
-                        "--conditions", conditions,
-                        "--mode", "full",
-                        "--fill", "fast",
-                        "--threads", threads.ToString(CultureInfo.InvariantCulture),
-                        "--out", outDir,
-                        "--rules-hit",
-                        "--action-digest",
-                        "--prefix-redundancy"
-                    },
-                    out int exitCode);
+                var arguments = new List<string>
+                {
+                    "--g5", "run",
+                    "--file", file,
+                    "--conditions", conditions,
+                    "--mode", "full",
+                    "--fill", "fast",
+                    "--threads", threads.ToString(CultureInfo.InvariantCulture),
+                    "--out", outDir,
+                    "--rules-hit",
+                    "--prefix-redundancy"
+                };
+
+                if (withDigest)
+                {
+                    arguments.Add("--action-digest");
+                    arguments.Add("--action-digest-limit");
+                    arguments.Add("4");
+                }
+
+                if (withHash)
+                {
+                    arguments.Add("--action-hash");
+                }
+
+                bool handled = G5Probe.TryRun(arguments.ToArray(), out int exitCode);
 
                 Assert.True(handled, "统计开关应由 G5Probe 处理");
 
                 return exitCode;
             }
 
-            Assert.Equal(0, Run(out1, 1), "4 条 R174 失败集在 R182 下应 0 失败");
-            Assert.Equal(0, Run(out2, 4), "同一输入换线程数仍应 0 失败");
+            Assert.Equal(0, Run(out1, 1, withDigest: true, withHash: true),
+                "4 条 R174 失败集在 R182 下应 0 失败");
+            Assert.Equal(0, Run(out2, 4, withDigest: true, withHash: true),
+                "同一输入换线程数仍应 0 失败");
+            Assert.Equal(0, Run(out3, 3, withDigest: false, withHash: true),
+                "只开 --action-hash 也应正常完成");
 
             byte[] first = File.ReadAllBytes(Path.Combine(out1, "actions.bin"));
             byte[] second = File.ReadAllBytes(Path.Combine(out2, "actions.bin"));
@@ -3007,6 +3051,41 @@ internal static class G5Tests
             Assert.Equal(4, BitConverter.ToInt32(first, 16), "4 象限");
             Assert.Equal(4L, BitConverter.ToInt64(first, 20), "header count = 实际条数");
             Assert.Equal(16, BitConverter.ToInt32(first, 28), "保留字段 = 每条记录字节数");
+
+            // actions.hash：输入顺序流式 FNV-1a 64；线程数不同 / 只开 hash 都必须一致。
+            string hash1 = Path.Combine(out1, "actions.hash");
+            string hash2 = Path.Combine(out2, "actions.hash");
+            string hash3 = Path.Combine(out3, "actions.hash");
+
+            byte[] hashBytes1 = File.ReadAllBytes(hash1);
+
+            Assert.True(
+                hashBytes1.SequenceEqual(File.ReadAllBytes(hash2)),
+                "actions.hash 必须与线程数无关");
+
+            Assert.True(
+                hashBytes1.SequenceEqual(File.ReadAllBytes(hash3)),
+                "actions.hash 不应受 --action-digest 是否开启影响");
+
+            string[] hashLines = File.ReadAllLines(hash1);
+
+            Assert.Equal(3, hashLines.Length, "actions.hash 固定三行：count / hash / seed");
+            Assert.Equal("count 4", hashLines[0], "count = 实际条数");
+            Assert.Equal("seed  0xCBF29CE484222325", hashLines[2], "固定 seed 必须写出来");
+
+            Assert.True(
+                hashLines[1].StartsWith("hash  0x", StringComparison.Ordinal),
+                "hash 行应为 16 进制：" + hashLines[1]);
+
+            ulong reported = ulong.Parse(
+                hashLines[1]["hash  0x".Length..],
+                NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture);
+
+            Assert.Equal(
+                ActionHashOfBin(first),
+                reported,
+                "actions.hash 必须等于按记录顺序重算的 FNV-1a 64");
 
             string[] rules = File.ReadAllLines(Path.Combine(out1, "rules-hit.tsv"));
 
@@ -3043,6 +3122,78 @@ internal static class G5Tests
                 Directory.Delete(dir, recursive: true);
             }
         }
+    }
+
+    /// <summary>
+    /// <c>--action-digest-limit</c>：超过上限就停止写，header count 只记实际写入条数
+    /// （防止旧版 2.5 亿 × 16 字节把磁盘写满）。
+    /// </summary>
+    public static void ActionDigestStopsAtConfiguredLimit()
+    {
+        string root = FindRepoRoot();
+
+        string file = Path.Combine(root, "artifacts", "g5", "failures", "R174full.bin");
+        string conditions = Path.Combine(root, "artifacts", "g5", "R182", "conditions.json");
+
+        Assert.True(File.Exists(file), "缺少测试数据：" + file);
+        Assert.True(File.Exists(conditions), "缺少条件表：" + conditions);
+
+        string dir = Path.Combine(
+            Path.GetTempPath(),
+            "g5-digest-limit-" + Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            bool handled = G5Probe.TryRun(
+                new[]
+                {
+                    "--g5", "run",
+                    "--file", file,
+                    "--conditions", conditions,
+                    "--mode", "full",
+                    "--fill", "fast",
+                    "--out", dir,
+                    "--action-digest",
+                    "--action-digest-limit", "2"
+                },
+                out int exitCode);
+
+            Assert.True(handled, "--action-digest 应由 G5Probe 处理");
+            Assert.Equal(0, exitCode, "4 条 R174 样本在 R182 下应 0 失败");
+
+            byte[] bin = File.ReadAllBytes(Path.Combine(dir, "actions.bin"));
+
+            Assert.Equal(
+                32 + 2 * 16,
+                bin.Length,
+                "超过 --action-digest-limit 2 后不再写：header + 2 条记录");
+
+            Assert.Equal(2L, BitConverter.ToInt64(bin, 20), "header count = 实际写入条数 2");
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>按 actions.bin 的记录顺序重算 FNV-1a 64（跳过 32 字节头）。</summary>
+    private static ulong ActionHashOfBin(byte[] bin)
+    {
+        ulong hash = 14695981039346656037UL;
+
+        for (int offset = 32; offset + 16 <= bin.Length; offset += 16)
+        {
+            for (int index = 0; index < 16; index++)
+            {
+                hash ^= bin[offset + index];
+                hash *= 1099511628211UL;
+            }
+        }
+
+        return hash;
     }
 
     /// <summary>

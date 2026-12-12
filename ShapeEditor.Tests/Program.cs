@@ -671,6 +671,7 @@ internal static class Program
             ("G5:悬挂晶体按附录 D", G5Tests.HangingCrystalFollowsAppendixD),
             ("G5:统计开关只支持批量模式", G5Tests.ProbeBatchStatsSwitchesRejectSingleShapeMode),
             ("G5:动作摘要确定性", G5Tests.ActionDigestIsDeterministicAcrossRuns),
+            ("G5:动作摘要上限", G5Tests.ActionDigestStopsAtConfiguredLimit),
             ("G5:前缀冗余识别恒真谓词", G5Tests.PrefixRedundancyFindsAlwaysTruePredicate)
         };
 
