@@ -1,0 +1,21 @@
+\documentclass[]{ctexart}
+\usepackage{xeCJK}
+\usepackage{fontspec}
+\setCJKmainfont{Microsoft YaHei}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, calc}
+\usepackage{amsmath,amssymb}
+\tikzset{cell/.style={draw, minimum size=5.2mm, inner sep=0pt, font=\small}}
+\newcommand{\zg}[5]{%
+\begin{tikzpicture}[baseline=-0.6ex]
+\foreach \row [count=\r from 0] in {#1,#2,#3,#4,#5} {
+  \foreach \ch [count=\c from 0] in \row {
+    \node[cell] at (\c*5.2mm, -\r*5.2mm) {\ch};
+  }
+}
+\end{tikzpicture}}
+\begin{document}
+中文测试：竖式图如下。
+
+\zg{,,,,}{,,,,}{晶,,图,}{图,顶,,}{图,图,,}
+\end{document}

@@ -1,0 +1,17 @@
+\documentclass[]{ctexart}
+\usepackage{xeCJK}
+\usepackage{fontspec}
+\setCJKmainfont{Microsoft YaHei}
+\usepackage{tikz}
+\usepackage{amsmath,amssymb}
+\tikzset{cell/.style={draw, minimum size=5.2mm, inner sep=0pt, font=\small}}
+\newcommand{\zgA}{%
+\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0mm,0mm) {}; \node[cell] at (5.2mm,0mm) {};
+\node[cell] at (0mm,-5.2mm) {晶}; \node[cell] at (5.2mm,-5.2mm) {图};
+\end{tikzpicture}}
+\begin{document}
+中文测试：竖式图 \zgA
+
+正文继续。
+\end{document}
