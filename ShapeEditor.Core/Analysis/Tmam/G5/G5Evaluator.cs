@@ -402,7 +402,10 @@ public sealed class G5Evaluator
         bool diagnostics = true,
         G5FillMode fillMode = G5FillMode.Old,
         Action<int, G5Rule>? ruleHit = null,
-        Action<G5LayerDecision>? layerDecision = null)
+        Action<G5LayerDecision>? layerDecision = null,
+        bool fillTrace = false,
+        G5RuleStats? ruleStats = null,
+        G5ActionObservation? actionObservation = null)
     {
         if (document.PartCount != 4)
         {
@@ -481,7 +484,9 @@ public sealed class G5Evaluator
                         halves,
                         diagnostics,
                         ruleHit,
-                        layerDecision);
+                        layerDecision,
+                        ruleStats,
+                        actionObservation);
 
                     // 把「已拆集合」传给 I3 / I4（没拆过就是原图）。
                     strippedShape = result.StrippedShape ?? strippedShape;
@@ -497,7 +502,11 @@ public sealed class G5Evaluator
                         pre,
                         plan,
                         halves,
-                        fillMode);
+                        fillMode,
+                        fillTrace,
+                        0,
+                        ruleStats,
+                        actionObservation);
 
                     break;
 
@@ -510,7 +519,11 @@ public sealed class G5Evaluator
                         pre,
                         plan,
                         halves,
-                        fillMode);
+                        fillMode,
+                        fillTrace,
+                        1,
+                        ruleStats,
+                        actionObservation);
 
                     break;
 
@@ -855,7 +868,11 @@ public sealed class G5Evaluator
         G5Precompute? pre,
         G5IterationPlan? plan,
         HalfWhitelist? halves,
-        G5FillMode fillMode)
+        G5FillMode fillMode,
+        bool fillTrace,
+        int fillTraceNumber,
+        G5RuleStats? ruleStats = null,
+        G5ActionObservation? actionObservation = null)
     {
         var context = new G5PipelineContext(
             iteration,
@@ -866,7 +883,11 @@ public sealed class G5Evaluator
             plan?.LiftPlan)
         {
             Halves = halves,
-            FillMode = fillMode
+            FillMode = fillMode,
+            FillTrace = fillTrace,
+            FillTraceNumber = fillTraceNumber,
+            RuleStats = ruleStats,
+            Actions = actionObservation
         };
 
         G5PipelineResult result = pipeline.Run(context);
@@ -1065,7 +1086,9 @@ public sealed class G5Evaluator
         HalfWhitelist? halves,
         bool diagnostics,
         Action<int, G5Rule>? ruleHit,
-        Action<G5LayerDecision>? layerDecision)
+        Action<G5LayerDecision>? layerDecision,
+        G5RuleStats? ruleStats = null,
+        G5ActionObservation? actionObservation = null)
     {
         int parts = document.PartCount;
 
@@ -1145,7 +1168,8 @@ public sealed class G5Evaluator
 
             G5KeyFacts facts = BuildFacts(pre, document, layer, enableSnapshot, supportOverride);
 
-            ChainHit chain = EvaluateChain(layerPlan, facts, context, predicates, null);
+            ChainHit chain = EvaluateChain(
+                layerPlan, facts, context, predicates, null, audit: true, stats: ruleStats);
 
             layerDecision?.Invoke(new G5LayerDecision(
                 layer,
@@ -1206,15 +1230,21 @@ public sealed class G5Evaluator
 
             if (mask != 0)
             {
+                int removedMask = 0;
+
                 for (int quadrant = 0; quadrant < parts; quadrant++)
                 {
                     if ((mask & (1 << quadrant)) != 0 &&
-                        document[layer, quadrant].Type != CellType.Empty)
+                        document[layer, quadrant].Type != CellType.Empty &&
+                        hybrid.Add(layer, quadrant))
                     {
-                        // 拆掉的块并入 hybrid（只记非空格）
-                        hybrid.Add(layer, quadrant);
+                        // 拆掉的块并入 hybrid（只记非空格）。
+                        removedMask |= 1 << quadrant;
                     }
                 }
+
+                // 观测：这一层真正拆掉的象限（不是规则点名的掩码）。
+                actionObservation?.RecordStrip(layer, removedMask);
 
                 lastStrip = probe;
 
@@ -1613,118 +1643,195 @@ public sealed class G5Evaluator
         G5KeyFacts facts,
         G5EvalContext context,
         G5PredicateEvaluator predicates,
-        IReadOnlyDictionary<string, bool>? overrides)
+        IReadOnlyDictionary<string, bool>? overrides,
+        bool audit = false,
+        G5RuleStats? stats = null)
     {
         int consulted = 0;
+        int visitedGroups = 0;
         int mask = 0;
         var hits = new List<(int Position, G5Rule Rule)>();
         int index = 0;
+
+        stats?.Ensure(plan.LayerKey, plan.Rules.Count);
+
+        // prefix-redundancy 复用同一轮求值：逐项取值放这块栈缓冲（谓词数很少）。
+        Span<bool> termValues = stackalloc bool[32];
 
         while (index < plan.Rules.Count)
         {
             G5Rule rule = plan.Rules[index];
 
-            // 没有 group：单条规则。
-            if (rule.Group is null)
+            consulted++;
+            visitedGroups++;
+
+            bool keyMatches = rule.Key.Matches(facts);
+            bool hit;
+
+            if (keyMatches && stats is { CollectPrefix: true } &&
+                !rule.ContinueAfterHit && rule.Terms.Count > 0)
             {
-                consulted++;
+                int termCount = rule.Terms.Count;
+                Span<bool> values = termCount <= termValues.Length
+                    ? termValues[..termCount]
+                    : new bool[termCount];
 
-                if (rule.Key.Matches(facts) &&
-                    PredicatesHold(rule, context, predicates, overrides))
+                bool all = true;
+
+                for (int term = 0; term < termCount; term++)
                 {
-                    hits.Add((index + 1, rule));
-
-                    if (rule.Action.Kind == G5ActionKind.Reject)
-                    {
-                        return new ChainHit(hits, G5Action.Reject, consulted, true);
-                    }
-
-                    if (rule.Action.Kind == G5ActionKind.Strip)
-                    {
-                        mask |= rule.Action.Mask;
-                    }
-
-                    if (!rule.ContinueAfterHit)
-                    {
-                        break;
-                    }
+                    values[term] = EvaluateTerm(
+                        rule.Terms[term], context, predicates, overrides);
+                    all &= values[term];
                 }
 
-                index++;
-                continue;
+                hit = all;
+
+                // 走到这里 ⇒ 前缀（前面的非 continue 规则）都没命中，且本规则键成立；
+                // 对每个不成立的顶层谓词，检查「其它项全成立」⇒ 删掉它就改命中。
+                stats!.RecordPrefixWouldChange(
+                    plan.LayerKey, index + 1, values, ruleReached: true);
+            }
+            else
+            {
+                hit = keyMatches &&
+                      PredicatesHold(rule, context, predicates, overrides);
             }
 
-            /*
-             * OR 组：连续的同名规则算一组，组内**全部求值**，掩码并集；
-             * 组命中后是否继续，看组内命中规则里有没有 continue。
-             */
-            string group = rule.Group;
-            var matched = new List<(int Position, G5Rule Rule)>();
-
-            int scan = index;
-
-            while (scan < plan.Rules.Count &&
-                   string.Equals(plan.Rules[scan].Group, group, StringComparison.Ordinal))
+            if (hit)
             {
-                G5Rule member = plan.Rules[scan];
+                hits.Add((index + 1, rule));
 
-                consulted++;
+                if (rule.Action.Kind == G5ActionKind.Reject)
+                {
+                    // reject 立即生效，也算一次命中。
+                    stats?.Record(plan.LayerKey, index + 1, hit: true, covered: false);
+
+                    return new ChainHit(hits, G5Action.Reject, consulted, true);
+                }
+
+                bool redundantMask = false;
+
+                if (rule.Action.Kind == G5ActionKind.Strip)
+                {
+                    // 掩码已被前面 continue 规则并满 ⇒ 这条 continue 规则命中但没有增量。
+                    // 非 continue 规则命中后会停止后续求值，仍算生效，不算 covered。
+                    redundantMask = rule.Action.Mask != 0 &&
+                                    (rule.Action.Mask & ~mask) == 0;
+
+                    mask |= rule.Action.Mask;
+                }
+
+                // group 不再参与求值：命中后只有显式 continue 才继续。
+                if (!rule.ContinueAfterHit)
+                {
+                    stats?.Record(plan.LayerKey, index + 1, hit: true, covered: false);
+
+                    break;
+                }
+
+                stats?.Record(
+                    plan.LayerKey,
+                    index + 1,
+                    hit: true,
+                    covered: redundantMask);
+            }
+            else
+            {
+                stats?.Record(plan.LayerKey, index + 1, hit: false, covered: false);
+            }
+
+            index++;
+        }
+
+        G5Action action = mask != 0 ? G5Action.Strip(mask) : plan.Default;
+        var result = new ChainHit(hits, action, consulted, false);
+
+        if (audit && G5ChainAudit.Enabled)
+        {
+            AuditChain(plan, facts, context, predicates, overrides, visitedGroups);
+        }
+
+        return result;
+    }
+
+    private static void AuditChain(
+        G5LayerPlan plan,
+        G5KeyFacts facts,
+        G5EvalContext context,
+        G5PredicateEvaluator predicates,
+        IReadOnlyDictionary<string, bool>? overrides,
+        int visitedGroups)
+    {
+        int totalGroups = 0;
+        int nonContinueHits = 0;
+        var labels = new List<string>();
+        int index = 0;
+
+        while (index < plan.Rules.Count)
+        {
+            G5Rule first = plan.Rules[index];
+            int end = index + 1;
+            string label;
+
+            if (first.Group is null)
+            {
+                label = $"R{index + 1}";
+            }
+            else
+            {
+                label = first.Group;
+
+                while (end < plan.Rules.Count &&
+                       string.Equals(plan.Rules[end].Group, first.Group, StringComparison.Ordinal))
+                {
+                    end++;
+                }
+            }
+
+            totalGroups++;
+
+            bool hit = false;
+            bool continues = false;
+            var positions = new List<int>();
+
+            for (int memberIndex = index; memberIndex < end; memberIndex++)
+            {
+                G5Rule member = plan.Rules[memberIndex];
 
                 if (member.Key.Matches(facts) &&
                     PredicatesHold(member, context, predicates, overrides))
                 {
-                    matched.Add((scan + 1, member));
-                }
+                    hit = true;
+                    positions.Add(memberIndex + 1);
 
-                scan++;
-            }
-
-            index = scan;
-
-            if (matched.Count == 0)
-            {
-                continue;
-            }
-
-            bool shouldContinue = false;
-            bool reject = false;
-
-            foreach ((int position, G5Rule member) in matched)
-            {
-                hits.Add((position, member));
-
-                if (member.Action.Kind == G5ActionKind.Reject)
-                {
-                    reject = true;
-                }
-
-                if (member.Action.Kind == G5ActionKind.Strip)
-                {
-                    mask |= member.Action.Mask;
-                }
-
-                if (member.ContinueAfterHit)
-                {
-                    shouldContinue = true;
+                    if (member.ContinueAfterHit)
+                    {
+                        continues = true;
+                    }
                 }
             }
 
-            if (reject)
+            if (hit && !continues)
             {
-                return new ChainHit(hits, G5Action.Reject, consulted, true);
+                nonContinueHits++;
+                labels.Add($"{label}(R{string.Join(",R", positions)})");
             }
 
-            if (!shouldContinue)
-            {
-                break;
-            }
+            index = end;
         }
 
-        G5Action action = mask != 0 ? G5Action.Strip(mask) : plan.Default;
-
-        return new ChainHit(hits, action, consulted, false);
+        G5ChainAudit.Record(
+            context.Layer,
+            totalGroups,
+            visitedGroups,
+            nonContinueHits,
+            labels,
+            context.Shape);
     }
-    /// <summary>规则的谓词是否全部为真（AND）。谓词求值出错按「不命中」处理。</summary>
+    /// <summary>
+    /// 规则的顶层谓词是否全部为真（AND，按 JSON 原顺序）。谓词求值出错按「不命中」处理。
+    /// </summary>
     private static bool PredicatesHold(
         G5Rule rule,
         G5EvalContext context,
@@ -1733,30 +1840,37 @@ public sealed class G5Evaluator
     {
         bool hold = true;
 
-        foreach (string id in rule.Predicates)
+        foreach (G5RuleTerm term in rule.Terms)
         {
-            if (overrides is not null && overrides.TryGetValue(id, out bool forced))
-            {
-                hold &= forced;
-                continue;
-            }
-
-            if (!predicates.Evaluate(id, context, out bool value, out _))
-            {
-                hold = false;
-                continue;
-            }
-
-            hold &= value;
-        }
-
-        // 内联条件（at/value/any/all）与字符串谓词一起做顶层 AND。
-        foreach (G5InlinePredicate inline in rule.InlinePredicates)
-        {
-            hold &= inline.Holds(context);
+            hold &= EvaluateTerm(term, context, predicates, overrides);
         }
 
         return hold;
+    }
+
+    /// <summary>
+    /// 求一个顶层谓词项的值：字符串谓词走谓词库（可被 <paramref name="overrides"/> 覆盖），
+    /// 内联条件（at/value/any/all）整体判定。prefix-redundancy 也复用这一个入口。
+    /// </summary>
+    private static bool EvaluateTerm(
+        G5RuleTerm term,
+        G5EvalContext context,
+        G5PredicateEvaluator predicates,
+        IReadOnlyDictionary<string, bool>? overrides)
+    {
+        if (term.IsInline)
+        {
+            return term.Inline!.Holds(context);
+        }
+
+        string id = term.Id ?? string.Empty;
+
+        if (overrides is not null && overrides.TryGetValue(id, out bool forced))
+        {
+            return forced;
+        }
+
+        return predicates.Evaluate(id, context, out bool value, out _) && value;
     }
 
     #endregion

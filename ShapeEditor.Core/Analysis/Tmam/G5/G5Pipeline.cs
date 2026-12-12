@@ -197,6 +197,18 @@ public sealed class G5PipelineContext
     /// <summary>填充实现（Old = 通用 fill；Fast = 4q5l 打表 FastFill）。</summary>
     public G5FillMode FillMode { get; init; } = G5FillMode.Old;
 
+    /// <summary>是否把每次 FastFill 的逐格诊断写进 trace（单图形 --fill-trace）。</summary>
+    public bool FillTrace { get; init; }
+
+    /// <summary>fill 诊断编号起点（I3=0，I4=1，标题显示 #1/#2）。</summary>
+    public int FillTraceNumber { get; init; }
+
+    /// <summary>规则级统计（<c>--rules-hit</c> 用；null = 不统计）。</summary>
+    public G5RuleStats? RuleStats { get; init; }
+
+    /// <summary>动作观测（<c>--action-digest</c> 用；null = 不记录）。</summary>
+    public G5ActionObservation? Actions { get; init; }
+
     /// <summary>管线轨迹：每一步的图形（给 failures.md / 单图形模式用）。</summary>
     public List<G5TraceStep> Trace { get; } = new();
 
@@ -296,7 +308,11 @@ public sealed class G5LiftStage : G5PipelineStage
 
     public override G5StageResult Execute(G5PipelineContext context)
     {
-        G5LiftResult result = G5Lifter.Apply(context.Current, context.LiftPlan);
+        G5LiftResult result = G5Lifter.Apply(
+            context.Current, context.LiftPlan, context.RuleStats);
+
+        // 观测：抬升成功 / 命中但失败都记下来（没命中保持「未执行」）。
+        context.Actions?.RecordLift(result);
 
         if (!result.Matched)
         {
@@ -353,6 +369,13 @@ public sealed class G5FillCrystalsStage : G5PipelineStage
         if (!filled.Success)
         {
             return G5StageResult.Failed("fill", filled.Error);
+        }
+
+        if (context.FillTrace && context.FillMode == G5FillMode.Fast)
+        {
+            context.Trace.Add(new G5TraceStep(
+                $"fill #{context.FillTraceNumber + 1}（iteration {context.Iteration.Name()}）",
+                G5CrystalFill.FastFillTrace(context.Current, part.Value)));
         }
 
         if (!string.IsNullOrEmpty(filled.SupplementNote))

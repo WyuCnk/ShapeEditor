@@ -468,6 +468,7 @@ public sealed class G5ConditionSet
 
         var predicates = new List<string>();
         var inlinePredicates = new List<G5InlinePredicate>();
+        var terms = new List<G5RuleTerm>();
 
         if (element.TryGetProperty("predicates", out JsonElement predicateSection) &&
             predicateSection.ValueKind == JsonValueKind.Array)
@@ -481,6 +482,7 @@ public sealed class G5ConditionSet
                     if (!string.IsNullOrWhiteSpace(id))
                     {
                         predicates.Add(id.Trim());
+                        terms.Add(G5RuleTerm.Predicate(id.Trim()));
                     }
 
                     continue;
@@ -488,7 +490,10 @@ public sealed class G5ConditionSet
 
                 if (item.ValueKind == JsonValueKind.Object)
                 {
-                    inlinePredicates.Add(G5InlinePredicate.Parse(item));
+                    G5InlinePredicate inline = G5InlinePredicate.Parse(item);
+
+                    inlinePredicates.Add(inline);
+                    terms.Add(G5RuleTerm.InlinePredicate(inline));
                     continue;
                 }
 
@@ -507,7 +512,8 @@ public sealed class G5ConditionSet
             G5Json.ReadString(element, "note"),
             G5Json.ReadString(element, "group"),
             IsTrue(G5Json.ReadString(element, "continue")),
-            inlinePredicates);
+            inlinePredicates,
+            terms);
     }
 
     /// <summary>把 JSON 里的 true / 1 / yes / 是 认成 true。</summary>

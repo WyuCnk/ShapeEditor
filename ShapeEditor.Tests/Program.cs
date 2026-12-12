@@ -639,6 +639,7 @@ internal static class Program
             ("G5:AC 堆回验证", G5Tests.AcStackBackUsesRealStacking),
             ("G5:半边白名单两方向", G5Tests.HalvesCheckTriesBothDirections),
             ("G5:规范化把顶晶旋到 q0", G5Tests.NormalizationMovesTopCrystalToQ0),
+            ("G5:镜像交换 q1/q3", G5Tests.MirrorSwapsQ1AndQ3),
             ("G5:旋转不变（判定与 rank）", G5Tests.RotationInvarianceKeepsVerdictAndRank),
             ("G5:比对步骤可插拔", G5Tests.CompareStageIsPluggable),
             ("G5:S1/S2 槽位钩子留痕", G5Tests.SlotHooksAreInvokedAndRecorded),
@@ -667,7 +668,10 @@ internal static class Program
             ("G5:反事实提示给谓词翻转", G5Tests.CandidateRulesReportPredicateFlips),
             ("G5:支撑标记按附录 D", G5Tests.SupportFlagsFollowAppendixD),
             ("G5:支撑标记 4 对角右", G5Tests.SupportFlagFourIsMirrored),
-            ("G5:悬挂晶体按附录 D", G5Tests.HangingCrystalFollowsAppendixD)
+            ("G5:悬挂晶体按附录 D", G5Tests.HangingCrystalFollowsAppendixD),
+            ("G5:统计开关只支持批量模式", G5Tests.ProbeBatchStatsSwitchesRejectSingleShapeMode),
+            ("G5:动作摘要确定性", G5Tests.ActionDigestIsDeterministicAcrossRuns),
+            ("G5:前缀冗余识别恒真谓词", G5Tests.PrefixRedundancyFindsAlwaysTruePredicate)
         };
 
         /*

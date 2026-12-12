@@ -572,8 +572,11 @@ public sealed class G5LiftResult
 /// </summary>
 public static class G5Lifter
 {
-    /// <summary>执行抬升。</summary>
-    public static G5LiftResult Apply(ShapeDocument shape, G5LiftPlan? plan)
+    /// <summary>执行抬升。<paramref name="stats"/> 非空时累计 I4 抬升表的三计数。</summary>
+    public static G5LiftResult Apply(
+        ShapeDocument shape,
+        G5LiftPlan? plan,
+        G5RuleStats? stats = null)
     {
         if (plan is null || plan.IsBlank)
         {
@@ -586,9 +589,48 @@ public static class G5Lifter
                 0);
         }
 
+        stats?.Ensure(G5RuleStats.I4Table, plan.Rules.Count);
+
+        int position = 0;
+
+        // prefix-redundancy 复用同一轮条件求值：逐项取值放这块栈缓冲。
+        Span<bool> conditionValues = stackalloc bool[32];
+
         foreach (G5LiftRule rule in plan.Rules)
         {
-            if (!rule.Matches(shape))
+            position++;
+
+            bool matched;
+
+            if (stats is { CollectPrefix: true } && rule.Conditions.Count > 0)
+            {
+                int conditionCount = rule.Conditions.Count;
+                Span<bool> values = conditionCount <= conditionValues.Length
+                    ? conditionValues[..conditionCount]
+                    : new bool[conditionCount];
+
+                bool all = true;
+
+                for (int condition = 0; condition < conditionCount; condition++)
+                {
+                    values[condition] = rule.Conditions[condition].Holds(shape);
+                    all &= values[condition];
+                }
+
+                matched = all;
+
+                stats.RecordPrefixWouldChange(
+                    G5RuleStats.I4Table, position, values, ruleReached: true);
+            }
+            else
+            {
+                matched = rule.Matches(shape);
+            }
+
+            // 抬升表是「第一条命中即停」，没有掩码并集，covered 恒为 false。
+            stats?.Record(G5RuleStats.I4Table, position, matched, covered: false);
+
+            if (!matched)
             {
                 continue;
             }

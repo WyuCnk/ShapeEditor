@@ -3,6 +3,46 @@ using System.Text;
 namespace ShapeEditor.Core.Analysis.Tmam.G5;
 
 /// <summary>
+/// 规则的一个<b>顶层谓词项</b>：字符串谓词 id（如 <c>P41</c>）或内联条件
+/// （<c>at/value/any/all/not</c> 整体算一项，不拆进去）。
+///
+/// <para>条件表 JSON 的 <c>predicates</c> 数组允许字符串与对象混排；这里保留原始顺序，
+/// 供 <c>--prefix-redundancy</c> 按下标报告。</para>
+/// </summary>
+public readonly struct G5RuleTerm
+{
+    private G5RuleTerm(string? id, G5InlinePredicate? inline)
+    {
+        Id = id;
+        Inline = inline;
+    }
+
+    /// <summary>字符串谓词 id（内联项时为 null）。</summary>
+    public string? Id { get; }
+
+    /// <summary>内联谓词（字符串项时为 null）。</summary>
+    public G5InlinePredicate? Inline { get; }
+
+    /// <summary>是否是内联谓词。</summary>
+    public bool IsInline => Inline is not null;
+
+    /// <summary>紧凑文本（报告用）：谓词 id 或内联条件的紧凑写法。</summary>
+    public string Text => Inline?.Text ?? Id ?? string.Empty;
+
+    /// <summary>字符串谓词项。</summary>
+    public static G5RuleTerm Predicate(string id)
+    {
+        return new G5RuleTerm(id, null);
+    }
+
+    /// <summary>内联条件项。</summary>
+    public static G5RuleTerm InlinePredicate(G5InlinePredicate inline)
+    {
+        return new G5RuleTerm(null, inline);
+    }
+}
+
+/// <summary>
 /// 一条规则（方案 §2.4）：局部键 + 外部谓词（AND）+ 动作。
 /// </summary>
 public sealed class G5Rule
@@ -15,7 +55,8 @@ public sealed class G5Rule
         string? note,
         string? group = null,
         bool continueAfterHit = false,
-        IReadOnlyList<G5InlinePredicate>? inlinePredicates = null)
+        IReadOnlyList<G5InlinePredicate>? inlinePredicates = null,
+        IReadOnlyList<G5RuleTerm>? terms = null)
     {
         Order = order;
         Key = key ?? G5LocalKey.Any;
@@ -23,6 +64,9 @@ public sealed class G5Rule
         InlinePredicates = inlinePredicates is null
             ? Array.Empty<G5InlinePredicate>()
             : ToArray(inlinePredicates);
+        Terms = terms is null
+            ? BuildTerms(Predicates, InlinePredicates)
+            : ToArray(terms);
         Action = action ?? G5Action.Keep;
         Note = note ?? string.Empty;
         Group = string.IsNullOrWhiteSpace(group) ? null : group.Trim();
@@ -40,6 +84,12 @@ public sealed class G5Rule
 
     /// <summary>内联谓词条件（顶层全部 AND；内部可 any / all）。</summary>
     public IReadOnlyList<G5InlinePredicate> InlinePredicates { get; }
+
+    /// <summary>
+    /// 顶层谓词项（保持条件表 JSON 里的原始顺序；程序内构造时 =
+    /// <see cref="Predicates"/> 后接 <see cref="InlinePredicates"/>）。
+    /// </summary>
+    public IReadOnlyList<G5RuleTerm> Terms { get; }
 
     /// <summary>命中后的动作。</summary>
     public G5Action Action { get; }
@@ -62,11 +112,11 @@ public sealed class G5Rule
     /// <summary>规则文本。</summary>
     public string Describe()
     {
-        var predicates = new List<string>(Predicates);
+        var predicates = new List<string>();
 
-        foreach (G5InlinePredicate inline in InlinePredicates)
+        foreach (G5RuleTerm term in Terms)
         {
-            predicates.Add(inline.Text);
+            predicates.Add(term.Text);
         }
 
         string predicateText = predicates.Count == 0
@@ -90,6 +140,25 @@ public sealed class G5Rule
         }
 
         return result;
+    }
+
+    private static G5RuleTerm[] BuildTerms(
+        IReadOnlyList<string> predicates,
+        IReadOnlyList<G5InlinePredicate> inlinePredicates)
+    {
+        var terms = new G5RuleTerm[predicates.Count + inlinePredicates.Count];
+
+        for (int index = 0; index < predicates.Count; index++)
+        {
+            terms[index] = G5RuleTerm.Predicate(predicates[index]);
+        }
+
+        for (int index = 0; index < inlinePredicates.Count; index++)
+        {
+            terms[predicates.Count + index] = G5RuleTerm.InlinePredicate(inlinePredicates[index]);
+        }
+
+        return terms;
     }
 }
 

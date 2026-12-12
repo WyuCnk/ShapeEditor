@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -100,21 +101,70 @@ internal static class G5Probe
         Console.WriteLine(
             "用法：ShapeEditor.Tests --g5 run --file <bin> [--conditions <json>] " +
             "[--mode failfast|full] [--limit N] [--skip N] [--threads N] [--max-failures N] " +
-            "[--failures-bin <path>] [--out artifacts/g5/R1]");
+            "[--failures-bin <path>] [--mirror-check] [--rules-hit] [--action-digest] " +
+            "[--prefix-redundancy] [--out artifacts/g5/R1]");
     }
 
     private static HalfWhitelist? _halves;
 
     private static G5FillMode _fillMode = G5FillMode.Old;
 
+    /// <summary>本轮是否收集规则三计数（--rules-hit / --prefix-redundancy）。</summary>
+    private static bool _collectRuleStats;
+
+    /// <summary>本轮规则统计的代号：线程缓存跨轮复用时要靠它区分新旧。</summary>
+    private static int _ruleStatsRun;
+
+    /// <summary>本轮所有工作线程的规则统计实例（单线程合并）。</summary>
+    private static ConcurrentBag<G5RuleStats>? _ruleStatsCollectors;
+
+    [ThreadStatic]
+    private static G5RuleStats? _threadRuleStats;
+
+    [ThreadStatic]
+    private static int _threadRuleStatsRun;
+
+    /// <summary>本轮是否收集 prefix-redundancy 的 would_change。</summary>
+    private static bool _collectPrefix;
+
+    /// <summary>本轮是否生成动作摘要（--action-digest）。</summary>
+    private static bool _collectActionDigest;
+
+    [ThreadStatic]
+    private static G5ActionObservation? _threadObservation;
+
     private static int Run(Options options)
     {
         _fillMode = options.FillMode;
+        G5ChainAudit.Reset();
 
         if (!string.IsNullOrEmpty(options.Shape))
         {
+            if (options.MirrorCheck)
+            {
+                Console.WriteLine("--mirror-check 只支持批量模式（--file）。");
+                return 1;
+            }
+
+            if (options.RulesHit || options.ActionDigest || options.PrefixRedundancy)
+            {
+                Console.WriteLine(
+                    "--rules-hit / --action-digest / --prefix-redundancy " +
+                    "只支持批量模式（--file），--shape 模式不能用。");
+
+                return 1;
+            }
+
             return RunSingle(options);
         }
+
+        _collectRuleStats = options.RulesHit || options.PrefixRedundancy;
+        _collectPrefix = options.PrefixRedundancy;
+        _collectActionDigest = options.ActionDigest;
+        _ruleStatsRun++;
+        _ruleStatsCollectors = _collectRuleStats
+            ? new ConcurrentBag<G5RuleStats>()
+            : null;
 
         if (string.IsNullOrEmpty(options.File))
         {
@@ -134,6 +184,13 @@ internal static class G5Probe
             string.IsNullOrEmpty(options.Out) ? "artifacts/g5/R1" : options.Out);
 
         Directory.CreateDirectory(outDir);
+
+        ActionDigestWriter? actionWriter = null;
+
+        if (options.ActionDigest)
+        {
+            actionWriter = new ActionDigestWriter(Path.Combine(outDir, "actions.bin"));
+        }
 
         string conditionsPath = ResolveConditions(options, outDir);
 
@@ -319,7 +376,8 @@ internal static class G5Probe
                                 index + offset,
                                 statsStride,
                                 collectRuleHits,
-                                collectDecisions);
+                                collectDecisions,
+                                options.MirrorCheck);
 
                             rows[offset] = row;
 
@@ -351,7 +409,8 @@ internal static class G5Probe
                         failureRaw,
                         sampling,
                         decisionStats,
-                        verdictWriter);
+                        verdictWriter,
+                        actionWriter);
                 }
             }
 
@@ -398,6 +457,11 @@ internal static class G5Probe
 
         watch.Stop();
 
+        long actionCount = actionWriter?.Count ?? 0;
+
+        actionWriter?.Dispose();
+        actionWriter = null;
+
         double seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.001);
 
         long allocatedBytes = GC.GetTotalAllocatedBytes(precise: false) - allocatedBefore;
@@ -436,7 +500,7 @@ internal static class G5Probe
             failures,
             config,
             mode,
-            stats.Failed + stats.Unsupported);
+            options.MirrorCheck ? stats.FailEither : stats.Failed + stats.Unsupported);
 
         RunReport report = new()
         {
@@ -470,6 +534,46 @@ internal static class G5Probe
         WriteSummary(report);
 
         PrintConsoleSummary(report);
+
+        if (options.RulesHit && _ruleStatsCollectors is not null)
+        {
+            string rulesHitPath = Path.Combine(outDir, "rules-hit.tsv");
+
+            int ruleRows = WriteRulesHit(set, rulesHitPath, _ruleStatsCollectors);
+
+            Console.WriteLine($"规则三计数：{rulesHitPath}（{ruleRows:N0} 条规则）");
+        }
+
+        if (options.PrefixRedundancy && _ruleStatsCollectors is not null)
+        {
+            string prefixPath = Path.Combine(outDir, "prefix-redundancy.tsv");
+
+            int prefixRows = WritePrefixRedundancy(set, prefixPath, _ruleStatsCollectors);
+
+            Console.WriteLine($"前缀冗余：{prefixPath}（{prefixRows:N0} 行）");
+        }
+
+        if (options.ActionDigest)
+        {
+            Console.WriteLine(
+                $"动作摘要：{Path.Combine(outDir, "actions.bin")}（{actionCount:N0} 条）");
+        }
+
+        if (G5ChainAudit.Enabled)
+        {
+            Console.WriteLine();
+            Console.WriteLine(G5ChainAudit.Describe());
+
+            if (G5ChainAudit.FirstConflictShape is { } conflict)
+            {
+                Console.WriteLine(
+                    "首例 shortCode：" +
+                    ShapeBridge.ToShortCode(
+                        ShapeBridge.ToValue(conflict, config),
+                        config));
+                Console.WriteLine(Solver4Text.DescribeTopDown(conflict));
+            }
+        }
 
         return stats.Failed + stats.Unsupported > 0 ? 1 : 0;
     }
@@ -571,9 +675,33 @@ internal static class G5Probe
         long recordIndex,
         int stride,
         bool collectRuleHits,
-        bool collectDecisions)
+        bool collectDecisions,
+        bool mirrorCheck)
     {
         ShapeDocument document = ShapeBridge.ToDocument(value, config);
+
+        G5RuleStats? ruleStats = null;
+
+        if (_collectRuleStats)
+        {
+            // 每个工作线程一个统计实例（无锁计数），跑完由主线程合并。
+            if (_threadRuleStats is null || _threadRuleStatsRun != _ruleStatsRun)
+            {
+                _threadRuleStats = new G5RuleStats(collectPrefix: _collectPrefix);
+                _threadRuleStatsRun = _ruleStatsRun;
+                _ruleStatsCollectors?.Add(_threadRuleStats);
+            }
+
+            ruleStats = _threadRuleStats;
+        }
+
+        G5ActionObservation? observation = null;
+
+        if (_collectActionDigest)
+        {
+            observation = _threadObservation ??= new G5ActionObservation();
+            observation.Reset();
+        }
 
         bool sampled = recordIndex % stride == 0;
 
@@ -611,9 +739,60 @@ internal static class G5Probe
             diagnostics: false,
             fillMode: _fillMode,
             ruleHit: onRuleHit,
-            layerDecision: onDecision);
+            layerDecision: onDecision,
+            ruleStats: ruleStats,
+            actionObservation: observation);
+
+        // 摘要用第一次（诊断关闭）的结论 + 同一次求解的动作观测，保证逐条一致、可复现。
+        ulong actionDigest = observation is not null
+            ? ComputeActionDigest(verdict, observation)
+            : 0UL;
 
         bool failed = verdict.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
+
+        G5Verdict? mirrorVerdict = null;
+        bool mirrorSame = false;
+        bool failMirror = failed;
+
+        if (mirrorCheck)
+        {
+            ShapeDocument canonical = G5Normalize.ToCanonical(document, out _);
+            ShapeDocument mirror = G5Normalize.Mirror(canonical);
+            mirrorSame = G5Normalize.SameStructure(canonical, mirror);
+
+            if (mirrorSame)
+            {
+                mirrorVerdict = verdict;
+                failMirror = failed;
+            }
+            else
+            {
+                G5Verdict evaluated = G5Evaluator.Shared.Solve(
+                    mirror,
+                    set,
+                    _halves,
+                    diagnostics: false,
+                    fillMode: _fillMode);
+
+                bool mirrorFailed =
+                    evaluated.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
+
+                if (mirrorFailed)
+                {
+                    evaluated = G5Evaluator.Shared.Solve(
+                        mirror,
+                        set,
+                        _halves,
+                        diagnostics: true,
+                        fillMode: _fillMode);
+                }
+
+                mirrorVerdict = evaluated;
+                failMirror = mirrorFailed;
+            }
+        }
+
+        bool failShape = failed;
 
         if (failed)
         {
@@ -625,18 +804,30 @@ internal static class G5Probe
                 fillMode: _fillMode);
         }
 
+        bool failEither = failShape || failMirror;
+        G5Verdict failureVerdict = failShape ? verdict : mirrorVerdict ?? verdict;
+
         DecisionSample? decisions = wantDecisions
             ? BuildDecisions(document, decisionMasks, decisionSeen, decisionFacts)
             : null;
 
         return new Row(
             value,
-            failed ? document : null,
+            failEither ? document : null,
             verdict,
             sampled,
             ruleHits,
             decisions?.Layers,
-            decisions?.Columns);
+            decisions?.Columns,
+            mirrorCheck,
+            mirrorSame,
+            failShape,
+            failMirror,
+            failEither,
+            failureVerdict,
+            mirrorVerdict,
+            mirrorCheck ? ShapeBridge.ToShortCode(value, config) : string.Empty,
+            actionDigest);
     }
 
     private static DecisionSample BuildDecisions(
@@ -828,12 +1019,48 @@ internal static class G5Probe
         BinaryWriter? failureRaw,
         ProbeSampling? sampling,
         DecisionStats? decisionStats,
-        BinaryWriter? verdictWriter)
+        BinaryWriter? verdictWriter,
+        ActionDigestWriter? actionWriter)
     {
+        // 动作摘要每条图形一条（失败图形也写：摘要本身就是行为对比用的）。
+        actionWriter?.Write(row.Value, row.ActionDigest);
+
         stats.Processed++;
         stats.AttemptsTotal += row.Verdict.Attempts;
         stats.AttemptsMax = Math.Max(stats.AttemptsMax, row.Verdict.Attempts);
         stats.WidthMax = Math.Max(stats.WidthMax, row.Verdict.Width);
+
+        if (row.MirrorChecked)
+        {
+            stats.MirrorChecked++;
+
+            if (row.MirrorSame)
+            {
+                stats.MirrorSame++;
+            }
+
+            if (row.FailShape)
+            {
+                stats.FailShape++;
+            }
+
+            if (row.FailMirror)
+            {
+                stats.FailMirror++;
+            }
+
+            if (row.FailEither)
+            {
+                stats.FailEither++;
+
+                if (stats.MirrorExamples.Count < 5)
+                {
+                    stats.MirrorExamples.Add(
+                        $"{row.ShortCode} | 原 {row.Verdict.Outcome} | " +
+                        $"镜像 {row.MirrorVerdict?.Outcome.ToString() ?? "-"}");
+                }
+            }
+        }
 
         if (row.Sampled)
         {
@@ -903,7 +1130,7 @@ internal static class G5Probe
         }
 
         // 命中（AC/BC/simple 可做）与「无晶体不可做」都不是条件表的失败，不写 failures.csv。
-        if (row.Verdict.IsHit || row.Verdict.Outcome == G5Outcome.Unsolvable)
+        if (!row.FailEither)
         {
             return;
         }
@@ -919,7 +1146,7 @@ internal static class G5Probe
             return;
         }
 
-        var failure = new FailureRow(index, row, row.Verdict.Failure);
+        var failure = new FailureRow(index, row, row.FailureVerdict.Failure, row.FailureVerdict);
 
         firstFailure ??= failure;
 
@@ -1396,23 +1623,12 @@ internal static class G5Probe
         HalfWhitelist? halves = LoadHalves(
             string.IsNullOrEmpty(options.File) ? string.Empty : options.File);
 
-        if (options.FillTrace)
-        {
-            ShapeDocument canonical = G5Normalize.ToCanonical(
-                parsed.Document,
-                out int traceRotation);
-
-            Console.WriteLine(
-                $"== FastFill 逐格诊断（canonical，rotation={traceRotation}） ==");
-            Console.WriteLine(G5CrystalFill.FastFillTrace(canonical));
-            Console.WriteLine();
-        }
-
         G5Verdict verdict = G5Evaluator.Shared.Solve(
             parsed.Document,
             set,
             halves,
-            fillMode: options.FillMode);
+            fillMode: options.FillMode,
+            fillTrace: options.FillTrace);
 
         string text = DescribeSingle(code, parsed.Document, verdict, padNote);
 
@@ -1562,6 +1778,37 @@ internal static class G5Probe
         builder.AppendLine($"| I0 判不可做（无晶体） | {stats.Unsolvable:N0} |");
         builder.AppendLine($"| 未命中（I1–I5） | {stats.Failed + stats.Unsupported:N0} |");
         builder.AppendLine();
+
+        if (stats.MirrorChecked > 0)
+        {
+            double sameRatio = (double)stats.MirrorSame / stats.MirrorChecked;
+            double amplification = (double)stats.FailEither / Math.Max(1, stats.FailShape);
+
+            builder.AppendLine("## 镜像不变性");
+            builder.AppendLine();
+            builder.AppendLine("| 指标 | 数值 |");
+            builder.AppendLine("|---|---:|");
+            builder.AppendLine($"| 处理总数 | {stats.MirrorChecked:N0} |");
+            builder.AppendLine($"| mirror == 自身 | {sameRatio:P2} |");
+            builder.AppendLine($"| failShape | {stats.FailShape:N0} |");
+            builder.AppendLine($"| failMirror | {stats.FailMirror:N0} |");
+            builder.AppendLine($"| failEither | {stats.FailEither:N0} |");
+            builder.AppendLine($"| 放大倍数 | {amplification:F3}× |");
+            builder.AppendLine();
+
+            if (stats.MirrorExamples.Count > 0)
+            {
+                builder.AppendLine("### failEither 例子");
+                builder.AppendLine();
+
+                foreach (string example in stats.MirrorExamples)
+                {
+                    builder.AppendLine($"- `{example}`");
+                }
+
+                builder.AppendLine();
+            }
+        }
 
         builder.AppendLine("## 表规模");
         builder.AppendLine();
@@ -1876,6 +2123,26 @@ internal static class G5Probe
             $"（{report.AllocatedBytes / Math.Max(1, stats.Processed)} B/条）；" +
             $"GC {report.Gen0}/{report.Gen1}/{report.Gen2}");
         Console.WriteLine($"  产物目录 {report.OutDir}");
+
+        if (stats.MirrorChecked > 0)
+        {
+            double sameRatio = stats.MirrorChecked == 0
+                ? 0
+                : (double)stats.MirrorSame / stats.MirrorChecked;
+            double amplification = (double)stats.FailEither / Math.Max(1, stats.FailShape);
+
+            Console.WriteLine(
+                $"  镜像评测：处理 {stats.MirrorChecked:N0} 条；" +
+                $"mirror==自身 {sameRatio:P2}；");
+            Console.WriteLine(
+                $"    failShape {stats.FailShape:N0}；failMirror {stats.FailMirror:N0}；" +
+                $"failEither {stats.FailEither:N0}；放大 {amplification:F3}×");
+
+            foreach (string example in stats.MirrorExamples)
+            {
+                Console.WriteLine($"    {example}");
+            }
+        }
 
         if (report.FirstFailure is { } first)
         {
@@ -2313,6 +2580,398 @@ internal static class G5Probe
         return (byte)(((iteration & 0xF) << 4) | (outcome & 0xF));
     }
 
+    #region 动作摘要（--action-digest）
+
+    /// <summary>摘要文件 magic（自描述头：magic + 版本 + 5 层 4 象限 + count + 保留）。</summary>
+    private const string ActionDigestMagic = "SZ2ACT01";
+
+    /// <summary>摘要文件头长度：8 + 4 + 4 + 4 + 8 + 4。</summary>
+    private const int ActionDigestHeaderSize = 32;
+
+    /// <summary>每条记录：uint64 shapeKey + uint64 digest。</summary>
+    private const int ActionDigestRecordSize = 16;
+
+    /// <summary>
+    /// 生成一条图形行为摘要（64 位 FNV-1a）。输入固定为：最终判定、命中 iteration、
+    /// 命中规则位置 / 层、rank、I2 五层实际拆掉的掩码、I4 抬升动作、失败阶段。
+    /// 同一图形 + 同一条件表 ⇒ 同一字节序列 ⇒ 同一摘要。
+    /// </summary>
+    private static ulong ComputeActionDigest(G5Verdict verdict, G5ActionObservation observation)
+    {
+        Span<byte> buffer = stackalloc byte[64];
+        int offset = 0;
+
+        buffer[offset++] = OutcomeCode(verdict.Outcome);
+        buffer[offset++] = verdict.HitIteration is { } hit ? (byte)((int)hit + 1) : (byte)0;
+        buffer[offset++] = (byte)Math.Clamp(verdict.Rank, 0, 255);
+        buffer[offset++] = (byte)Math.Clamp(observation.LiftOutcome, 0, 255);
+
+        BinaryPrimitives.WriteInt32LittleEndian(buffer[offset..], verdict.HitRulePosition);
+        offset += 4;
+
+        BinaryPrimitives.WriteInt32LittleEndian(buffer[offset..], verdict.HitLayer + 1);
+        offset += 4;
+
+        for (int layer = 0; layer < G5ActionObservation.MaxLayers; layer++)
+        {
+            buffer[offset++] = (byte)(observation.StripMask(layer) & 0xF);
+        }
+
+        BinaryPrimitives.WriteInt32LittleEndian(buffer[offset..], observation.LiftOrder);
+        offset += 4;
+
+        buffer[offset++] = (byte)Math.Clamp(observation.LiftMoveCount, 0, 255);
+
+        BinaryPrimitives.WriteUInt64LittleEndian(buffer[offset..], observation.LiftMoveDigest);
+        offset += 8;
+
+        G5FailurePoint? failure = verdict.Failure;
+
+        buffer[offset++] = failure is null ? (byte)0 : (byte)((int)failure.Iteration + 1);
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            buffer[offset..], failure is null ? 0UL : HashText(failure.Stage));
+        offset += 8;
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            buffer[offset..], failure is null ? 0UL : HashText(failure.LayerKey));
+        offset += 8;
+
+        return Fnv1a64(buffer[..offset]);
+    }
+
+    /// <summary>判定类别编码（与 EncodeVerdict 不同：AC / BC 分开）。</summary>
+    private static byte OutcomeCode(G5Outcome outcome)
+    {
+        return outcome switch
+        {
+            G5Outcome.AcHit => 1,
+            G5Outcome.BcHit => 2,
+            G5Outcome.Failed => 3,
+            G5Outcome.Unsupported => 4,
+            G5Outcome.SimpleSolved => 5,
+            G5Outcome.Unsolvable => 6,
+            _ => 0
+        };
+    }
+
+    private static ulong HashText(string text)
+    {
+        return Fnv1a64(Encoding.UTF8.GetBytes(text));
+    }
+
+    /// <summary>FNV-1a 64：确定性、无外部状态。</summary>
+    private static ulong Fnv1a64(ReadOnlySpan<byte> bytes)
+    {
+        ulong hash = 14695981039346656037UL;
+
+        foreach (byte value in bytes)
+        {
+            hash ^= value;
+            hash *= 1099511628211UL;
+        }
+
+        return hash;
+    }
+
+    /// <summary>流式写 actions.bin：占位 header → 每行 16 字节 → 回填 count。</summary>
+    private sealed class ActionDigestWriter : IDisposable
+    {
+        private readonly FileStream _stream;
+
+        private readonly BinaryWriter _writer;
+
+        private bool _disposed;
+
+        public ActionDigestWriter(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
+
+            _stream = new FileStream(
+                path,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920);
+
+            _writer = new BinaryWriter(_stream);
+
+            // 自描述头：magic(8) + 版本(4) + 层(4) + 象限(4) + count(8) + 保留(4 = 记录字节数)。
+            _writer.Write(Encoding.ASCII.GetBytes(ActionDigestMagic));
+            _writer.Write(1);
+            _writer.Write(5);
+            _writer.Write(4);
+            _writer.Write(0L);
+            _writer.Write(ActionDigestRecordSize);
+        }
+
+        /// <summary>已写入的记录数。</summary>
+        public long Count { get; private set; }
+
+        public void Write(ulong shapeKey, ulong digest)
+        {
+            _writer.Write(shapeKey);
+            _writer.Write(digest);
+            Count++;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _writer.Flush();
+
+            // count 位于 magic(8) + 版本(4) + 层(4) + 象限(4) = 20。
+            _stream.Seek(8 + 4 + 4 + 4, SeekOrigin.Begin);
+            _writer.Write(Count);
+
+            _writer.Flush();
+            _writer.Dispose();
+            _stream.Dispose();
+
+            _disposed = true;
+        }
+    }
+
+    #endregion
+
+    #region 规则统计产物（rules-hit / prefix-redundancy）
+
+    private static readonly string[] RuleTableOrder = { "L4", "L3", "L2", "L1", "L0" };
+
+    /// <summary>写 rules-hit.tsv：table / order / group / evaluated / hit / covered。</summary>
+    private static int WriteRulesHit(
+        G5ConditionSet set,
+        string path,
+        IEnumerable<G5RuleStats> collectors)
+    {
+        G5RuleStats[] all = collectors.ToArray();
+        var builder = new StringBuilder();
+
+        builder.Append("table\torder\tgroup\tevaluated\thit\tcovered\n");
+
+        int rows = 0;
+
+        G5IterationPlan? i2 = set.Plan(G5Iteration.I2);
+
+        foreach (string table in RuleTableOrder)
+        {
+            if (i2 is null || !i2.Layers.TryGetValue(table, out G5LayerPlan? layerPlan))
+            {
+                continue;
+            }
+
+            for (int index = 0; index < layerPlan.Rules.Count; index++)
+            {
+                G5Rule rule = layerPlan.Rules[index];
+                int position = index + 1;
+
+                long evaluated = 0;
+                long hit = 0;
+                long covered = 0;
+
+                foreach (G5RuleStats stats in all)
+                {
+                    evaluated += stats.Evaluated(table, position);
+                    hit += stats.Hit(table, position);
+                    covered += stats.Covered(table, position);
+                }
+
+                AppendRuleRow(builder, table, rule.Order, rule.Group, evaluated, hit, covered);
+                rows++;
+            }
+        }
+
+        G5IterationPlan? i4 = set.Plan(G5Iteration.I4);
+
+        if (i4 is not null)
+        {
+            for (int index = 0; index < i4.LiftPlan.Rules.Count; index++)
+            {
+                G5LiftRule rule = i4.LiftPlan.Rules[index];
+                int position = index + 1;
+
+                long evaluated = 0;
+                long hit = 0;
+
+                foreach (G5RuleStats stats in all)
+                {
+                    evaluated += stats.Evaluated(G5RuleStats.I4Table, position);
+                    hit += stats.Hit(G5RuleStats.I4Table, position);
+                }
+
+                // 抬升表第一条命中即停，没有掩码并集 ⇒ covered 恒 0。
+                AppendRuleRow(
+                    builder, G5RuleStats.I4Table, rule.Order, rule.Group, evaluated, hit, 0);
+                rows++;
+            }
+        }
+
+        File.WriteAllText(path, builder.ToString(), Utf8NoBom);
+
+        return rows;
+    }
+
+    private static void AppendRuleRow(
+        StringBuilder builder,
+        string table,
+        int order,
+        string? group,
+        long evaluated,
+        long hit,
+        long covered)
+    {
+        builder.Append(table).Append('\t')
+            .Append(order.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(Tsv(group)).Append('\t')
+            .Append(evaluated.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(hit.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(covered.ToString(CultureInfo.InvariantCulture)).Append('\n');
+    }
+
+    /// <summary>
+    /// 写 prefix-redundancy.tsv：对每条非 continue 规则的每个顶层谓词，
+    /// 给出「删掉它会不会让某些图形改命中本条」的 would_change 计数。
+    /// </summary>
+    private static int WritePrefixRedundancy(
+        G5ConditionSet set,
+        string path,
+        IEnumerable<G5RuleStats> collectors)
+    {
+        G5RuleStats[] all = collectors.ToArray();
+        var builder = new StringBuilder();
+
+        builder.Append("table\torder\tgroup\tpred_index\tpred_text\twould_change\tevaluated\n");
+
+        int rows = 0;
+
+        G5IterationPlan? i2 = set.Plan(G5Iteration.I2);
+
+        foreach (string table in RuleTableOrder)
+        {
+            if (i2 is null || !i2.Layers.TryGetValue(table, out G5LayerPlan? layerPlan))
+            {
+                continue;
+            }
+
+            for (int index = 0; index < layerPlan.Rules.Count; index++)
+            {
+                G5Rule rule = layerPlan.Rules[index];
+
+                // 只统计非 continue 规则：continue 规则没有「前缀失败」的概念。
+                if (rule.ContinueAfterHit || rule.Terms.Count == 0)
+                {
+                    continue;
+                }
+
+                int position = index + 1;
+
+                for (int term = 0; term < rule.Terms.Count; term++)
+                {
+                    long wouldChange = 0;
+                    long evaluated = 0;
+
+                    foreach (G5RuleStats stats in all)
+                    {
+                        wouldChange += stats.PrefixWouldChange(table, position, term);
+                        evaluated += stats.Evaluated(table, position);
+                    }
+
+                    AppendPrefixRow(
+                        builder,
+                        table,
+                        rule.Order,
+                        rule.Group,
+                        term,
+                        rule.Terms[term].Text,
+                        wouldChange,
+                        evaluated);
+
+                    rows++;
+                }
+            }
+        }
+
+        G5IterationPlan? i4 = set.Plan(G5Iteration.I4);
+
+        if (i4 is not null)
+        {
+            for (int index = 0; index < i4.LiftPlan.Rules.Count; index++)
+            {
+                G5LiftRule rule = i4.LiftPlan.Rules[index];
+
+                if (rule.Conditions.Count == 0)
+                {
+                    continue;
+                }
+
+                int position = index + 1;
+
+                for (int term = 0; term < rule.Conditions.Count; term++)
+                {
+                    long wouldChange = 0;
+                    long evaluated = 0;
+
+                    foreach (G5RuleStats stats in all)
+                    {
+                        wouldChange += stats.PrefixWouldChange(
+                            G5RuleStats.I4Table, position, term);
+                        evaluated += stats.Evaluated(G5RuleStats.I4Table, position);
+                    }
+
+                    AppendPrefixRow(
+                        builder,
+                        G5RuleStats.I4Table,
+                        rule.Order,
+                        rule.Group,
+                        term,
+                        rule.Conditions[term].Text,
+                        wouldChange,
+                        evaluated);
+
+                    rows++;
+                }
+            }
+        }
+
+        File.WriteAllText(path, builder.ToString(), Utf8NoBom);
+
+        return rows;
+    }
+
+    private static void AppendPrefixRow(
+        StringBuilder builder,
+        string table,
+        int order,
+        string? group,
+        int termIndex,
+        string termText,
+        long wouldChange,
+        long evaluated)
+    {
+        builder.Append(table).Append('\t')
+            .Append(order.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(Tsv(group)).Append('\t')
+            .Append(termIndex.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(Tsv(termText)).Append('\t')
+            .Append(wouldChange.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(evaluated.ToString(CultureInfo.InvariantCulture)).Append('\n');
+    }
+
+    /// <summary>TSV 字段里不能出现制表符 / 换行。</summary>
+    private static string Tsv(string? text)
+    {
+        return (text ?? string.Empty)
+            .Replace('\t', ' ')
+            .Replace('\r', ' ')
+            .Replace('\n', ' ');
+    }
+
+    #endregion
+
     private sealed class Row
     {
         public Row(
@@ -2322,7 +2981,16 @@ internal static class G5Probe
             bool sampled,
             List<RuleHit>? ruleHits,
             DecisionKey[]? decisions,
-            DecisionKey[]? columnDecisions)
+            DecisionKey[]? columnDecisions,
+            bool mirrorChecked,
+            bool mirrorSame,
+            bool failShape,
+            bool failMirror,
+            bool failEither,
+            G5Verdict failureVerdict,
+            G5Verdict? mirrorVerdict,
+            string shortCode,
+            ulong actionDigest = 0UL)
         {
             Value = value;
             Document = document;
@@ -2331,6 +2999,15 @@ internal static class G5Probe
             RuleHits = ruleHits;
             Decisions = decisions;
             ColumnDecisions = columnDecisions;
+            MirrorChecked = mirrorChecked;
+            MirrorSame = mirrorSame;
+            FailShape = failShape;
+            FailMirror = failMirror;
+            FailEither = failEither;
+            FailureVerdict = failureVerdict;
+            MirrorVerdict = mirrorVerdict;
+            ShortCode = shortCode;
+            ActionDigest = actionDigest;
         }
 
         public ulong Value { get; }
@@ -2350,6 +3027,25 @@ internal static class G5Probe
 
         /// <summary>采样记录才有：q0..q3 的列键 + 5 位列 mask。</summary>
         public DecisionKey[]? ColumnDecisions { get; }
+
+        public bool MirrorChecked { get; }
+
+        public bool MirrorSame { get; }
+
+        public bool FailShape { get; }
+
+        public bool FailMirror { get; }
+
+        public bool FailEither { get; }
+
+        public G5Verdict FailureVerdict { get; }
+
+        public G5Verdict? MirrorVerdict { get; }
+
+        public string ShortCode { get; }
+
+        /// <summary>--action-digest 的 16 字节记录里的摘要本体（64 位）；未开启时为 0。</summary>
+        public ulong ActionDigest { get; }
     }
 
     private readonly record struct DecisionKey(ulong Key, byte Mask);
@@ -2369,12 +3065,12 @@ internal static class G5Probe
     /// <summary>失败清单的一行。</summary>
     private sealed class FailureRow
     {
-        public FailureRow(long index, Row row, G5FailurePoint? point)
+        public FailureRow(long index, Row row, G5FailurePoint? point, G5Verdict? verdict = null)
         {
             Index = index;
             Value = row.Value;
             Document = row.Document!;
-            Verdict = row.Verdict;
+            Verdict = verdict ?? row.Verdict;
             Point = point;
             Hex = row.Value.ToString("X16", CultureInfo.InvariantCulture);
             ShortCode = ShapeBridge.ToShortCode(
@@ -2433,6 +3129,14 @@ internal static class G5Probe
         public long Rank2Plus;
 
         public long TruncatedFailures;
+
+        public long MirrorChecked;
+        public long MirrorSame;
+        public long FailShape;
+        public long FailMirror;
+        public long FailEither;
+
+        public readonly List<string> MirrorExamples = new();
 
         public readonly Dictionary<G5Iteration, long> HitIterations = new();
 
@@ -2570,6 +3274,18 @@ internal static class G5Probe
         /// <summary>单图形模式打印 FastFill 逐格诊断。</summary>
         public bool FillTrace { get; private init; }
 
+        /// <summary>批量镜像评测开关。</summary>
+        public bool MirrorCheck { get; private init; }
+
+        /// <summary>批量规则三计数（写 rules-hit.tsv）。</summary>
+        public bool RulesHit { get; private init; }
+
+        /// <summary>批量动作摘要（写 actions.bin）。</summary>
+        public bool ActionDigest { get; private init; }
+
+        /// <summary>批量前缀冗余（写 prefix-redundancy.tsv）。</summary>
+        public bool PrefixRedundancy { get; private init; }
+
         public static Options Parse(string[] args, int start)
         {
             var options = new Options();
@@ -2583,6 +3299,10 @@ internal static class G5Probe
             int shapeParts = 4;
             string fill = "old";
             bool fillTrace = false;
+            bool mirrorCheck = false;
+            bool rulesHit = false;
+            bool actionDigest = false;
+            bool prefixRedundancy = false;
             string failuresBin = string.Empty;
             string statsPath = string.Empty;
             string verdictsPath = string.Empty;
@@ -2640,6 +3360,22 @@ internal static class G5Probe
 
                     case "--fill-trace":
                         fillTrace = true;
+                        break;
+
+                    case "--mirror-check":
+                        mirrorCheck = true;
+                        break;
+
+                    case "--rules-hit":
+                        rulesHit = true;
+                        break;
+
+                    case "--action-digest":
+                        actionDigest = true;
+                        break;
+
+                    case "--prefix-redundancy":
+                        prefixRedundancy = true;
                         break;
 
                     case "--out":
@@ -2743,7 +3479,11 @@ internal static class G5Probe
                 ShapeLayers = shapeLayers,
                 ShapeParts = shapeParts,
                 FillMode = fill == "fast" ? G5FillMode.Fast : G5FillMode.Old,
-                FillTrace = fillTrace
+                FillTrace = fillTrace,
+                MirrorCheck = mirrorCheck,
+                RulesHit = rulesHit,
+                ActionDigest = actionDigest,
+                PrefixRedundancy = prefixRedundancy
             };
 
             return options;

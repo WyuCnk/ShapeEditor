@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -1337,7 +1338,6 @@ internal static class G5Tests
         Assert.True(
             G5Judge.SameStructure(back, shape),
             "canonical 旋回来应等于原图");
-
         // 事实按键位旋回原方向：canonical 的 q0 晶体对应原图 q2。
         G5KeyFacts canonicalFacts = new(
             1,
@@ -1352,6 +1352,31 @@ internal static class G5Tests
         G5KeyFacts originalFacts = G5Normalize.RotateFacts(canonicalFacts, rotation, 4);
 
         Assert.Equal(CellType.Crystal, originalFacts.Types[2], "旋回后晶体应在原图的 q2");
+    }
+
+    /// <summary>镜像：交换 q1/q3；不对称图形变化，q1/q3 对称图形不变。</summary>
+    public static void MirrorSwapsQ1AndQ3()
+    {
+        var asymmetric = new ShapeDocument(5, 4);
+        asymmetric[2, 1] = ShapeCell.Pin();
+
+        ShapeDocument mirrored = G5Normalize.Mirror(asymmetric);
+
+        Assert.Equal(CellType.Empty, mirrored[2, 1].Type);
+        Assert.Equal(CellType.Pin, mirrored[2, 3].Type);
+        Assert.False(
+            G5Normalize.SameStructure(asymmetric, mirrored),
+            "只在一侧有块的图形镜像后应不同");
+
+        var symmetric = new ShapeDocument(5, 4);
+        symmetric[2, 1] = ShapeCell.Pin();
+        symmetric[2, 3] = ShapeCell.Pin();
+
+        ShapeDocument sameMirror = G5Normalize.Mirror(symmetric);
+
+        Assert.True(
+            G5Normalize.SameStructure(symmetric, sameMirror),
+            "q1/q3 对称的图形镜像后应相同");
     }
 
     /// <summary>
@@ -1467,7 +1492,7 @@ internal static class G5Tests
     #region OR 组与否定谓词
 
     /// <summary>
-    /// OR 组：同组规则全部求值，命中动作按位或（strip 掩码并集）。
+    /// group 不参与求值：首条命中且无 continue 即停；只有 continue 才并集。
     /// </summary>
     public static void GroupUnionOrsMasks()
     {
@@ -1502,13 +1527,13 @@ internal static class G5Tests
             new G5EvalContext(Shape(), null, 1, new[] { true, true, true, true }, null),
             new G5PredicateEvaluator(set));
 
-        // R1 strip:1000（q0）与 R2 strip:0100（q1）同时命中 ⇒ 并集 strip:1100（mask 0b0011）。
-        Assert.Equal(0b0011, result.Action.Mask, "同组两条规则应并集：" + result.Action.Text);
+        // group 不参与求值：R1 命中且无 continue ⇒ 立即停止，只取 R1 的 strip:1000。
+        Assert.Equal(0b0001, result.Action.Mask, "首条命中应即停：" + result.Action.Text);
         Assert.Equal("G0", result.MatchedRule);
-        Assert.Equal(2, result.GroupPositions.Count, "组内两条都应命中");
-        Assert.True(
-            result.GroupNote.Contains("合计 strip:1100", StringComparison.Ordinal),
-            "日志应能看出并集结果：" + result.GroupNote);
+        Assert.Equal(1, result.GroupPositions.Count, "默认只应命中第一条");
+        Assert.False(
+            result.GroupNote.Contains("R2", StringComparison.Ordinal),
+            "默认不应继续到 R2：" + result.GroupNote);
     }
 
     /// <summary>
@@ -2898,6 +2923,184 @@ internal static class G5Tests
             "下方晶体：标记 1/2 一律 false（即使右邻 q0 是普通、其下方非空）");
 
         Assert.False(lower.Any, "下方晶体四个标记都应为 false");
+    }
+
+    /// <summary>
+    /// 三个批量统计开关：参数能被解析，但 <c>--shape</c> 模式必须报错退出（返回码 1）。
+    /// </summary>
+    public static void ProbeBatchStatsSwitchesRejectSingleShapeMode()
+    {
+        foreach (string flag in new[] { "--rules-hit", "--action-digest", "--prefix-redundancy" })
+        {
+            bool handled = G5Probe.TryRun(
+                new[] { "--g5", "run", "--shape", "T.", flag },
+                out int exitCode);
+
+            Assert.True(handled, flag + " 应由 G5Probe 处理");
+            Assert.Equal(1, exitCode, flag + " 只支持批量模式，--shape 模式应报错退出");
+        }
+    }
+
+    /// <summary>
+    /// <c>--action-digest</c> 必须确定性：同一图形 + 同一条件表，线程数不同两次运行
+    /// 的 actions.bin 逐字节相同；文件头自描述且 count = 记录数。
+    /// 顺带校验 <c>--rules-hit</c> 的三计数自洽（evaluated ≥ hit ≥ covered）。
+    /// </summary>
+    public static void ActionDigestIsDeterministicAcrossRuns()
+    {
+        string root = FindRepoRoot();
+
+        string file = Path.Combine(root, "artifacts", "g5", "failures", "R174full.bin");
+        string conditions = Path.Combine(root, "artifacts", "g5", "R182", "conditions.json");
+
+        Assert.True(File.Exists(file), "缺少测试数据：" + file);
+        Assert.True(File.Exists(conditions), "缺少条件表：" + conditions);
+
+        string id = Guid.NewGuid().ToString("N");
+        string dir = Path.Combine(Path.GetTempPath(), "g5-digest-" + id);
+
+        string out1 = Path.Combine(dir, "out1");
+        string out2 = Path.Combine(dir, "out2");
+
+        try
+        {
+            int Run(string outDir, int threads)
+            {
+                bool handled = G5Probe.TryRun(
+                    new[]
+                    {
+                        "--g5", "run",
+                        "--file", file,
+                        "--conditions", conditions,
+                        "--mode", "full",
+                        "--fill", "fast",
+                        "--threads", threads.ToString(CultureInfo.InvariantCulture),
+                        "--out", outDir,
+                        "--rules-hit",
+                        "--action-digest",
+                        "--prefix-redundancy"
+                    },
+                    out int exitCode);
+
+                Assert.True(handled, "统计开关应由 G5Probe 处理");
+
+                return exitCode;
+            }
+
+            Assert.Equal(0, Run(out1, 1), "4 条 R174 失败集在 R182 下应 0 失败");
+            Assert.Equal(0, Run(out2, 4), "同一输入换线程数仍应 0 失败");
+
+            byte[] first = File.ReadAllBytes(Path.Combine(out1, "actions.bin"));
+            byte[] second = File.ReadAllBytes(Path.Combine(out2, "actions.bin"));
+
+            Assert.True(first.SequenceEqual(second), "动作摘要必须与线程数 / 运行次数无关");
+
+            Assert.Equal(32 + 4 * 16, first.Length, "header 32 字节 + 4 条 × 16 字节");
+
+            Assert.Equal(
+                "SZ2ACT01",
+                Encoding.ASCII.GetString(first, 0, 8),
+                "actions.bin 使用自描述头");
+
+            Assert.Equal(1, BitConverter.ToInt32(first, 8), "版本");
+            Assert.Equal(5, BitConverter.ToInt32(first, 12), "5 层");
+            Assert.Equal(4, BitConverter.ToInt32(first, 16), "4 象限");
+            Assert.Equal(4L, BitConverter.ToInt64(first, 20), "header count = 实际条数");
+            Assert.Equal(16, BitConverter.ToInt32(first, 28), "保留字段 = 每条记录字节数");
+
+            string[] rules = File.ReadAllLines(Path.Combine(out1, "rules-hit.tsv"));
+
+            Assert.Equal(
+                "table\torder\tgroup\tevaluated\thit\tcovered",
+                rules[0],
+                "rules-hit.tsv 表头固定");
+
+            bool anyEvaluated = false;
+
+            foreach (string line in rules.Skip(1))
+            {
+                string[] columns = line.Split('\t');
+
+                Assert.Equal(6, columns.Length, "rules-hit.tsv 每行 6 列：" + line);
+
+                long evaluated = long.Parse(columns[3], CultureInfo.InvariantCulture);
+                long hit = long.Parse(columns[4], CultureInfo.InvariantCulture);
+                long covered = long.Parse(columns[5], CultureInfo.InvariantCulture);
+
+                Assert.True(
+                    evaluated >= hit && hit >= covered,
+                    "三计数应自洽（evaluated ≥ hit ≥ covered）：" + line);
+
+                anyEvaluated |= evaluated > 0;
+            }
+
+            Assert.True(anyEvaluated, "这 4 条图形应至少查过一张层表（evaluated > 0）");
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 前缀冗余：一条非 continue 规则有两个顶层谓词——一个恒真、一个恒假。
+    /// 删掉恒真的那个不影响命中（would_change = 0）；删掉恒假的那个会让规则改命中
+    /// （would_change &gt; 0）。同时 evaluated 与 rules-hit 同口径。
+    /// </summary>
+    public static void PrefixRedundancyFindsAlwaysTruePredicate()
+    {
+        G5ConditionSet set = G5ConditionSet.Parse("""
+{
+  "name": "PR",
+  "iteration": {
+    "I2": {
+      "layers": {
+        "L4": {
+          "rules": [
+            {
+              "order": 1,
+              "group": "P",
+              "key": {},
+              "predicates": [
+                { "at": "L4:q0", "value": "crystal" },
+                { "at": "L4:q1", "value": "crystal" }
+              ],
+              "action": "strip:0001"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+""");
+
+        // L4q0 是晶体（谓词 0 恒真）、L4q1 是普通块（谓词 1 恒假）。
+        ShapeDocument shape = FromTopDown(
+            "cT..",
+            "P...",
+            "PP..",
+            "PTT.",
+            "P.PP");
+
+        var stats = new G5RuleStats(collectPrefix: true);
+
+        G5Evaluator.Shared.Solve(shape, set, ruleStats: stats);
+
+        Assert.Equal(1, stats.Evaluated("L4", 1), "L4 表第 1 条应被求值 1 次");
+        Assert.Equal(0, stats.Hit("L4", 1), "谓词 1 恒假 ⇒ 这条规则不应命中");
+        Assert.Equal(
+            0,
+            stats.PrefixWouldChange("L4", 1, 0),
+            "谓词 0 恒真：删掉它，谓词 1 仍假 ⇒ 行为不变（冗余）");
+
+        Assert.Equal(
+            1,
+            stats.PrefixWouldChange("L4", 1, 1),
+            "谓词 1 恒假：删掉它，谓词 0 成立 ⇒ 会改命中（必须保留）");
     }
 
     #endregion

@@ -304,12 +304,12 @@ public static class G5CrystalFill
             bool l3LeftBelowC = IsCrystal(shape, 2, index - 1);
             bool l3RightBelowC = IsCrystal(shape, 2, index + 1);
             bool l3Fill =
-                l3Empty && !l3LeftC && !l3RightC &&
-                !l3LeftBelowC && !l3RightBelowC && l3Support;
+                l3Empty && !l3LeftC && !l3RightC && l3Support;
 
             Log(
                 $"L3q{index}: empty={l3Empty}, L3左/右原生c={l3LeftC}/{l3RightC}, " +
-                $"L2左/右原生c={l3LeftBelowC}/{l3RightBelowC}, L2填={l3BranchFilled}, " +
+                $"L2左/右原生c={l3LeftBelowC}/{l3RightBelowC}（不参与判定）, " +
+                $"L2填={l3BranchFilled}, " +
                 $"分支 TTP={l3BranchTTP} TPP={l3BranchTPP} PPP={l3BranchPPP} " +
                 $"TT空={l3BranchTTEmpty} T空空={l3BranchTEmptyEmpty} " +
                 $"TcP={l3BranchTCP} T空P={l3BranchTEmptyP}, 总支撑={l3Support} " +

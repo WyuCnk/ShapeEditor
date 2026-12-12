@@ -18,6 +18,52 @@ namespace ShapeEditor.Core.Analysis.Tmam.G5;
 /// </summary>
 public static class G5Normalize
 {
+    /// <summary>镜像：在 canonical 坐标里交换 q1 / q3，层与类型不变。</summary>
+    public static ShapeDocument Mirror(ShapeDocument shape)
+    {
+        var result = new ShapeDocument(shape.LayerCount, shape.PartCount);
+
+        for (int layer = 0; layer < shape.LayerCount; layer++)
+        {
+            for (int part = 0; part < shape.PartCount; part++)
+            {
+                int source = part switch
+                {
+                    1 => 3,
+                    3 => 1,
+                    _ => part
+                };
+
+                result[layer, part] = shape[layer, source].Clone();
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>两个图形逐格类型是否相同（层数/象限数也要相同）。</summary>
+    public static bool SameStructure(ShapeDocument left, ShapeDocument right)
+    {
+        if (left.LayerCount != right.LayerCount ||
+            left.PartCount != right.PartCount)
+        {
+            return false;
+        }
+
+        for (int layer = 0; layer < left.LayerCount; layer++)
+        {
+            for (int part = 0; part < left.PartCount; part++)
+            {
+                if (left[layer, part].Type != right[layer, part].Type)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>最高晶体所在象限（同 <see cref="G5Precompute"/> 的口径）；没有晶体返回 null。</summary>
     public static int? HighestCrystalPart(ShapeDocument shape)
     {
