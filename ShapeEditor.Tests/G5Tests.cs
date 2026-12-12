@@ -3090,9 +3090,9 @@ internal static class G5Tests
             string[] rules = File.ReadAllLines(Path.Combine(out1, "rules-hit.tsv"));
 
             Assert.Equal(
-                "table\torder\tgroup\tevaluated\thit\tcovered",
+                "table\torder\tgroup\tevaluated\thit\tcovered\teval_mirror\thit_mirror",
                 rules[0],
-                "rules-hit.tsv 表头固定");
+                "rules-hit.tsv 表头固定（含镜像两列）");
 
             bool anyEvaluated = false;
 
@@ -3100,15 +3100,26 @@ internal static class G5Tests
             {
                 string[] columns = line.Split('\t');
 
-                Assert.Equal(6, columns.Length, "rules-hit.tsv 每行 6 列：" + line);
+                Assert.Equal(8, columns.Length, "rules-hit.tsv 每行 8 列：" + line);
 
                 long evaluated = long.Parse(columns[3], CultureInfo.InvariantCulture);
                 long hit = long.Parse(columns[4], CultureInfo.InvariantCulture);
                 long covered = long.Parse(columns[5], CultureInfo.InvariantCulture);
+                long evalMirror = long.Parse(columns[6], CultureInfo.InvariantCulture);
+                long hitMirror = long.Parse(columns[7], CultureInfo.InvariantCulture);
 
                 Assert.True(
                     evaluated >= hit && hit >= covered,
                     "三计数应自洽（evaluated ≥ hit ≥ covered）：" + line);
+
+                Assert.True(
+                    evalMirror <= evaluated && hitMirror <= hit && hitMirror <= evalMirror,
+                    "镜像计数应不超过合计（eval_mirror ≤ evaluated，" +
+                    "hit_mirror ≤ hit，hit_mirror ≤ eval_mirror）：" + line);
+
+                // 这一轮没开 --mirror-check ⇒ 镜像列必须全 0。
+                Assert.Equal(0L, evalMirror, "未开 --mirror-check 时 eval_mirror 应为 0：" + line);
+                Assert.Equal(0L, hitMirror, "未开 --mirror-check 时 hit_mirror 应为 0：" + line);
 
                 anyEvaluated |= evaluated > 0;
             }
@@ -3252,6 +3263,118 @@ internal static class G5Tests
             1,
             stats.PrefixWouldChange("L4", 1, 1),
             "谓词 1 恒假：删掉它，谓词 0 成立 ⇒ 会改命中（必须保留）");
+    }
+
+    /// <summary>
+    /// 镜像统计：已知反例 key <c>0x2B0505A515</c>（原图 AcHit、镜像 Failed），
+    /// R182 的 L4#13（C07）只在镜像上命中。验证：
+    /// <list type="bullet">
+    /// <item><c>eval_mirror &gt; 0</c>、<c>hit_mirror &gt; 0</c>；</item>
+    /// <item>原图部分命中为 0 ⇒ 合计 <c>hit</c> 等于 <c>hit_mirror</c>（这正是
+    /// 「hit=0 且 hit_mirror&gt;0」会误删的规则）；</item>
+    /// <item>prefix 表头带 <c>would_change_mirror</c> / <c>eval_mirror</c>。</item>
+    /// </list>
+    /// </summary>
+    public static void RulesHitCountsMirrorOnlyRule()
+    {
+        string root = FindRepoRoot();
+        string conditions = Path.Combine(root, "artifacts", "g5", "R182", "conditions.json");
+
+        Assert.True(File.Exists(conditions), "缺少条件表：" + conditions);
+
+        string dir = Path.Combine(
+            Path.GetTempPath(),
+            "g5-mirror-stats-" + Guid.NewGuid().ToString("N"));
+
+        Directory.CreateDirectory(dir);
+
+        string file = Path.Combine(dir, "shape.bin");
+
+        using (var writer = new ShapeSetBinWriter(
+                   file,
+                   new ShapeConfig(5, 4),
+                   ShapeSetFlags.Sorted | ShapeSetFlags.Unique))
+        {
+            writer.Write(0x2B0505A515UL);
+        }
+
+        try
+        {
+            bool handled = G5Probe.TryRun(
+                new[]
+                {
+                    "--g5", "run",
+                    "--file", file,
+                    "--conditions", conditions,
+                    "--mode", "full",
+                    "--fill", "fast",
+                    "--threads", "1",
+                    "--out", Path.Combine(dir, "out"),
+                    "--mirror-check",
+                    "--rules-hit",
+                    "--prefix-redundancy"
+                },
+                out int exitCode);
+
+            Assert.True(handled, "镜像统计应由 G5Probe 处理");
+            Assert.Equal(0, exitCode, "原图 AcHit ⇒ 探针退出码 0（镜像失败单独记在 failMirror）");
+
+            string outDir = Path.Combine(dir, "out");
+
+            string[] rules = File.ReadAllLines(Path.Combine(outDir, "rules-hit.tsv"));
+
+            string? row = rules.FirstOrDefault(
+                line => line.StartsWith("L4\t13\t", StringComparison.Ordinal));
+
+            Assert.True(row is not null, "rules-hit.tsv 应有 L4 order 13 这一行");
+
+            string[] columns = row!.Split('\t');
+
+            Assert.Equal(8, columns.Length, "rules-hit.tsv 每行 8 列：" + row);
+
+            long evaluated = long.Parse(columns[3], CultureInfo.InvariantCulture);
+            long hit = long.Parse(columns[4], CultureInfo.InvariantCulture);
+            long evalMirror = long.Parse(columns[6], CultureInfo.InvariantCulture);
+            long hitMirror = long.Parse(columns[7], CultureInfo.InvariantCulture);
+
+            Assert.True(evalMirror > 0, "L4#13 的 eval_mirror 应 > 0：" + row);
+            Assert.True(hitMirror > 0, "L4#13 应只在镜像上命中：" + row);
+            Assert.Equal(hitMirror, hit, "原图不命中 ⇒ 合计 hit = hit_mirror：" + row);
+            Assert.True(evaluated >= evalMirror, "合计 evaluated 应 ≥ eval_mirror：" + row);
+
+            string[] prefix = File.ReadAllLines(
+                Path.Combine(outDir, "prefix-redundancy.tsv"));
+
+            Assert.Equal(
+                "table\torder\tgroup\tpred_index\tpred_text\twould_change\tevaluated" +
+                "\twould_change_mirror\teval_mirror",
+                prefix[0],
+                "prefix-redundancy.tsv 表头固定（含镜像两列）");
+
+            bool anyMirrorEval = false;
+
+            foreach (string line in prefix.Skip(1))
+            {
+                string[] parts = line.Split('\t');
+
+                Assert.Equal(9, parts.Length, "prefix-redundancy.tsv 每行 9 列：" + line);
+
+                if (parts[0] == "L4" && parts[1] == "13" &&
+                    long.Parse(parts[8], CultureInfo.InvariantCulture) > 0)
+                {
+                    anyMirrorEval = true;
+                }
+            }
+
+            Assert.True(anyMirrorEval, "L4#13 的谓词应有 eval_mirror > 0");
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
     }
 
     #endregion

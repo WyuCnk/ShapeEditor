@@ -132,6 +132,15 @@ internal static class G5Probe
     [ThreadStatic]
     private static int _threadRuleStatsRun;
 
+    /// <summary>镜像 Solve 的规则统计（单独一份；主列由两份相加）。</summary>
+    private static ConcurrentBag<G5RuleStats>? _mirrorRuleStatsCollectors;
+
+    [ThreadStatic]
+    private static G5RuleStats? _threadMirrorRuleStats;
+
+    [ThreadStatic]
+    private static int _threadMirrorRuleStatsRun;
+
     /// <summary>本轮是否收集 prefix-redundancy 的 would_change。</summary>
     private static bool _collectPrefix;
 
@@ -172,6 +181,9 @@ internal static class G5Probe
         _collectActionObservation = options.ActionDigest || options.ActionHash;
         _ruleStatsRun++;
         _ruleStatsCollectors = _collectRuleStats
+            ? new ConcurrentBag<G5RuleStats>()
+            : null;
+        _mirrorRuleStatsCollectors = _collectRuleStats
             ? new ConcurrentBag<G5RuleStats>()
             : null;
 
@@ -580,7 +592,13 @@ internal static class G5Probe
         {
             string rulesHitPath = Path.Combine(outDir, "rules-hit.tsv");
 
-            int ruleRows = WriteRulesHit(set, rulesHitPath, _ruleStatsCollectors);
+            int ruleRows = WriteRulesHit(
+                set,
+                rulesHitPath,
+                _ruleStatsCollectors,
+                _mirrorRuleStatsCollectors is null
+                    ? Array.Empty<G5RuleStats>()
+                    : _mirrorRuleStatsCollectors);
 
             Console.WriteLine($"规则三计数：{rulesHitPath}（{ruleRows:N0} 条规则）");
         }
@@ -589,7 +607,13 @@ internal static class G5Probe
         {
             string prefixPath = Path.Combine(outDir, "prefix-redundancy.tsv");
 
-            int prefixRows = WritePrefixRedundancy(set, prefixPath, _ruleStatsCollectors);
+            int prefixRows = WritePrefixRedundancy(
+                set,
+                prefixPath,
+                _ruleStatsCollectors,
+                _mirrorRuleStatsCollectors is null
+                    ? Array.Empty<G5RuleStats>()
+                    : _mirrorRuleStatsCollectors);
 
             Console.WriteLine($"前缀冗余：{prefixPath}（{prefixRows:N0} 行）");
         }
@@ -812,18 +836,37 @@ internal static class G5Probe
             }
             else
             {
+                G5RuleStats? mirrorStats = null;
+
+                if (_collectRuleStats)
+                {
+                    // 镜像那一次 Solve 单独一份统计：输出里 eval_mirror / hit_mirror 用它，
+                    // 主列（evaluated / hit）再把两份加起来。
+                    if (_threadMirrorRuleStats is null ||
+                        _threadMirrorRuleStatsRun != _ruleStatsRun)
+                    {
+                        _threadMirrorRuleStats = new G5RuleStats(collectPrefix: _collectPrefix);
+                        _threadMirrorRuleStatsRun = _ruleStatsRun;
+                        _mirrorRuleStatsCollectors?.Add(_threadMirrorRuleStats);
+                    }
+
+                    mirrorStats = _threadMirrorRuleStats;
+                }
+
                 G5Verdict evaluated = G5Evaluator.Shared.Solve(
                     mirror,
                     set,
                     _halves,
                     diagnostics: false,
-                    fillMode: _fillMode);
+                    fillMode: _fillMode,
+                    ruleStats: mirrorStats);
 
                 bool mirrorFailed =
                     evaluated.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
 
                 if (mirrorFailed)
                 {
+                    // 诊断重算只补轨迹，不再喂统计（避免镜像计数翻倍）。
                     evaluated = G5Evaluator.Shared.Solve(
                         mirror,
                         set,
@@ -2826,16 +2869,25 @@ internal static class G5Probe
 
     private static readonly string[] RuleTableOrder = { "L4", "L3", "L2", "L1", "L0" };
 
-    /// <summary>写 rules-hit.tsv：table / order / group / evaluated / hit / covered。</summary>
+    /// <summary>
+    /// 写 rules-hit.tsv：table / order / group / evaluated / hit / covered /
+    /// eval_mirror / hit_mirror。
+    ///
+    /// <para>前三个数值 = 原图 + 镜像的合计；<c>*_mirror</c> 是镜像那一次 Solve 单独的数。
+    /// <c>hit = 0</c> 表示原图与镜像都不命中。</para>
+    /// </summary>
     private static int WriteRulesHit(
         G5ConditionSet set,
         string path,
-        IEnumerable<G5RuleStats> collectors)
+        IEnumerable<G5RuleStats> collectors,
+        IEnumerable<G5RuleStats> mirrorCollectors)
     {
         G5RuleStats[] all = collectors.ToArray();
+        G5RuleStats[] mirrors = mirrorCollectors.ToArray();
         var builder = new StringBuilder();
 
-        builder.Append("table\torder\tgroup\tevaluated\thit\tcovered\n");
+        builder.Append(
+            "table\torder\tgroup\tevaluated\thit\tcovered\teval_mirror\thit_mirror\n");
 
         int rows = 0;
 
@@ -2856,6 +2908,9 @@ internal static class G5Probe
                 long evaluated = 0;
                 long hit = 0;
                 long covered = 0;
+                long evalMirror = 0;
+                long hitMirror = 0;
+                long coveredMirror = 0;
 
                 foreach (G5RuleStats stats in all)
                 {
@@ -2864,7 +2919,24 @@ internal static class G5Probe
                     covered += stats.Covered(table, position);
                 }
 
-                AppendRuleRow(builder, table, rule.Order, rule.Group, evaluated, hit, covered);
+                foreach (G5RuleStats stats in mirrors)
+                {
+                    evalMirror += stats.Evaluated(table, position);
+                    hitMirror += stats.Hit(table, position);
+                    coveredMirror += stats.Covered(table, position);
+                }
+
+                AppendRuleRow(
+                    builder,
+                    table,
+                    rule.Order,
+                    rule.Group,
+                    evaluated + evalMirror,
+                    hit + hitMirror,
+                    covered + coveredMirror,
+                    evalMirror,
+                    hitMirror);
+
                 rows++;
             }
         }
@@ -2880,6 +2952,8 @@ internal static class G5Probe
 
                 long evaluated = 0;
                 long hit = 0;
+                long evalMirror = 0;
+                long hitMirror = 0;
 
                 foreach (G5RuleStats stats in all)
                 {
@@ -2887,9 +2961,24 @@ internal static class G5Probe
                     hit += stats.Hit(G5RuleStats.I4Table, position);
                 }
 
+                foreach (G5RuleStats stats in mirrors)
+                {
+                    evalMirror += stats.Evaluated(G5RuleStats.I4Table, position);
+                    hitMirror += stats.Hit(G5RuleStats.I4Table, position);
+                }
+
                 // 抬升表第一条命中即停，没有掩码并集 ⇒ covered 恒 0。
                 AppendRuleRow(
-                    builder, G5RuleStats.I4Table, rule.Order, rule.Group, evaluated, hit, 0);
+                    builder,
+                    G5RuleStats.I4Table,
+                    rule.Order,
+                    rule.Group,
+                    evaluated + evalMirror,
+                    hit + hitMirror,
+                    0,
+                    evalMirror,
+                    hitMirror);
+
                 rows++;
             }
         }
@@ -2906,29 +2995,40 @@ internal static class G5Probe
         string? group,
         long evaluated,
         long hit,
-        long covered)
+        long covered,
+        long evalMirror,
+        long hitMirror)
     {
         builder.Append(table).Append('\t')
             .Append(order.ToString(CultureInfo.InvariantCulture)).Append('\t')
             .Append(Tsv(group)).Append('\t')
             .Append(evaluated.ToString(CultureInfo.InvariantCulture)).Append('\t')
             .Append(hit.ToString(CultureInfo.InvariantCulture)).Append('\t')
-            .Append(covered.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            .Append(covered.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(evalMirror.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(hitMirror.ToString(CultureInfo.InvariantCulture)).Append('\n');
     }
 
     /// <summary>
     /// 写 prefix-redundancy.tsv：对每条非 continue 规则的每个顶层谓词，
     /// 给出「删掉它会不会让某些图形改命中本条」的 would_change 计数。
+    ///
+    /// <para><c>would_change</c> / <c>evaluated</c> = 原图 + 镜像合计；
+    /// <c>would_change_mirror</c> / <c>eval_mirror</c> = 镜像那一次 Solve 单独的数。</para>
     /// </summary>
     private static int WritePrefixRedundancy(
         G5ConditionSet set,
         string path,
-        IEnumerable<G5RuleStats> collectors)
+        IEnumerable<G5RuleStats> collectors,
+        IEnumerable<G5RuleStats> mirrorCollectors)
     {
         G5RuleStats[] all = collectors.ToArray();
+        G5RuleStats[] mirrors = mirrorCollectors.ToArray();
         var builder = new StringBuilder();
 
-        builder.Append("table\torder\tgroup\tpred_index\tpred_text\twould_change\tevaluated\n");
+        builder.Append(
+            "table\torder\tgroup\tpred_index\tpred_text\twould_change\tevaluated" +
+            "\twould_change_mirror\teval_mirror\n");
 
         int rows = 0;
 
@@ -2957,11 +3057,19 @@ internal static class G5Probe
                 {
                     long wouldChange = 0;
                     long evaluated = 0;
+                    long wouldMirror = 0;
+                    long evalMirror = 0;
 
                     foreach (G5RuleStats stats in all)
                     {
                         wouldChange += stats.PrefixWouldChange(table, position, term);
                         evaluated += stats.Evaluated(table, position);
+                    }
+
+                    foreach (G5RuleStats stats in mirrors)
+                    {
+                        wouldMirror += stats.PrefixWouldChange(table, position, term);
+                        evalMirror += stats.Evaluated(table, position);
                     }
 
                     AppendPrefixRow(
@@ -2971,8 +3079,10 @@ internal static class G5Probe
                         rule.Group,
                         term,
                         rule.Terms[term].Text,
-                        wouldChange,
-                        evaluated);
+                        wouldChange + wouldMirror,
+                        evaluated + evalMirror,
+                        wouldMirror,
+                        evalMirror);
 
                     rows++;
                 }
@@ -2998,12 +3108,21 @@ internal static class G5Probe
                 {
                     long wouldChange = 0;
                     long evaluated = 0;
+                    long wouldMirror = 0;
+                    long evalMirror = 0;
 
                     foreach (G5RuleStats stats in all)
                     {
                         wouldChange += stats.PrefixWouldChange(
                             G5RuleStats.I4Table, position, term);
                         evaluated += stats.Evaluated(G5RuleStats.I4Table, position);
+                    }
+
+                    foreach (G5RuleStats stats in mirrors)
+                    {
+                        wouldMirror += stats.PrefixWouldChange(
+                            G5RuleStats.I4Table, position, term);
+                        evalMirror += stats.Evaluated(G5RuleStats.I4Table, position);
                     }
 
                     AppendPrefixRow(
@@ -3013,8 +3132,10 @@ internal static class G5Probe
                         rule.Group,
                         term,
                         rule.Conditions[term].Text,
-                        wouldChange,
-                        evaluated);
+                        wouldChange + wouldMirror,
+                        evaluated + evalMirror,
+                        wouldMirror,
+                        evalMirror);
 
                     rows++;
                 }
@@ -3034,7 +3155,9 @@ internal static class G5Probe
         int termIndex,
         string termText,
         long wouldChange,
-        long evaluated)
+        long evaluated,
+        long wouldChangeMirror,
+        long evalMirror)
     {
         builder.Append(table).Append('\t')
             .Append(order.ToString(CultureInfo.InvariantCulture)).Append('\t')
@@ -3042,7 +3165,9 @@ internal static class G5Probe
             .Append(termIndex.ToString(CultureInfo.InvariantCulture)).Append('\t')
             .Append(Tsv(termText)).Append('\t')
             .Append(wouldChange.ToString(CultureInfo.InvariantCulture)).Append('\t')
-            .Append(evaluated.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            .Append(evaluated.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(wouldChangeMirror.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(evalMirror.ToString(CultureInfo.InvariantCulture)).Append('\n');
     }
 
     /// <summary>TSV 字段里不能出现制表符 / 换行。</summary>

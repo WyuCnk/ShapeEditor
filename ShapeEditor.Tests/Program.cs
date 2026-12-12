@@ -672,7 +672,8 @@ internal static class Program
             ("G5:统计开关只支持批量模式", G5Tests.ProbeBatchStatsSwitchesRejectSingleShapeMode),
             ("G5:动作摘要确定性", G5Tests.ActionDigestIsDeterministicAcrossRuns),
             ("G5:动作摘要上限", G5Tests.ActionDigestStopsAtConfiguredLimit),
-            ("G5:前缀冗余识别恒真谓词", G5Tests.PrefixRedundancyFindsAlwaysTruePredicate)
+            ("G5:前缀冗余识别恒真谓词", G5Tests.PrefixRedundancyFindsAlwaysTruePredicate),
+            ("G5:镜像规则计数", G5Tests.RulesHitCountsMirrorOnlyRule)
         };
 
         /*
