@@ -7,7 +7,7 @@
 \usepackage{booktabs,longtable,array}
 \usepackage{hyperref}
 \usepackage{tikz}
-\usetikzlibrary{positioning, arrows.meta, calc, fit, backgrounds}
+\usetikzlibrary{positioning, arrows.meta, calc, fit, backgrounds, shapes.geometric}
 \tikzset{cell/.style={draw, minimum size=5.2mm, inner sep=0pt, font=\small}}
 \newtheorem{definition}{定义}[section]
 \newtheorem{proposition}{命题}[section]
@@ -169,64 +169,7 @@
 \node[cell] at (5.20mm,-20.80mm) {};
 \node[cell] at (10.40mm,-20.80mm) {};
 \node[cell] at (15.60mm,-20.80mm) {};
-\end{tikzpicture}\\[1pt]{\scriptsize 浮空普通形状}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
-\node[cell] at (0.00mm,0.00mm) {};
-\node[cell] at (5.20mm,0.00mm) {};
-\node[cell] at (10.40mm,0.00mm) {};
-\node[cell] at (15.60mm,0.00mm) {};
-\node[cell] at (0.00mm,-5.20mm) {};
-\node[cell] at (5.20mm,-5.20mm) {};
-\node[cell] at (10.40mm,-5.20mm) {};
-\node[cell] at (15.60mm,-5.20mm) {};
-\node[cell] at (0.00mm,-10.40mm) {};
-\node[cell] at (5.20mm,-10.40mm) {};
-\node[cell] at (10.40mm,-10.40mm) {};
-\node[cell] at (15.60mm,-10.40mm) {};
-\node[cell] at (0.00mm,-15.60mm) {};
-\node[cell] at (5.20mm,-15.60mm) {图};
-\node[cell] at (10.40mm,-15.60mm) {};
-\node[cell] at (15.60mm,-15.60mm) {};
-\node[cell] at (0.00mm,-20.80mm) {图};
-\node[cell] at (5.20mm,-20.80mm) {};
-\node[cell] at (10.40mm,-20.80mm) {};
-\node[cell] at (15.60mm,-20.80mm) {};
-\end{tikzpicture}\\[1pt]{\scriptsize 下落到被挡住}\end{tabular}\end{center}
-
-\subsubsection{循环支撑}
-
-支撑关系大多数时候是单向的，可以排出先后；但有些图形会形成环：两组互相支撑，
-谁都无法先动，整张图形在下落后保持不变。这类结构称为\textbf{循环支撑结构}。
-
-在四象限五层范围内，有一批图形\emph{只能}靠循环支撑结构制作，共 4872 条。
-本文第 \ref{sec:chain4872} 节给出一条固定链把它们全部覆盖。
-
-\subsubsection{晶体破碎}
-
-晶体的破碎具有连锁性：一个晶体破碎时，与它通过晶体粘连路径相连的所有晶体一并破碎；
-非晶体形状不会被直接删除，但可能因失去支撑而下落。
-
-\begin{center}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
-\node[cell] at (0.00mm,0.00mm) {};
-\node[cell] at (5.20mm,0.00mm) {晶};
-\node[cell] at (10.40mm,0.00mm) {};
-\node[cell] at (15.60mm,0.00mm) {};
-\node[cell] at (0.00mm,-5.20mm) {晶};
-\node[cell] at (5.20mm,-5.20mm) {晶};
-\node[cell] at (10.40mm,-5.20mm) {晶};
-\node[cell] at (15.60mm,-5.20mm) {晶};
-\node[cell] at (0.00mm,-10.40mm) {晶};
-\node[cell] at (5.20mm,-10.40mm) {图};
-\node[cell] at (10.40mm,-10.40mm) {图};
-\node[cell] at (15.60mm,-10.40mm) {图};
-\node[cell] at (0.00mm,-15.60mm) {晶};
-\node[cell] at (5.20mm,-15.60mm) {晶};
-\node[cell] at (10.40mm,-15.60mm) {图};
-\node[cell] at (15.60mm,-15.60mm) {图};
-\node[cell] at (0.00mm,-20.80mm) {图};
-\node[cell] at (5.20mm,-20.80mm) {图};
-\node[cell] at (10.40mm,-20.80mm) {晶};
-\node[cell] at (15.60mm,-20.80mm) {晶};
-\end{tikzpicture}\\[1pt]{\scriptsize $L_3$ 最右晶体碎}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\end{tikzpicture}\\[1pt]{\scriptsize 浮空普通形状（$q_1$）}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
 \node[cell] at (0.00mm,0.00mm) {};
 \node[cell] at (5.20mm,0.00mm) {};
 \node[cell] at (10.40mm,0.00mm) {};
@@ -245,14 +188,146 @@
 \node[cell] at (15.60mm,-15.60mm) {};
 \node[cell] at (0.00mm,-20.80mm) {图};
 \node[cell] at (5.20mm,-20.80mm) {图};
-\node[cell] at (10.40mm,-20.80mm) {晶};
-\node[cell] at (15.60mm,-20.80mm) {晶};
-\end{tikzpicture}\\[1pt]{\scriptsize 整链碎，右下保留}\end{tabular}\end{center}
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 落到地面}\end{tabular}\end{center}
+
+\subsubsection{循环支撑}
+
+支撑关系大多数时候是单向的，可以排出先后；但有些图形会形成环：两组互相支撑，
+谁都无法先动，整张图形在下落后保持不变。这类结构称为\textbf{循环支撑结构}。
+
+\begin{center}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {晶};
+\node[cell] at (5.20mm,-10.40mm) {图};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {晶};
+\node[cell] at (5.20mm,-15.60mm) {顶};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
+\node[cell] at (0.00mm,-20.80mm) {晶};
+\node[cell] at (5.20mm,-20.80mm) {图};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 循环支撑：两组互相卡住}\end{tabular}\end{center}
+
+在四象限五层范围内，有一批图形\emph{只能}靠循环支撑结构制作，共 4872 条。
+本文第 \ref{sec:chain4872} 节给出一条固定链把它们全部覆盖。
+
+\subsubsection{晶体破碎}
+
+晶体的破碎具有连锁性：一个晶体破碎时，与它通过晶体粘连路径相连的所有晶体一并破碎；
+非晶体形状不会被直接删除，但可能因失去支撑而下落。
+
+\begin{center}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {};
+\node[cell] at (5.20mm,-5.20mm) {晶};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {晶};
+\node[cell] at (5.20mm,-10.40mm) {晶};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {图};
+\node[cell] at (5.20mm,-15.60mm) {图};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
+\node[cell] at (0.00mm,-20.80mm) {图};
+\node[cell] at (5.20mm,-20.80mm) {图};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 顶层晶体碎（整链连带）}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {图};
+\node[cell] at (5.20mm,-10.40mm) {图};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {图};
+\node[cell] at (5.20mm,-15.60mm) {图};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
+\node[cell] at (0.00mm,-20.80mm) {图};
+\node[cell] at (5.20mm,-20.80mm) {图};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 晶体清零，图保留}\end{tabular}\end{center}
 
 \subsubsection{超限删除}
 
 超上限删除分两步：先让超出上限的层中的晶体、以及与之相连的整块晶体破碎，
 再把高度截到上限。因此“先碎后截”是关键——若先截断，被删掉的晶体不会触发连锁。
+
+例如一张 6 层图形触发超限删除（上限 5 层）：
+
+\begin{center}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {晶};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {晶};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {图};
+\node[cell] at (5.20mm,-10.40mm) {};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {};
+\node[cell] at (5.20mm,-15.60mm) {};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
+\node[cell] at (0.00mm,-20.80mm) {};
+\node[cell] at (5.20mm,-20.80mm) {};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\node[cell] at (0.00mm,-26.00mm) {图};
+\node[cell] at (5.20mm,-26.00mm) {};
+\node[cell] at (10.40mm,-26.00mm) {};
+\node[cell] at (15.60mm,-26.00mm) {};
+\end{tikzpicture}\hspace{5mm}$\Longrightarrow$\hspace{5mm}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {};
+\node[cell] at (5.20mm,-10.40mm) {};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {图};
+\node[cell] at (5.20mm,-15.60mm) {};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
+\node[cell] at (0.00mm,-20.80mm) {图};
+\node[cell] at (5.20mm,-20.80mm) {};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\end{center}
+
+顶层晶体连同与之相连的整列晶体一并破碎；截断后剩下的普通形状再落一次，落到被挡住为止。
 
 \subsection{机器操作}
 
@@ -282,7 +357,7 @@
 \node[cell] at (5.20mm,-20.80mm) {图};
 \node[cell] at (10.40mm,-20.80mm) {图};
 \node[cell] at (15.60mm,-20.80mm) {图};
-\end{tikzpicture}\\[1pt]{\scriptsize 切割前（跨缝晶体）}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\end{tikzpicture}\\[1pt]{\scriptsize 输入（跨缝晶体）}\end{tabular}\hspace{5mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
 \node[cell] at (0.00mm,0.00mm) {};
 \node[cell] at (5.20mm,0.00mm) {};
 \node[cell] at (10.40mm,0.00mm) {};
@@ -297,13 +372,34 @@
 \node[cell] at (15.60mm,-10.40mm) {};
 \node[cell] at (0.00mm,-15.60mm) {图};
 \node[cell] at (5.20mm,-15.60mm) {图};
-\node[cell] at (10.40mm,-15.60mm) {图};
-\node[cell] at (15.60mm,-15.60mm) {图};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
 \node[cell] at (0.00mm,-20.80mm) {图};
 \node[cell] at (5.20mm,-20.80mm) {图};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 东半边 $q_0q_1$}\end{tabular}\hspace{5mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {};
+\node[cell] at (5.20mm,-10.40mm) {};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {};
+\node[cell] at (5.20mm,-15.60mm) {};
+\node[cell] at (10.40mm,-15.60mm) {图};
+\node[cell] at (15.60mm,-15.60mm) {图};
+\node[cell] at (0.00mm,-20.80mm) {};
+\node[cell] at (5.20mm,-20.80mm) {};
 \node[cell] at (10.40mm,-20.80mm) {图};
 \node[cell] at (15.60mm,-20.80mm) {图};
-\end{tikzpicture}\\[1pt]{\scriptsize 切割后（整块碎）}\end{tabular}\end{center}
+\end{tikzpicture}\\[1pt]{\scriptsize 西半边 $q_2q_3$}\end{tabular}\end{center}
 
 \subsubsection{堆叠}
 
@@ -430,6 +526,53 @@
 顶针分四步：先算晶体融合组；丢掉最上面一整层（顶层含晶体时，与之相连的整块晶体一并破碎）；
 顶层以下整体上移一层；按删除前的底层掩码补顶针，最后下落一次。
 
+即：顶针 $=$ 整体抬一层 $+$ 丢顶层 $+$ 底层补针 $+$ 下落一次。
+
+例如 $L_0$ 与 $L_3$ 各有一格图，顶一次针之后底层补上顶针、上方悬空的图落到支撑位置：
+
+\begin{center}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {图};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {};
+\node[cell] at (5.20mm,-10.40mm) {};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {};
+\node[cell] at (5.20mm,-15.60mm) {};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
+\node[cell] at (0.00mm,-20.80mm) {图};
+\node[cell] at (5.20mm,-20.80mm) {};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 顶针前}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {图};
+\node[cell] at (5.20mm,-10.40mm) {};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {图};
+\node[cell] at (5.20mm,-15.60mm) {};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {};
+\node[cell] at (0.00mm,-20.80mm) {顶};
+\node[cell] at (5.20mm,-20.80mm) {};
+\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 顶针后}\end{tabular}\end{center}
 
 \section{问题目标与总体路线}
 
@@ -502,23 +645,29 @@ BC & 同时含 hybrid 与 claw & 两者都做 \\
 
 单角产线的输入是目标角信号与手性，输出是位于指定象限的角产物。
 
-\begin{center}\begin{tikzpicture}[node distance=3.2mm, box/.style={draw, rounded corners=1pt, inner sep=2.5pt, minimum height=5mm, font=\small}, ->, >=Stealth, thick]
-\node[box] (n0) {输入目标角信号 $+$ 手性};
-\node[box, below=of n0] (n1) {角初始化};
-\draw[->] (n0) -- (n1);
-\node[box, below=of n1] (n2) {是否为特殊角？};
-\draw[->] (n1) -- (n2);
-\node[box, below=of n2] (n3) {间隙处理 → 层叠法做主象限};
-\draw[->] (n2) -- (n3);
-\node[box, below=of n3] (n4) {顶针 $n$ 次};
-\draw[->] (n3) -- (n4);
-\node[box, below=of n4] (n5) {半破并把主象限转到东北角};
-\draw[->] (n4) -- (n5);
-\node[box, below=of n5] (n6) {堆回初始化去掉的块};
-\draw[->] (n5) -- (n6);
-\node[box, below=of n6] (n7) {输出单角产物};
-\draw[->] (n6) -- (n7);
-\end{tikzpicture}\\[1pt]{\scriptsize 单角产线总流程}\end{center}
+\begin{center}\begin{tikzpicture}[node distance=4mm,
+  box/.style={draw, rounded corners=1pt, inner sep=2.5pt, minimum height=5mm, font=\small},
+  dec/.style={draw, diamond, aspect=2.6, inner sep=1pt, font=\small},
+  ->, >=Stealth, thick]
+\node[dec] (d) {是否为特殊角？};
+\node[box, below left=7mm and 2mm of d] (y) {特殊角产线（四塔+顶针+堆叠）};
+\node[box, below right=7mm and 2mm of d] (n) {间隙处理};
+\draw[->] (d) -- node[above,font=\scriptsize,draw=none]{是} (y);
+\draw[->] (d) -- node[above,font=\scriptsize,draw=none]{否} (n);
+\node[box, below=of n] (n1) {层叠法做主象限+副爆破/支撑象限};
+\draw[->] (n) -- (n1);
+\node[box, below=10mm of n1] (m) {按手性交换到一起};
+\draw[->] (y) |- (m);
+\draw[->] (n1) |- (m);
+\node[box, below=of m] (m1) {顶针 $n$ 次};
+\draw[->] (m) -- (m1);
+\node[box, below=of m1] (m2) {半破并把主象限转到东北角};
+\draw[->] (m1) -- (m2);
+\node[box, below=of m2] (m3) {堆回初始化去掉的块};
+\draw[->] (m2) -- (m3);
+\node[box, below=of m3] (m4) {输出单角产物};
+\draw[->] (m3) -- (m4);
+\end{tikzpicture}\\[1pt]{\scriptsize 单角产线总流程（输入：目标角信号 $+$ 手性；先做角初始化）}\end{center}
 
 \subsection{角初始化}
 
@@ -612,12 +761,12 @@ BC & 同时含 hybrid 与 claw & 两者都做 \\
 \begin{tikzpicture}[baseline=-0.6ex]
 \node[cell] at (0.00mm,0.00mm) {};
 \node[cell] at (5.20mm,0.00mm) {};
-\node[cell] at (10.40mm,0.00mm) {};
-\node[cell] at (15.60mm,0.00mm) {晶};
+\node[cell] at (10.40mm,0.00mm) {晶};
+\node[cell] at (15.60mm,0.00mm) {};
 \node[cell] at (0.00mm,-5.20mm) {};
 \node[cell] at (5.20mm,-5.20mm) {};
-\node[cell] at (10.40mm,-5.20mm) {};
-\node[cell] at (15.60mm,-5.20mm) {晶};
+\node[cell] at (10.40mm,-5.20mm) {晶};
+\node[cell] at (15.60mm,-5.20mm) {};
 \node[cell] at (0.00mm,-10.40mm) {晶};
 \node[cell] at (5.20mm,-10.40mm) {};
 \node[cell] at (10.40mm,-10.40mm) {晶};
@@ -633,8 +782,7 @@ BC & 同时含 hybrid 与 claw & 两者都做 \\
 \end{tikzpicture}
 
 顶一下：整张图抬一层、顶层（爆破塔顶端）被丢，含该晶体的整块晶体随之破碎——
-爆破塔整根消失，与它横向相邻的副塔晶体一并被带走。最后在 $q_1$ 上堆 \texttt{图图}，
-$q_0$ 列即成为目标角：
+爆破塔整根消失，与它横向相邻的副塔晶体一并被带走。顶针后得到：
 
 
 \begin{tikzpicture}[baseline=-0.6ex]
@@ -645,17 +793,70 @@ $q_0$ 列即成为目标角：
 \node[cell] at (0.00mm,-5.20mm) {晶};
 \node[cell] at (5.20mm,-5.20mm) {};
 \node[cell] at (10.40mm,-5.20mm) {};
-\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {图};
 \node[cell] at (0.00mm,-10.40mm) {};
 \node[cell] at (5.20mm,-10.40mm) {};
 \node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {顶};
+\node[cell] at (0.00mm,-15.60mm) {图};
+\node[cell] at (5.20mm,-15.60mm) {图};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {顶};
+\node[cell] at (0.00mm,-20.80mm) {};
+\node[cell] at (5.20mm,-20.80mm) {顶};
+\node[cell] at (10.40mm,-20.80mm) {顶};
+\node[cell] at (15.60mm,-20.80mm) {顶};
+\end{tikzpicture}
+
+再在 $q_1$ 上堆 \texttt{图图}（两格图，落在 $q_1$ 列）：
+
+
+\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {晶};
+\node[cell] at (5.20mm,-5.20mm) {图};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {图};
+\node[cell] at (0.00mm,-10.40mm) {};
+\node[cell] at (5.20mm,-10.40mm) {图};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {顶};
+\node[cell] at (0.00mm,-15.60mm) {图};
+\node[cell] at (5.20mm,-15.60mm) {图};
+\node[cell] at (10.40mm,-15.60mm) {};
+\node[cell] at (15.60mm,-15.60mm) {顶};
+\node[cell] at (0.00mm,-20.80mm) {};
+\node[cell] at (5.20mm,-20.80mm) {顶};
+\node[cell] at (10.40mm,-20.80mm) {顶};
+\node[cell] at (15.60mm,-20.80mm) {顶};
+\end{tikzpicture}
+
+最后沿中线切一刀，只取东半边（$q_0q_1$）：$q_0$ 列自上而下为“晶、空、图、空”，
+正是目标角 \texttt{晶空图空}：
+
+
+\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {晶};
+\node[cell] at (5.20mm,-5.20mm) {图};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {};
+\node[cell] at (5.20mm,-10.40mm) {图};
+\node[cell] at (10.40mm,-10.40mm) {};
 \node[cell] at (15.60mm,-10.40mm) {};
 \node[cell] at (0.00mm,-15.60mm) {图};
-\node[cell] at (5.20mm,-15.60mm) {};
+\node[cell] at (5.20mm,-15.60mm) {图};
 \node[cell] at (10.40mm,-15.60mm) {};
 \node[cell] at (15.60mm,-15.60mm) {};
 \node[cell] at (0.00mm,-20.80mm) {};
-\node[cell] at (5.20mm,-20.80mm) {};
+\node[cell] at (5.20mm,-20.80mm) {顶};
 \node[cell] at (10.40mm,-20.80mm) {};
 \node[cell] at (15.60mm,-20.80mm) {};
 \end{tikzpicture}
@@ -674,27 +875,6 @@ $q_0$ 列即成为目标角：
 称为 \textbf{hybrid}。拆掉后若剩余图形变为 A 类，则原图形称为 AC 类。
 
 \begin{center}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
-\node[cell] at (0.00mm,0.00mm) {图};
-\node[cell] at (5.20mm,0.00mm) {图};
-\node[cell] at (10.40mm,0.00mm) {};
-\node[cell] at (15.60mm,0.00mm) {};
-\node[cell] at (0.00mm,-5.20mm) {图};
-\node[cell] at (5.20mm,-5.20mm) {};
-\node[cell] at (10.40mm,-5.20mm) {};
-\node[cell] at (15.60mm,-5.20mm) {};
-\node[cell] at (0.00mm,-10.40mm) {};
-\node[cell] at (5.20mm,-10.40mm) {};
-\node[cell] at (10.40mm,-10.40mm) {};
-\node[cell] at (15.60mm,-10.40mm) {};
-\node[cell] at (0.00mm,-15.60mm) {晶};
-\node[cell] at (5.20mm,-15.60mm) {};
-\node[cell] at (10.40mm,-15.60mm) {};
-\node[cell] at (15.60mm,-15.60mm) {};
-\node[cell] at (0.00mm,-20.80mm) {晶};
-\node[cell] at (5.20mm,-20.80mm) {};
-\node[cell] at (10.40mm,-20.80mm) {};
-\node[cell] at (15.60mm,-20.80mm) {};
-\end{tikzpicture}\\[1pt]{\scriptsize 不可交换（上方两层是 hybrid）}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
 \node[cell] at (0.00mm,0.00mm) {};
 \node[cell] at (5.20mm,0.00mm) {};
 \node[cell] at (10.40mm,0.00mm) {};
@@ -703,19 +883,40 @@ $q_0$ 列即成为目标角：
 \node[cell] at (5.20mm,-5.20mm) {};
 \node[cell] at (10.40mm,-5.20mm) {};
 \node[cell] at (15.60mm,-5.20mm) {};
-\node[cell] at (0.00mm,-10.40mm) {};
+\node[cell] at (0.00mm,-10.40mm) {晶};
 \node[cell] at (5.20mm,-10.40mm) {};
 \node[cell] at (10.40mm,-10.40mm) {};
 \node[cell] at (15.60mm,-10.40mm) {};
-\node[cell] at (0.00mm,-15.60mm) {晶};
+\node[cell] at (0.00mm,-15.60mm) {顶};
+\node[cell] at (5.20mm,-15.60mm) {图};
+\node[cell] at (10.40mm,-15.60mm) {图};
+\node[cell] at (15.60mm,-15.60mm) {图};
+\node[cell] at (0.00mm,-20.80mm) {顶};
+\node[cell] at (5.20mm,-20.80mm) {};
+\node[cell] at (10.40mm,-20.80mm) {顶};
+\node[cell] at (15.60mm,-20.80mm) {};
+\end{tikzpicture}\\[1pt]{\scriptsize 原图：$L_1$ 的三个图是 hybrid}\end{tabular}\hspace{4mm}$\Longrightarrow$\hspace{4mm}\begin{tabular}{@{}c@{}}\begin{tikzpicture}[baseline=-0.6ex]
+\node[cell] at (0.00mm,0.00mm) {};
+\node[cell] at (5.20mm,0.00mm) {};
+\node[cell] at (10.40mm,0.00mm) {};
+\node[cell] at (15.60mm,0.00mm) {};
+\node[cell] at (0.00mm,-5.20mm) {};
+\node[cell] at (5.20mm,-5.20mm) {};
+\node[cell] at (10.40mm,-5.20mm) {};
+\node[cell] at (15.60mm,-5.20mm) {};
+\node[cell] at (0.00mm,-10.40mm) {晶};
+\node[cell] at (5.20mm,-10.40mm) {};
+\node[cell] at (10.40mm,-10.40mm) {};
+\node[cell] at (15.60mm,-10.40mm) {};
+\node[cell] at (0.00mm,-15.60mm) {顶};
 \node[cell] at (5.20mm,-15.60mm) {};
 \node[cell] at (10.40mm,-15.60mm) {};
 \node[cell] at (15.60mm,-15.60mm) {};
-\node[cell] at (0.00mm,-20.80mm) {晶};
+\node[cell] at (0.00mm,-20.80mm) {顶};
 \node[cell] at (5.20mm,-20.80mm) {};
-\node[cell] at (10.40mm,-20.80mm) {};
+\node[cell] at (10.40mm,-20.80mm) {顶};
 \node[cell] at (15.60mm,-20.80mm) {};
-\end{tikzpicture}\\[1pt]{\scriptsize 拆掉 hybrid 后}\end{tabular}\end{center}
+\end{tikzpicture}\\[1pt]{\scriptsize 拆掉后：$L_1$ 只剩顶针}\end{tabular}\end{center}
 
 \subsection{claw 与 B 类}
 
@@ -726,23 +927,25 @@ $q_0$ 列即成为目标角：
 \subsection{TMAM 总体流程}
 
 
-\begin{center}\begin{tikzpicture}[node distance=3.2mm, box/.style={draw, rounded corners=1pt, inner sep=2.5pt, minimum height=5mm, font=\small}, ->, >=Stealth, thick]
-\node[box] (n0) {输入目标图形};
-\node[box, below=of n0] (n1) {标记并拆除 hybrid};
-\draw[->] (n0) -- (n1);
-\node[box, below=of n1] (n2) {主体是否可交换？};
-\draw[->] (n1) -- (n2);
-\node[box, below=of n2] (n3) {claw 处理（填爆破塔）};
-\draw[->] (n2) -- (n3);
-\node[box, below=of n3] (n4) {CornerMAM：四角 + 交换};
-\draw[->] (n3) -- (n4);
-\node[box, below=of n4] (n5) {顶针还原（若做过 claw）};
-\draw[->] (n4) -- (n5);
-\node[box, below=of n5] (n6) {堆回 hybrid};
-\draw[->] (n5) -- (n6);
-\node[box, below=of n6] (n7) {输出产物};
-\draw[->] (n6) -- (n7);
-\end{tikzpicture}\\[1pt]{\scriptsize TMAM 总体流程}\end{center}
+\begin{center}\begin{tikzpicture}[node distance=4mm,
+  box/.style={draw, rounded corners=1pt, inner sep=2.5pt, minimum height=5mm, font=\small},
+  dec/.style={draw, diamond, aspect=2.6, inner sep=1pt, font=\small},
+  ->, >=Stealth, thick]
+\node[dec] (d) {拆完 hybrid 后主体可交换？};
+\node[box, below left=7mm and 2mm of d] (y) {直接进 CornerMAM};
+\node[box, below right=7mm and 2mm of d] (n) {claw 处理（填爆破塔）};
+\draw[->] (d) -- node[above,font=\scriptsize,draw=none]{是} (y);
+\draw[->] (d) -- node[above,font=\scriptsize,draw=none]{否} (n);
+\node[box, below=10mm of y] (m) {CornerMAM：四角 $+$ 交换};
+\draw[->] (y) |- (m);
+\draw[->] (n) |- (m);
+\node[box, below=of m] (m1) {顶针还原（若做过 claw）};
+\draw[->] (m) -- (m1);
+\node[box, below=of m1] (m2) {堆回 hybrid};
+\draw[->] (m1) -- (m2);
+\node[box, below=of m2] (m3) {输出产物};
+\draw[->] (m2) -- (m3);
+\end{tikzpicture}\\[1pt]{\scriptsize TMAM 总体流程（输入目标图形 → 标记并拆除 hybrid）}\end{center}
 
 可以看到，TMAM 并不替代 CornerMAM，而是在其前后各加一层“拆—判断—还原”的逻辑。
 
@@ -904,7 +1107,12 @@ $L_4q_2$ 标记1 真 & $q_1,q_2$ \\
 \item 重复直到失败数归零。
 \end{enumerate}
 
-几个经验：每次只改一条；失败集不能代替全量；镜像也要跑；不要把失败集拟合到零就收工。
+几个经验：每次只改一条；失败集不能代替全量；不要把失败集拟合到零就收工。
+
+需要特别说明：这份全量数据（251,177,410 条）是\textbf{镜像归一化之后}的，
+每条图形的镜像并不在其中。因此测试时必须“全量 $+$ 镜像”各跑一遍，
+否则会漏掉只在镜像上才成立的规则——本项目确实踩过这个坑：
+有一条规则在原图上一次都不命中、只在镜像上命中，只统计原图就会把它误删。
 
 
 \section{总结与展望}
@@ -935,23 +1143,30 @@ $L_4q_2$ 标记1 真 & $q_1,q_2$ \\
 \appendix
 \section{拆 hybrid 表（当前版本 R182）}
 
+表中“键”一栏的两部分是：\textbf{类型}（这一层哪些角是图/晶/顶/空）与
+\textbf{上方已拆}（上一层在这些角上是否已经被拆掉）。
+$L_4$ 没有上一层，“上方已拆”恒真，因此 $L_4$ 的表里把这一项省略。
+
+除逐层拆表之外，$L_3$ 还有一条 \textbf{deny} 规则：拆完之后若满足条件，把多拆的块还回去
+（$L_3q_2$ 是被拆的顶针、且左右有晶体，则返还 $L_3q_2$ 及其下方同列的级联拆块）。
+
 \subsection*{L4（49 条）}
 \begin{longtable}{@{}rlp{4.6cm}p{5.4cm}c@{}}
 \toprule \# & 组 & 键 & 前提 & 动作 \\ \midrule \endhead
-1 & C00 & q1=空,已拆1 & — & 拆0100 \\
-2 & C00 & q2=空,已拆2 & — & 拆0010 \\
-3 & C00 & q3=空,已拆3 & — & 拆0001 \\
-4 & C00 & q1=顶,已拆1 & — & 拆0100 \\
-5 & C00 & q2=顶,已拆2 & — & 拆0010 \\
-6 & C00 & q3=顶,已拆3 & — & 拆0001 \\
-7 & C04 & q1=图,已拆1 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空 & 拆0100 \\
-8 & C04 & q2=图,已拆2 & q1标记2假$\wedge$ q3标记1假$\wedge$ 下q2≠空 & 拆0010 \\
-9 & C04 & q3=图,已拆3 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空 & 拆0001 \\
-10 & C01a & q1=图,q2=图,q3=图,已拆123 & q1标记4真 & 拆0111 \\
-11 & C01b & q1=图,q2=图,q3=图,已拆123 & q3标记3真 & 拆0111 \\
-12 & C02 & q1=图,q2=图,q3=图,已拆123 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
-13 & C07 & q2=图,q3=图,已拆23 & q2标记2真$\wedge$ q2标记1假 & 拆0011 \\
-14 & C07 & q1=图,q2=图,已拆12 & q2标记1真$\wedge$ q2标记2假 & 拆0110 \\
+1 & C00 & q1=空 & — & 拆0100 \\
+2 & C00 & q2=空 & — & 拆0010 \\
+3 & C00 & q3=空 & — & 拆0001 \\
+4 & C00 & q1=顶 & — & 拆0100 \\
+5 & C00 & q2=顶 & — & 拆0010 \\
+6 & C00 & q3=顶 & — & 拆0001 \\
+7 & C04 & q1=图 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空 & 拆0100 \\
+8 & C04 & q2=图 & q1标记2假$\wedge$ q3标记1假$\wedge$ 下q2≠空 & 拆0010 \\
+9 & C04 & q3=图 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空 & 拆0001 \\
+10 & C01a & q1=图,q2=图,q3=图 & q1标记4真 & 拆0111 \\
+11 & C01b & q1=图,q2=图,q3=图 & q3标记3真 & 拆0111 \\
+12 & C02 & q1=图,q2=图,q3=图 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
+13 & C07 & q2=图,q3=图 & q2标记2真$\wedge$ q2标记1假 & 拆0011 \\
+14 & C07 & q1=图,q2=图 & q2标记1真$\wedge$ q2标记2假 & 拆0110 \\
 15 & C58 & 任意 & q0标记2真$\wedge$ q3标记1真$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L3q1=顶 & 拆0011 \\
 16 & C58 & 任意 & q0标记1真$\wedge$ q1标记2真$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q1=图$\wedge$ L3q3=顶 & 拆0110 \\
 17 & C57 & q0=晶,q1=图,q2=图,q3=图 & q0标记2真$\wedge$ q3标记1真$\wedge$ L1q2=空$\wedge$ L1q3≠空$\wedge$ L2q3≠图 & 拆0011 \\
@@ -960,11 +1175,11 @@ $L_4q_2$ 标记1 真 & $q_1,q_2$ \\
 20 & C59 & 任意 & q0标记1真$\wedge$ q1标记2真$\wedge$ L1q3=空$\wedge$ L1q2≠空$\wedge$ L0q0≠空$\wedge$ L1q1≠晶$\wedge$ L1q1≠空$\wedge$ L2q1≠空$\wedge$ L3q3=顶 & 拆0110 \\
 21 & C52 & 任意 & q0标记2真$\wedge$ q3标记1真 & 拆0010 \\
 22 & C52 & 任意 & q0标记1真$\wedge$ q1标记2真 & 拆0010 \\
-23 & C08 & q1=图,q2=图,已拆12 & q1标记2真$\wedge$ q1标记1假 & 拆0110 \\
-24 & C08 & q2=图,q3=图,已拆23 & q3标记1真$\wedge$ q3标记2假 & 拆0011 \\
-25 & C09 & q0=晶,q1=图,q2=图,已拆12 & q1标记1真$\wedge$ q1标记2真 & 拆0110 \\
-26 & C09 & q0=晶,q2=图,q3=图,已拆23 & q3标记1真$\wedge$ q3标记2真 & 拆0011 \\
-27 & C11 & q0=晶,q1=图,q2=图,q3=图,已拆123 & q2标记1真$\wedge$ q2标记2真$\wedge$ 下q0≠空$\wedge$ q0标记1假$\wedge$ q0标记2假 & 拆0111 \\
+23 & C08 & q1=图,q2=图 & q1标记2真$\wedge$ q1标记1假 & 拆0110 \\
+24 & C08 & q2=图,q3=图 & q3标记1真$\wedge$ q3标记2假 & 拆0011 \\
+25 & C09 & q0=晶,q1=图,q2=图 & q1标记1真$\wedge$ q1标记2真 & 拆0110 \\
+26 & C09 & q0=晶,q2=图,q3=图 & q3标记1真$\wedge$ q3标记2真 & 拆0011 \\
+27 & C11 & q0=晶,q1=图,q2=图,q3=图 & q2标记1真$\wedge$ q2标记2真$\wedge$ 下q0≠空$\wedge$ q0标记1假$\wedge$ q0标记2假 & 拆0111 \\
 28 & C53x & 任意 & q2标记1真$\wedge$ q2标记2真$\wedge$ q0标记1真$\wedge$ q0标记2真$\wedge$ L1q0=图$\wedge$ L1q1=图$\wedge$ L2q1=图$\wedge$ L2q2=图$\wedge$ L3q0=空 & 拆0110 \\
 29 & C53x & 任意 & q2标记1真$\wedge$ q2标记2真$\wedge$ q0标记1真$\wedge$ q0标记2真$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L2q3=图$\wedge$ L2q2=图$\wedge$ L3q0=空 & 拆0011 \\
 30 & C33 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ L3q0=空$\wedge$ L2q0=图$\wedge$ L2q3=图$\wedge$ L3q3=图$\wedge$ L3q2=图$\wedge$ (L1q1≠空$\vee$L1q0≠空$\vee$(L1q0=空$\wedge$L1q1=空$\wedge$L2q2=空))$\wedge$ L2q1≠空$\wedge$ (L2q1≠顶$\vee$L2q2=空)$\wedge$ (L1q3=空$\vee$L3q1=顶) & 拆0001 \\
@@ -977,12 +1192,12 @@ $L_4q_2$ 标记1 真 & $q_1,q_2$ \\
 37 & C54 & 任意 & q2标记1真$\wedge$ q2标记2真$\wedge$ L2q0=图$\wedge$ ((L1q0=空$\wedge$L1q3≠空)$\vee$(L1q0≠空$\wedge$L1q3=空))$\wedge$ (L2q1=顶$\vee$L2q2≠图) & 拆0110 \\
 38 & C53 & 任意 & q2标记1真$\wedge$ q2标记2真$\wedge$ L1q0=图$\wedge$ L1q1=图$\wedge$ L2q1=图$\wedge$ L2q2=图 & 拆0110 \\
 39 & C53 & 任意 & q2标记1真$\wedge$ q2标记2真$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L2q3=图$\wedge$ L2q2=图 & 拆0011 \\
-40 & C45 & q3=图,已拆3 & q0标记1真$\wedge$ L3q0≠空$\wedge$ L2q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L2q3=图$\wedge$ L2q2=图 & 拆0001 \\
-41 & C45 & q1=图,已拆1 & q0标记2真$\wedge$ L3q0≠空$\wedge$ L2q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q1=图$\wedge$ L2q1=图$\wedge$ L2q2=图 & 拆0100 \\
+40 & C45 & q3=图 & q0标记1真$\wedge$ L3q0≠空$\wedge$ L2q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L2q3=图$\wedge$ L2q2=图 & 拆0001 \\
+41 & C45 & q1=图 & q0标记2真$\wedge$ L3q0≠空$\wedge$ L2q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q1=图$\wedge$ L2q1=图$\wedge$ L2q2=图 & 拆0100 \\
 42 & C33 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ L3q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L3q3=图$\wedge$ L3q2=图 & 拆0001 \\
 43 & C33 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ L3q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q1=图$\wedge$ L3q1=图$\wedge$ L3q2=图 & 拆0100 \\
-44 & C22 & q1=图,已拆1 & q0标记1真$\wedge$ q0标记2真$\wedge$ L3q0=空$\wedge$ L2q0=图$\wedge$ (L2q3=图$\vee$L2q3=晶)$\wedge$ L2q1=顶 & 拆0100 \\
-45 & C22 & q3=图,已拆3 & q0标记1真$\wedge$ q0标记2真$\wedge$ L3q0=空$\wedge$ L2q0=图$\wedge$ (L2q1=图$\vee$L2q1=晶)$\wedge$ L2q3=顶 & 拆0001 \\
+44 & C22 & q1=图 & q0标记1真$\wedge$ q0标记2真$\wedge$ L3q0=空$\wedge$ L2q0=图$\wedge$ (L2q3=图$\vee$L2q3=晶)$\wedge$ L2q1=顶 & 拆0100 \\
+45 & C22 & q3=图 & q0标记1真$\wedge$ q0标记2真$\wedge$ L3q0=空$\wedge$ L2q0=图$\wedge$ (L2q1=图$\vee$L2q1=晶)$\wedge$ L2q3=顶 & 拆0001 \\
 46 & C50 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ (L2q1=图$\vee$L2q1=晶)$\wedge$ L2q2=图$\wedge$ L3q2=图$\wedge$ L3q3=图$\wedge$ L3q0=空 & 拆0001 \\
 47 & C50 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ (L2q3=图$\vee$L2q3=晶)$\wedge$ L2q2=图$\wedge$ L3q2=图$\wedge$ L3q1=图$\wedge$ L3q0=空 & 拆0100 \\
 48 & C51 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L3q3=图$\wedge$ L3q2=图$\wedge$ L2q0=空 & 拆0001 \\
@@ -991,87 +1206,99 @@ $L_4q_2$ 标记1 真 & $q_1,q_2$ \\
 \subsection*{L3（26 条）}
 \begin{longtable}{@{}rlp{4.6cm}p{5.4cm}c@{}}
 \toprule \# & 组 & 键 & 前提 & 动作 \\ \midrule \endhead
-1 & C00 & q1=空,已拆1 & — & 拆0100 \\
-2 & C00 & q2=空,已拆2 & — & 拆0010 \\
-3 & C00 & q3=空,已拆3 & — & 拆0001 \\
-4 & C00 & q1=顶,已拆1 & — & 拆0100 \\
-5 & C00 & q2=顶,已拆2 & — & 拆0010 \\
-6 & C00 & q3=顶,已拆3 & — & 拆0001 \\
-7 & C04 & q1=图,已拆1 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空 & 拆0100 \\
-8 & C04 & q2=图,已拆2 & q1标记2假$\wedge$ q3标记1假$\wedge$ 下q2≠空$\wedge$ L2q2≠晶 & 拆0010 \\
-9 & C04 & q3=图,已拆3 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空 & 拆0001 \\
-10 & C01a & q1=图,q2=图,q3=图,已拆123 & q1标记4真 & 拆0111 \\
-11 & C01b & q1=图,q2=图,q3=图,已拆123 & q3标记3真 & 拆0111 \\
-12 & C02 & q1=图,q2=图,q3=图,已拆123 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
-13 & C07 & q2=图,q3=图,已拆23 & q2标记2真$\wedge$ q2标记1假 & 拆0011 \\
-14 & C07 & q1=图,q2=图,已拆12 & q2标记1真$\wedge$ q2标记2假 & 拆0110 \\
-15 & C08 & q1=图,q2=图,已拆12 & q1标记2真$\wedge$ q1标记1假 & 拆0110 \\
-16 & C08 & q2=图,q3=图,已拆23 & q3标记1真$\wedge$ q3标记2假 & 拆0011 \\
-17 & C09 & q0=晶,q1=图,q2=图,已拆12 & q1标记1真$\wedge$ q1标记2真$\wedge$ L2q2≠晶 & 拆0110 \\
-18 & C09 & q0=晶,q2=图,q3=图,已拆23 & q3标记1真$\wedge$ q3标记2真$\wedge$ L2q2≠晶 & 拆0011 \\
-19 & C11 & q0=晶,q1=图,q2=图,q3=图,已拆123 & q2标记1真$\wedge$ q2标记2真$\wedge$ 下q0≠空 & 拆0111 \\
-20 & C12 & q1=图,q2=图,已拆12 & q1标记1真$\wedge$ q1标记2真$\wedge$ 上q0≠空$\wedge$ L2q2≠晶 & 拆0110 \\
-21 & C12 & q2=图,q3=图,已拆23 & q3标记1真$\wedge$ q3标记2真$\wedge$ 上q0≠空$\wedge$ L2q2≠晶 & 拆0011 \\
-22 & C13 & q1=图,q2=图,q3=图,已拆123 & q2标记1真$\wedge$ q2标记2真$\wedge$ 上q0=晶 & 拆0111 \\
-23 & C21 & q2=图,q3=图,已拆23 & q2标记1真$\wedge$ q2标记2真$\wedge$ L4q1≠空 & 拆0011 \\
-24 & C21 & q1=图,q2=图,已拆12 & q2标记1真$\wedge$ q2标记2真$\wedge$ L4q3≠空 & 拆0110 \\
+1 & C00 & q1=空,上方已拆1 & — & 拆0100 \\
+2 & C00 & q2=空,上方已拆2 & — & 拆0010 \\
+3 & C00 & q3=空,上方已拆3 & — & 拆0001 \\
+4 & C00 & q1=顶,上方已拆1 & — & 拆0100 \\
+5 & C00 & q2=顶,上方已拆2 & — & 拆0010 \\
+6 & C00 & q3=顶,上方已拆3 & — & 拆0001 \\
+7 & C04 & q1=图,上方已拆1 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空 & 拆0100 \\
+8 & C04 & q2=图,上方已拆2 & q1标记2假$\wedge$ q3标记1假$\wedge$ 下q2≠空$\wedge$ L2q2≠晶 & 拆0010 \\
+9 & C04 & q3=图,上方已拆3 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空 & 拆0001 \\
+10 & C01a & q1=图,q2=图,q3=图,上方已拆123 & q1标记4真 & 拆0111 \\
+11 & C01b & q1=图,q2=图,q3=图,上方已拆123 & q3标记3真 & 拆0111 \\
+12 & C02 & q1=图,q2=图,q3=图,上方已拆123 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
+13 & C07 & q2=图,q3=图,上方已拆23 & q2标记2真$\wedge$ q2标记1假 & 拆0011 \\
+14 & C07 & q1=图,q2=图,上方已拆12 & q2标记1真$\wedge$ q2标记2假 & 拆0110 \\
+15 & C08 & q1=图,q2=图,上方已拆12 & q1标记2真$\wedge$ q1标记1假 & 拆0110 \\
+16 & C08 & q2=图,q3=图,上方已拆23 & q3标记1真$\wedge$ q3标记2假 & 拆0011 \\
+17 & C09 & q0=晶,q1=图,q2=图,上方已拆12 & q1标记1真$\wedge$ q1标记2真$\wedge$ L2q2≠晶 & 拆0110 \\
+18 & C09 & q0=晶,q2=图,q3=图,上方已拆23 & q3标记1真$\wedge$ q3标记2真$\wedge$ L2q2≠晶 & 拆0011 \\
+19 & C11 & q0=晶,q1=图,q2=图,q3=图,上方已拆123 & q2标记1真$\wedge$ q2标记2真$\wedge$ 下q0≠空 & 拆0111 \\
+20 & C12 & q1=图,q2=图,上方已拆12 & q1标记1真$\wedge$ q1标记2真$\wedge$ 上q0≠空$\wedge$ L2q2≠晶 & 拆0110 \\
+21 & C12 & q2=图,q3=图,上方已拆23 & q3标记1真$\wedge$ q3标记2真$\wedge$ 上q0≠空$\wedge$ L2q2≠晶 & 拆0011 \\
+22 & C13 & q1=图,q2=图,q3=图,上方已拆123 & q2标记1真$\wedge$ q2标记2真$\wedge$ 上q0=晶 & 拆0111 \\
+23 & C21 & q2=图,q3=图,上方已拆23 & q2标记1真$\wedge$ q2标记2真$\wedge$ L4q1≠空 & 拆0011 \\
+24 & C21 & q1=图,q2=图,上方已拆12 & q2标记1真$\wedge$ q2标记2真$\wedge$ L4q3≠空 & 拆0110 \\
 25 & C34 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ L2q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q3=图$\wedge$ L2q3=图$\wedge$ L2q2=图 & 拆0001 \\
 26 & C34 & 任意 & q0标记1真$\wedge$ q0标记2真$\wedge$ L2q0=空$\wedge$ L0q0=空$\wedge$ L1q0=图$\wedge$ L1q1=图$\wedge$ L2q1=图$\wedge$ L2q2=图 & 拆0100 \\
 \bottomrule\end{longtable}
 \subsection*{L2（22 条）}
 \begin{longtable}{@{}rlp{4.6cm}p{5.4cm}c@{}}
 \toprule \# & 组 & 键 & 前提 & 动作 \\ \midrule \endhead
-1 & C00 & q1=空,已拆1 & — & 拆0100 \\
-2 & C00 & q2=空,已拆2 & — & 拆0010 \\
-3 & C00 & q3=空,已拆3 & — & 拆0001 \\
-4 & C00 & q1=顶,已拆1 & — & 拆0100 \\
-5 & C00 & q2=顶,已拆2 & L1q2≠晶$\wedge$ ((L2q1≠晶$\wedge$L2q3≠晶)$\vee$L1q2=图) & 拆0010 \\
-6 & C00 & q3=顶,已拆3 & — & 拆0001 \\
-7 & C04 & q1=图,已拆1 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空$\wedge$ 下q1≠晶 & 拆0100 \\
-8 & C04 & q2=图,已拆2 & (q1标记2假$\vee$(q1标记1真$\wedge$q1标记2真))$\wedge$ (q3标记1假$\vee$(q3标记1真$\wedge$q3标记2真))$\wedge$ 下q2≠空$\wedge$ q1≠晶$\wedge$ q3≠晶$\wedge$ 下q2≠晶 & 拆0010 \\
-9 & C04 & q3=图,已拆3 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空$\wedge$ 下q3≠晶 & 拆0001 \\
-10 & C01a & q1=图,q2=图,q3=图,已拆123 & q1标记4真 & 拆0111 \\
-11 & C01b & q1=图,q2=图,q3=图,已拆123 & q3标记3真 & 拆0111 \\
-12 & C02 & q1=图,q2=图,q3=图,已拆123 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
-13 & C07 & q2=图,q3=图,已拆23 & q2标记2真$\wedge$ q2标记1假$\wedge$ q0标记1假 & 拆0011 \\
-14 & C07 & q1=图,q2=图,已拆12 & q2标记1真$\wedge$ q2标记2假$\wedge$ q0标记2假 & 拆0110 \\
-15 & C08 & q1=图,q2=图,已拆12 & q1标记2真$\wedge$ q1标记1假$\wedge$ q0标记4假 & 拆0110 \\
-16 & C08 & q2=图,q3=图,已拆23 & q3标记1真$\wedge$ q3标记2假$\wedge$ q0标记3假 & 拆0011 \\
-17 & C37 & q2=图,已拆2 & q0标记1真$\wedge$ q0标记4真$\wedge$ L0q1=顶 & 拆0010 \\
-18 & C37 & q2=图,已拆2 & q0标记2真$\wedge$ q0标记3真$\wedge$ L0q3=顶 & 拆0010 \\
-19 & C36 & q3=图,已拆3 & q0标记1真$\wedge$ q0标记4真$\wedge$ L0q0=顶 & 拆0001 \\
-20 & C36 & q1=图,已拆1 & q0标记2真$\wedge$ q0标记3真$\wedge$ L0q0=顶 & 拆0100 \\
-21 & C41 & q2=图,q3=图,已拆23 & L1q0=图$\wedge$ L1q3=图$\wedge$ L1q2=空 & 拆0011 \\
-22 & C41 & q1=图,q2=图,已拆12 & L1q0=图$\wedge$ L1q1=图$\wedge$ L1q2=空 & 拆0110 \\
+1 & C00 & q1=空,上方已拆1 & — & 拆0100 \\
+2 & C00 & q2=空,上方已拆2 & — & 拆0010 \\
+3 & C00 & q3=空,上方已拆3 & — & 拆0001 \\
+4 & C00 & q1=顶,上方已拆1 & — & 拆0100 \\
+5 & C00 & q2=顶,上方已拆2 & L1q2≠晶$\wedge$ ((L2q1≠晶$\wedge$L2q3≠晶)$\vee$L1q2=图) & 拆0010 \\
+6 & C00 & q3=顶,上方已拆3 & — & 拆0001 \\
+7 & C04 & q1=图,上方已拆1 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空$\wedge$ 下q1≠晶 & 拆0100 \\
+8 & C04 & q2=图,上方已拆2 & (q1标记2假$\vee$(q1标记1真$\wedge$q1标记2真))$\wedge$ (q3标记1假$\vee$(q3标记1真$\wedge$q3标记2真))$\wedge$ 下q2≠空$\wedge$ q1≠晶$\wedge$ q3≠晶$\wedge$ 下q2≠晶 & 拆0010 \\
+9 & C04 & q3=图,上方已拆3 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空$\wedge$ 下q3≠晶 & 拆0001 \\
+10 & C01a & q1=图,q2=图,q3=图,上方已拆123 & q1标记4真 & 拆0111 \\
+11 & C01b & q1=图,q2=图,q3=图,上方已拆123 & q3标记3真 & 拆0111 \\
+12 & C02 & q1=图,q2=图,q3=图,上方已拆123 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
+13 & C07 & q2=图,q3=图,上方已拆23 & q2标记2真$\wedge$ q2标记1假$\wedge$ q0标记1假 & 拆0011 \\
+14 & C07 & q1=图,q2=图,上方已拆12 & q2标记1真$\wedge$ q2标记2假$\wedge$ q0标记2假 & 拆0110 \\
+15 & C08 & q1=图,q2=图,上方已拆12 & q1标记2真$\wedge$ q1标记1假$\wedge$ q0标记4假 & 拆0110 \\
+16 & C08 & q2=图,q3=图,上方已拆23 & q3标记1真$\wedge$ q3标记2假$\wedge$ q0标记3假 & 拆0011 \\
+17 & C37 & q2=图,上方已拆2 & q0标记1真$\wedge$ q0标记4真$\wedge$ L0q1=顶 & 拆0010 \\
+18 & C37 & q2=图,上方已拆2 & q0标记2真$\wedge$ q0标记3真$\wedge$ L0q3=顶 & 拆0010 \\
+19 & C36 & q3=图,上方已拆3 & q0标记1真$\wedge$ q0标记4真$\wedge$ L0q0=顶 & 拆0001 \\
+20 & C36 & q1=图,上方已拆1 & q0标记2真$\wedge$ q0标记3真$\wedge$ L0q0=顶 & 拆0100 \\
+21 & C41 & q2=图,q3=图,上方已拆23 & L1q0=图$\wedge$ L1q3=图$\wedge$ L1q2=空 & 拆0011 \\
+22 & C41 & q1=图,q2=图,上方已拆12 & L1q0=图$\wedge$ L1q1=图$\wedge$ L1q2=空 & 拆0110 \\
 \bottomrule\end{longtable}
 \subsection*{L1（16 条）}
 \begin{longtable}{@{}rlp{4.6cm}p{5.4cm}c@{}}
 \toprule \# & 组 & 键 & 前提 & 动作 \\ \midrule \endhead
-1 & C00 & q1=空,已拆1 & — & 拆0100 \\
-2 & C00 & q2=空,已拆2 & — & 拆0010 \\
-3 & C00 & q3=空,已拆3 & — & 拆0001 \\
-4 & C00 & q1=顶,已拆1 & ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$(L4q0=晶$\wedge$L4q3=图$\wedge$L3q3=空$\wedge$(L2q3=图$\vee$L2q3=晶)$\wedge$(L2q2=图$\vee$L2q2=晶)$\wedge$((L1q3=空$\wedge$L1q2≠空)$\vee$(L1q3≠空$\wedge$L1q2=空))$\wedge$L1q0≠空)) & 拆0100 \\
-5 & C00 & q2=顶,已拆2 & ((L1q1≠晶$\wedge$L1q3≠晶)$\vee$L0q2=图) & 拆0010 \\
-6 & C00 & q3=顶,已拆3 & ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$(L4q0=晶$\wedge$L4q1=图$\wedge$L3q1=空$\wedge$(L2q1=图$\vee$L2q1=晶)$\wedge$(L2q2=图$\vee$L2q2=晶)$\wedge$((L1q1=空$\wedge$L1q2≠空)$\vee$(L1q1≠空$\wedge$L1q2=空))$\wedge$L1q0≠空)) & 拆0001 \\
-7 & C04 & q1=图,已拆1 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空$\wedge$ ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$L0q1=图) & 拆0100 \\
-8 & C04 & q2=图,已拆2 & q1标记2假$\wedge$ q3标记1假$\wedge$ L2q1≠晶$\wedge$ L2q3≠晶$\wedge$ (L0q2=图$\vee$(L1q1≠晶$\wedge$L1q3≠晶)) & 拆0010 \\
-9 & C04 & q3=图,已拆3 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空$\wedge$ ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$L0q3=图) & 拆0001 \\
-10 & C01a & q1=图,q2=图,q3=图,已拆123 & q1标记4真 & 拆0111 \\
-11 & C01b & q1=图,q2=图,q3=图,已拆123 & q3标记3真 & 拆0111 \\
-12 & C02 & q1=图,q2=图,q3=图,已拆123 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
-13 & C07 & q2=图,q3=图,已拆23 & q2标记2真$\wedge$ q2标记1假 & 拆0011 \\
-14 & C07 & q1=图,q2=图,已拆12 & q2标记1真$\wedge$ q2标记2假 & 拆0110 \\
-15 & C08 & q1=图,q2=图,已拆12 & q1标记2真$\wedge$ q1标记1假 & 拆0110 \\
-16 & C08 & q2=图,q3=图,已拆23 & q3标记1真$\wedge$ q3标记2假 & 拆0011 \\
+1 & C00 & q1=空,上方已拆1 & — & 拆0100 \\
+2 & C00 & q2=空,上方已拆2 & — & 拆0010 \\
+3 & C00 & q3=空,上方已拆3 & — & 拆0001 \\
+4 & C00 & q1=顶,上方已拆1 & ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$(L4q0=晶$\wedge$L4q3=图$\wedge$L3q3=空$\wedge$(L2q3=图$\vee$L2q3=晶)$\wedge$(L2q2=图$\vee$L2q2=晶)$\wedge$((L1q3=空$\wedge$L1q2≠空)$\vee$(L1q3≠空$\wedge$L1q2=空))$\wedge$L1q0≠空)) & 拆0100 \\
+5 & C00 & q2=顶,上方已拆2 & ((L1q1≠晶$\wedge$L1q3≠晶)$\vee$L0q2=图) & 拆0010 \\
+6 & C00 & q3=顶,上方已拆3 & ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$(L4q0=晶$\wedge$L4q1=图$\wedge$L3q1=空$\wedge$(L2q1=图$\vee$L2q1=晶)$\wedge$(L2q2=图$\vee$L2q2=晶)$\wedge$((L1q1=空$\wedge$L1q2≠空)$\vee$(L1q1≠空$\wedge$L1q2=空))$\wedge$L1q0≠空)) & 拆0001 \\
+7 & C04 & q1=图,上方已拆1 & q0标记2假$\wedge$ q2标记1假$\wedge$ 下q1≠空$\wedge$ ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$L0q1=图) & 拆0100 \\
+8 & C04 & q2=图,上方已拆2 & q1标记2假$\wedge$ q3标记1假$\wedge$ L2q1≠晶$\wedge$ L2q3≠晶$\wedge$ (L0q2=图$\vee$(L1q1≠晶$\wedge$L1q3≠晶)) & 拆0010 \\
+9 & C04 & q3=图,上方已拆3 & q2标记2假$\wedge$ q0标记1假$\wedge$ 下q3≠空$\wedge$ ((L1q0≠晶$\wedge$L1q2≠晶)$\vee$L0q3=图) & 拆0001 \\
+10 & C01a & q1=图,q2=图,q3=图,上方已拆123 & q1标记4真 & 拆0111 \\
+11 & C01b & q1=图,q2=图,q3=图,上方已拆123 & q3标记3真 & 拆0111 \\
+12 & C02 & q1=图,q2=图,q3=图,上方已拆123 & q1标记2真$\wedge$ q3标记1真 & 拆0111 \\
+13 & C07 & q2=图,q3=图,上方已拆23 & q2标记2真$\wedge$ q2标记1假 & 拆0011 \\
+14 & C07 & q1=图,q2=图,上方已拆12 & q2标记1真$\wedge$ q2标记2假 & 拆0110 \\
+15 & C08 & q1=图,q2=图,上方已拆12 & q1标记2真$\wedge$ q1标记1假 & 拆0110 \\
+16 & C08 & q2=图,q3=图,上方已拆23 & q3标记1真$\wedge$ q3标记2假 & 拆0011 \\
 \bottomrule\end{longtable}
 \subsection*{L0（4 条）}
 \begin{longtable}{@{}rlp{4.6cm}p{5.4cm}c@{}}
 \toprule \# & 组 & 键 & 前提 & 动作 \\ \midrule \endhead
-1 & C15 & q1=顶,已拆1 & (L1q2=晶$\vee$L2q2=晶$\vee$L3q2=晶$\vee$L1q0=晶$\vee$L2q0=晶$\vee$L3q0=晶) & 拆0100 \\
-2 & C15 & q3=顶,已拆3 & (L1q2=晶$\vee$L2q2=晶$\vee$L3q2=晶$\vee$L1q0=晶$\vee$L2q0=晶$\vee$L3q0=晶) & 拆0001 \\
-3 & C15 & q3=图,已拆3 & L4q0=晶$\wedge$ L4q1=图$\wedge$ L3q1=空$\wedge$ (L2q1=图$\vee$L2q1=晶)$\wedge$ (L2q2=图$\vee$L2q2=晶)$\wedge$ ((L1q1=空$\wedge$L1q2≠空)$\vee$(L1q1≠空$\wedge$L1q2=空)) & 拆0001 \\
-4 & C15 & q1=图,已拆1 & L4q0=晶$\wedge$ L4q3=图$\wedge$ L3q3=空$\wedge$ (L2q3=图$\vee$L2q3=晶)$\wedge$ (L2q2=图$\vee$L2q2=晶)$\wedge$ ((L1q3=空$\wedge$L1q2≠空)$\vee$(L1q3≠空$\wedge$L1q2=空)) & 拆0100 \\
+1 & C15 & q1=顶,上方已拆1 & (L1q2=晶$\vee$L2q2=晶$\vee$L3q2=晶$\vee$L1q0=晶$\vee$L2q0=晶$\vee$L3q0=晶) & 拆0100 \\
+2 & C15 & q3=顶,上方已拆3 & (L1q2=晶$\vee$L2q2=晶$\vee$L3q2=晶$\vee$L1q0=晶$\vee$L2q0=晶$\vee$L3q0=晶) & 拆0001 \\
+3 & C15 & q3=图,上方已拆3 & L4q0=晶$\wedge$ L4q1=图$\wedge$ L3q1=空$\wedge$ (L2q1=图$\vee$L2q1=晶)$\wedge$ (L2q2=图$\vee$L2q2=晶)$\wedge$ ((L1q1=空$\wedge$L1q2≠空)$\vee$(L1q1≠空$\wedge$L1q2=空)) & 拆0001 \\
+4 & C15 & q1=图,上方已拆1 & L4q0=晶$\wedge$ L4q3=图$\wedge$ L3q3=空$\wedge$ (L2q3=图$\vee$L2q3=晶)$\wedge$ (L2q2=图$\vee$L2q2=晶)$\wedge$ ((L1q3=空$\wedge$L1q2≠空)$\vee$(L1q3≠空$\wedge$L1q2=空)) & 拆0100 \\
 \bottomrule\end{longtable}
+
+\subsection*{$L_3$ 的 deny 规则}
+
+\begin{center}
+\begin{tabular}{@{}rlp{9cm}@{}}
+\toprule \# & 组 & 条件 $\to$ 动作 \\
+\midrule
+1 & D1 & $L_3q_2$ 已被拆，且 $L_3q_1$ 或 $L_3q_3$ 是晶体 $\Rightarrow$ 返还 $L_3q_2$ 及其下方同列级联拆块 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
 
 \section{抬升表}
 

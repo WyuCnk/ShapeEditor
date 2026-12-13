@@ -1,4 +1,4 @@
-This is XeTeX, Version 3.141592653-2.6-0.999997 (TeX Live 2025) (preloaded format=xelatex 2025.6.20)  13 DEC 2026 00:52
+This is XeTeX, Version 3.141592653-2.6-0.999997 (TeX Live 2025) (preloaded format=xelatex 2025.6.20)  13 DEC 2026 10:23
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -1147,6 +1147,14 @@ File: tikzlibrarybackgrounds.code.tex 2023-01-15 v3.1.10 (3.1.10)
 \pgf@layerbox@background=\box77
 \pgf@layerboxsaved@background=\box78
 )
+(d:/WyuCnk/texlive/2025/texmf-dist/tex/generic/pgf/frontendlayer/tikz/libraries
+/tikzlibraryshapes.geometric.code.tex
+File: tikzlibraryshapes.geometric.code.tex 2023-01-15 v3.1.10 (3.1.10)
+
+(d:/WyuCnk/texlive/2025/texmf-dist/tex/generic/pgf/libraries/shapes/pgflibrarys
+hapes.geometric.code.tex
+File: pgflibraryshapes.geometric.code.tex 2023-01-15 v3.1.10 (3.1.10)
+))
 \c@definition=\count370
 \c@proposition=\count371
  (docs/tutorial-tex/tmam-tutorial.aux)
@@ -1337,15 +1345,29 @@ LaTeX Font Warning: Font shape `TU/MicrosoftYaHei(0)/m/it' undefined
 
 [6]
 
+Package pgf Warning: Returning node center instead of a point on node border. D
+id you specify a point identical to the center of node ``m''? on input line 661
+.
+
+
+
 [7]
 
 [8]
+
+Package pgf Warning: Returning node center instead of a point on node border. D
+id you specify a point identical to the center of node ``m''? on input line 940
+.
+
+
 
 [9]
 
 [10]
 
 [11]
+
+[12]
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
@@ -1405,7 +1427,7 @@ ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 
-Underfull \hbox (badness 2359) in paragraph at lines 976--976
+Underfull \hbox (badness 2359) in paragraph at lines 1191--1191
 []|\TU/lmr/m/n/10.53937 q2 \TU/MicrosoftYaHei(0)/m/n/10.53937 标 记 \TU/lmr/m/n/1
 0.53937 1 \TU/MicrosoftYaHei(0)/m/n/10.53937 真 $\OMS/cmsy/m/n/10.53937 ^$ \TU/l
 mr/m/n/10.53937 q2 \TU/MicrosoftYaHei(0)/m/n/10.53937 标 记 \TU/lmr/m/n/10.53937 
@@ -1419,7 +1441,7 @@ ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 
-Underfull \hbox (badness 2359) in paragraph at lines 977--977
+Underfull \hbox (badness 2359) in paragraph at lines 1192--1192
 []|\TU/lmr/m/n/10.53937 q2 \TU/MicrosoftYaHei(0)/m/n/10.53937 标 记 \TU/lmr/m/n/1
 0.53937 1 \TU/MicrosoftYaHei(0)/m/n/10.53937 真 $\OMS/cmsy/m/n/10.53937 ^$ \TU/l
 mr/m/n/10.53937 q2 \TU/MicrosoftYaHei(0)/m/n/10.53937 标 记 \TU/lmr/m/n/10.53937 
@@ -1430,7 +1452,7 @@ Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
-[12] [13] [14] [15]
+[13] [14] [15]
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
@@ -1457,7 +1479,7 @@ Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
-[16]
+[16] [17]
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
@@ -1480,7 +1502,7 @@ Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
-[17]
+[18]
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
@@ -1492,7 +1514,7 @@ ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 
-Underfull \hbox (badness 10000) in paragraph at lines 1053--1053
+Underfull \hbox (badness 10000) in paragraph at lines 1268--1268
 \TU/MicrosoftYaHei(0)/m/n/10.53937 图 $\OMS/cmsy/m/n/10.53937 _$\TU/lmr/m/n/10.5
 3937 L2q3= \TU/MicrosoftYaHei(0)/m/n/10.53937 晶\TU/lmr/m/n/10.53937 )$\OMS/cmsy
 /m/n/10.53937 ^$\TU/lmr/m/n/10.53937 (L2q2= \TU/MicrosoftYaHei(0)/m/n/10.53937 
@@ -1500,7 +1522,7 @@ Underfull \hbox (badness 10000) in paragraph at lines 1053--1053
  []
 
 
-Underfull \hbox (badness 10000) in paragraph at lines 1053--1053
+Underfull \hbox (badness 10000) in paragraph at lines 1268--1268
 \OMS/cmsy/m/n/10.53937 _$\TU/lmr/m/n/10.53937 L2q2= \TU/MicrosoftYaHei(0)/m/n/1
 0.53937 晶\TU/lmr/m/n/10.53937 )$\OMS/cmsy/m/n/10.53937 ^$\TU/lmr/m/n/10.53937 (
 (L1q3= \TU/MicrosoftYaHei(0)/m/n/10.53937 空
@@ -1521,7 +1543,7 @@ ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 
-Underfull \hbox (badness 10000) in paragraph at lines 1055--1055
+Underfull \hbox (badness 10000) in paragraph at lines 1270--1270
 \TU/MicrosoftYaHei(0)/m/n/10.53937 图 $\OMS/cmsy/m/n/10.53937 _$\TU/lmr/m/n/10.5
 3937 L2q1= \TU/MicrosoftYaHei(0)/m/n/10.53937 晶\TU/lmr/m/n/10.53937 )$\OMS/cmsy
 /m/n/10.53937 ^$\TU/lmr/m/n/10.53937 (L2q2= \TU/MicrosoftYaHei(0)/m/n/10.53937 
@@ -1529,7 +1551,7 @@ Underfull \hbox (badness 10000) in paragraph at lines 1055--1055
  []
 
 
-Underfull \hbox (badness 10000) in paragraph at lines 1055--1055
+Underfull \hbox (badness 10000) in paragraph at lines 1270--1270
 \OMS/cmsy/m/n/10.53937 _$\TU/lmr/m/n/10.53937 L2q2= \TU/MicrosoftYaHei(0)/m/n/1
 0.53937 晶\TU/lmr/m/n/10.53937 )$\OMS/cmsy/m/n/10.53937 ^$\TU/lmr/m/n/10.53937 (
 (L1q1= \TU/MicrosoftYaHei(0)/m/n/10.53937 空
@@ -1555,15 +1577,15 @@ Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
-[18]
-Underfull \hbox (badness 10000) in paragraph at lines 1070--1070
+[19]
+Underfull \hbox (badness 10000) in paragraph at lines 1285--1285
 \TU/MicrosoftYaHei(0)/m/n/10.53937 晶 $\OMS/cmsy/m/n/10.53937 _$\TU/lmr/m/n/10.5
 3937 L1q0= \TU/MicrosoftYaHei(0)/m/n/10.53937 晶 $\OMS/cmsy/m/n/10.53937 _$\TU/l
 mr/m/n/10.53937 L2q0= \TU/MicrosoftYaHei(0)/m/n/10.53937 晶
  []
 
 
-Underfull \hbox (badness 10000) in paragraph at lines 1071--1071
+Underfull \hbox (badness 10000) in paragraph at lines 1286--1286
 \TU/MicrosoftYaHei(0)/m/n/10.53937 晶 $\OMS/cmsy/m/n/10.53937 _$\TU/lmr/m/n/10.5
 3937 L1q0= \TU/MicrosoftYaHei(0)/m/n/10.53937 晶 $\OMS/cmsy/m/n/10.53937 _$\TU/l
 mr/m/n/10.53937 L2q0= \TU/MicrosoftYaHei(0)/m/n/10.53937 晶
@@ -1654,7 +1676,7 @@ ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 
-Underfull \hbox (badness 10000) in paragraph at lines 1111--1111
+Underfull \hbox (badness 10000) in paragraph at lines 1338--1338
 []|\TU/lmr/m/n/10.53937 L1q0$\OMS/cmsy/m/n/10.53937 !$\TU/lmr/m/n/10.53937 L2\T
 U/MicrosoftYaHei(0)/m/n/10.53937 ；| \TU/lmr/m/n/10.53937 L1q3$\OMS/cmsy/m/n/10.
 53937 !$\TU/lmr/m/n/10.53937 L2\TU/MicrosoftYaHei(0)/m/n/10.53937 ；|
@@ -1663,7 +1685,7 @@ U/MicrosoftYaHei(0)/m/n/10.53937 ；| \TU/lmr/m/n/10.53937 L1q3$\OMS/cmsy/m/n/10
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
 
-Underfull \hbox (badness 10000) in paragraph at lines 1112--1112
+Underfull \hbox (badness 10000) in paragraph at lines 1339--1339
 []|\TU/lmr/m/n/10.53937 L1q0$\OMS/cmsy/m/n/10.53937 !$\TU/lmr/m/n/10.53937 L2\T
 U/MicrosoftYaHei(0)/m/n/10.53937 ；| \TU/lmr/m/n/10.53937 L1q1$\OMS/cmsy/m/n/10.
 53937 !$\TU/lmr/m/n/10.53937 L2\TU/MicrosoftYaHei(0)/m/n/10.53937 ；|
@@ -1703,13 +1725,11 @@ Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=
 ex-text;!
 Missing character: There is no ≠ (U+2260) in font [lmroman10-regular]:mapping=t
 ex-text;!
+[20] [21] [22]
 
+[23]
 
-[19] [20] [21]
-
-[22]
-
-[23] (docs/tutorial-tex/tmam-tutorial.aux)
+[24] (docs/tutorial-tex/tmam-tutorial.aux)
  ***********
 LaTeX2e <2025-06-01> patch level 1
 L3 programming layer <2022/07/14>
@@ -1722,12 +1742,12 @@ Package rerunfilecheck Info: File `tmam-tutorial.out' has not changed.
 (rerunfilecheck)             Checksum: 3A1AB88AD72566EA54F1D117726D4AEE;4826.
  ) 
 Here is how much of TeX's memory you used:
- 27677 strings out of 468526
- 621445 string characters out of 5448143
- 1083395 words of memory out of 5000000
- 55546 multiletter control sequences out of 15000+600000
+ 28297 strings out of 468526
+ 638318 string characters out of 5448143
+ 1150343 words of memory out of 5000000
+ 56159 multiletter control sequences out of 15000+600000
  639813 words of font info for 135 fonts, out of 8000000 for 9000
  1348 hyphenation exceptions out of 8191
  102i,11n,111p,568b,732s stack positions out of 10000i,1000n,20000p,200000b,200000s
 
-Output written on docs/tutorial-tex/tmam-tutorial.pdf (23 pages).
+Output written on docs/tutorial-tex/tmam-tutorial.pdf (24 pages).
