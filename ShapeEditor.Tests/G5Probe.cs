@@ -68,6 +68,11 @@ internal static class G5Probe
             return true;
         }
 
+        if (command == "phys")
+        {
+            return G5PhysProbe.TryRun(args, 2, out exitCode);
+        }
+
         if (command != "run")
         {
             Console.WriteLine($"未知的 G5 子命令：{command}");
@@ -111,6 +116,10 @@ internal static class G5Probe
             "[--failures-bin <path>] [--mirror-check] [--rules-hit] [--action-hash] " +
             "[--action-digest --action-digest-limit N] [--prefix-redundancy] " +
             "[--out artifacts/g5/R1]");
+
+        Console.WriteLine(
+            "物理调试：ShapeEditor.Tests --g5 phys --shape <shortCode> " +
+            "--ops \"pin;stack:<code>;cut;crystallize;limit:5;collapse\" [--out <dir>]");
     }
 
     private static HalfWhitelist? _halves;
