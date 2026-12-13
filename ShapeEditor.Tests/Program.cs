@@ -673,7 +673,13 @@ internal static class Program
             ("G5:动作摘要确定性", G5Tests.ActionDigestIsDeterministicAcrossRuns),
             ("G5:动作摘要上限", G5Tests.ActionDigestStopsAtConfiguredLimit),
             ("G5:前缀冗余识别恒真谓词", G5Tests.PrefixRedundancyFindsAlwaysTruePredicate),
-            ("G5:镜像规则计数", G5Tests.RulesHitCountsMirrorOnlyRule)
+            ("G5:镜像规则计数", G5Tests.RulesHitCountsMirrorOnlyRule),
+
+            // 列条件表（阶段 B 的 2.0 表）：解析 / 同生共死 / 折叠等价 / 行为摘要。
+            ("G5:列表解析（旧/新两种写法）", G5Tests.ColumnTableParsesBothFormats),
+            ("G5:列表组同生共死", G5Tests.ColumnGroupTakesEffectTogether),
+            ("G5:折叠表与展开表逐层一致", G5Tests.ColumnFoldMatchesExpandedOnSample),
+            ("G5:行为摘要不含规则位置", G5Tests.BehaviorDigestIgnoresRulePositions)
         };
 
         /*

@@ -3379,6 +3379,336 @@ internal static class G5Tests
 
     #endregion
 
+    #region 列条件表（G5ColumnTable）
+
+    /// <summary>
+    /// 列表解析：旧写法（一行一列 <c>column</c>）与新写法（<c>columns</c> + <c>mirror</c>）都能载入；
+    /// 折叠行展开成 q1 / q3 两列，strip 落在本行层那一格。
+    /// </summary>
+    public static void ColumnTableParsesBothFormats()
+    {
+        G5ColumnTableSet table = G5ColumnTableSet.Parse("""
+{
+  "schema": "g5-column-table/1",
+  "name": "T",
+  "layer": "L4",
+  "tables": {
+    "q2": {
+      "columns": ["q2"],
+      "rules": [
+        { "id": "q2.L4.2", "source": "L4#2/q2", "ruleId": "L4#2",
+          "branch": { "index": 1, "count": 1 }, "column": "q2",
+          "layer": "L4", "order": 2, "continue": true,
+          "key": { "types": { "self": ".****" }, "enable": { "self": "1" } },
+          "conditions": [], "strip": "1....", "group": "C00" }
+      ]
+    },
+    "q13": {
+      "columns": ["q1", "q3"],
+      "rules": [
+        { "id": "q1.L4.10", "source": "L4#10/q1", "ruleId": "L4#10",
+          "branch": { "index": 1, "count": 2 }, "column": "q1",
+          "columns": ["q1", "q3"], "mirror": "role-swap",
+          "layer": "L4", "order": 10, "continue": false,
+          "key": { "types": { "self": "T****" }, "enable": { "self": "1" } },
+          "conditions": [
+            { "at": { "layer": "L", "role": "self" }, "flag": "diagRight", "value": true }
+          ],
+          "strip": "1....", "group": "C01a" },
+        { "id": "q3.L4.20", "source": "L4#20/q3", "ruleId": "L4#20",
+          "branch": { "index": 1, "count": 1 }, "column": "q3",
+          "layer": "L4", "order": 20, "continue": false,
+          "key": { "types": { "self": ".****" }, "enable": { "self": "*" } },
+          "conditions": [], "strip": "1...." }
+      ]
+    }
+  }
+}
+""");
+
+        Assert.Equal(3, table.Rules.Count, "折叠规则 3 条（q2 1 + q13 2）");
+        Assert.Equal(4, table.RowCount, "展开行 4 行（q2 1 + 折叠 2 + q3 1）");
+
+        G5ColumnRule folded = table.Rules.First(rule => rule.Id == "q1.L4.10");
+
+        Assert.Equal(2, folded.Columns.Count, "折叠行作用于两列");
+        Assert.Equal("q1+q3", folded.ColumnText);
+        Assert.Equal(G5ColumnMirror.RoleSwap, folded.Mirror);
+        Assert.Equal("1....", folded.Strip, "strip 是五格窗口");
+        Assert.True(folded.StripBit, "strip 在本行层（L4）置位");
+        Assert.Equal(0b1010, folded.MaskUnion, "折叠行在两列上的掩码并集 = q1|q3");
+
+        // 旧写法：只有 column，没有 columns / mirror。
+        G5ColumnRule legacy = table.Rules.First(rule => rule.Id == "q3.L4.20");
+        Assert.Equal(1, legacy.Columns.Count);
+        Assert.Equal(G5ColumnMirror.None, legacy.Mirror);
+
+        // 没有 strip 置位的规则不贡献掩码。
+        G5ColumnTableSet noStrip = G5ColumnTableSet.Parse("""
+{
+  "schema": "g5-column-table/1",
+  "tables": {
+    "q13": { "columns": ["q1"], "rules": [
+      { "id": "q1.L4.1", "source": "L4#1/q1", "ruleId": "L4#1",
+        "column": "q1", "layer": "L4", "order": 1, "continue": false,
+        "key": { "types": {} }, "conditions": [], "strip": "....." } ] }
+  }
+}
+""");
+
+        Assert.False(noStrip.Rules[0].StripBit, "strip 没有置位 ⇒ 不拆");
+        Assert.Equal(0, noStrip.Rules[0].MaskUnion);
+    }
+
+    /// <summary>
+    /// 同生共死：同一 order 组要么整组生效、要么整组不生效；
+    /// role-swap 折叠行的两列检查同一条绝对断言（q1 列），flag-swap 才是真正的镜像列。
+    /// </summary>
+    public static void ColumnGroupTakesEffectTogether()
+    {
+        // L4 的 q0、q1 是晶体（q0 有晶体 ⇒ canonical 旋转 0），q3 是空的；下层给足 5 层。
+        ShapeDocument shape = FromTopDown("cc..", "PPPP", "PPPP", "PPPP", "PPPP");
+
+        // role-swap：q3 视图把 self 换成 opposite（→ q1），两列都看 q1 ⇒ 两列一起拆。
+        G5ColumnTableSet roleSwap = ColumnTableOf("role-swap");
+        G5ColumnTableSet flagSwap = ColumnTableOf("flag-swap");
+
+        var canonical = G5Normalize.ToCanonical(shape, out _);
+        G5Precompute pre = G5Precompute.Compute(canonical);
+        var hybrid = new G5Hybrid(canonical.LayerCount, 4);
+        var enable = new bool[] { true, true, true, true };
+
+        var context = new G5EvalContext(canonical, pre, 4, enable, hybrid);
+
+        // role-swap：q1 视图看 q1（晶体 ✓），q3 视图的 self 换成 opposite（→ q1，晶体 ✓）⇒ 两列。
+        Assert.Equal(0b1010, roleSwap.EvaluateMask(4, context));
+
+        // flag-swap：q3 视图看 q3（空 ✗）⇒ 组内不成立 ⇒ 整组不生效（同生共死）。
+        Assert.Equal(0, flagSwap.EvaluateMask(4, context));
+
+        Console.WriteLine(
+            "  列组同生共死：role-swap 两列一起拆；flag-swap 缺一列则整组不拆");
+    }
+
+    /// <summary>
+    /// 折叠表（v2-fold 95 行，role-swap）与展开表（v2-draft-r184 110 行，一行一列）
+    /// 在同一批真实图形上逐层掩码完全相同。
+    /// </summary>
+    public static void ColumnFoldMatchesExpandedOnSample()
+    {
+        string root = FindRepoRoot();
+        string foldedPath = Path.Combine(root, "artifacts", "g5", "v2-fold", "conditions-v2-draft.json");
+        string expandedPath = Path.Combine(
+            root, "artifacts", "g5", "v2-draft-r184", "conditions-v2-draft.json");
+        string shapesPath = Path.Combine(root, "artifacts", "g5", "failures", "R101.bin");
+
+        if (!File.Exists(foldedPath) || !File.Exists(expandedPath) || !File.Exists(shapesPath))
+        {
+            Console.WriteLine("  （跳过：缺少 v2-fold / v2-draft-r184 / R101.bin）");
+            return;
+        }
+
+        G5ColumnTableSet folded = G5ColumnTableSet.Load(foldedPath);
+        G5ColumnTableSet expanded = G5ColumnTableSet.Load(expandedPath);
+
+        Assert.Equal(160, folded.Rules.Count, "折叠表：q13 95 行 + q2 65 行 = 160");
+        Assert.Equal(175, folded.RowCount, "折叠表展开后 175 行");
+        Assert.True(expanded.Rules.Count > folded.Rules.Count, "展开表规则更多");
+
+        var config = new ShapeConfig(5, 4);
+
+        int shapesChecked = 0;
+        int layersChecked = 0;
+        int nonZeroMasks = 0;
+
+        using var reader = new ShapeSetBinReader(shapesPath);
+
+        foreach (ulong value in reader.ReadAll().Take(2000))
+        {
+            ShapeDocument document = ShapeBridge.ToDocument(value, config);
+            ShapeDocument canonical = G5Normalize.ToCanonical(document, out _);
+
+            int[] foldedMasks = ColumnMasks(folded, canonical);
+            int[] expandedMasks = ColumnMasks(expanded, canonical);
+
+            for (int layer = 0; layer < foldedMasks.Length; layer++)
+            {
+                layersChecked++;
+
+                if (foldedMasks[layer] != 0)
+                {
+                    nonZeroMasks++;
+                }
+
+                if (foldedMasks[layer] != expandedMasks[layer])
+                {
+                    Assert.Equal(
+                        expandedMasks[layer],
+                        foldedMasks[layer]);
+                }
+            }
+
+            shapesChecked++;
+        }
+
+        Assert.Equal(2000, shapesChecked, "应跑满 2000 条样本");
+        Assert.True(nonZeroMasks > 0, "样本必须真的拆过块（否则比对是空转）");
+
+        Console.WriteLine(
+            $"  折叠 vs 展开：{shapesChecked:N0} 条图形 / {layersChecked:N0} 个层决策，" +
+            $"其中真的拆 {nonZeroMasks:N0} 次；0 差异");
+    }
+
+    /// <summary>
+    /// 行为摘要不含规则位置 / 层号：只改命中位置、层、尝试次数、说明文本，摘要不变；
+    /// 改每层拆掉的掩码 / 失败阶段，摘要必变。
+    /// </summary>
+    public static void BehaviorDigestIgnoresRulePositions()
+    {
+        var observation = new G5ActionObservation();
+
+        observation.Reset();
+        observation.RecordStrip(4, 0b0110);
+        observation.RecordStrip(3, 0b0110);
+
+        var left = new G5Verdict(
+            G5Outcome.AcHit,
+            G5Iteration.I2,
+            3,
+            2,
+            10,
+            4,
+            "命中 L2 第 3 条",
+            null,
+            null,
+            null,
+            null);
+
+        var right = new G5Verdict(
+            G5Outcome.AcHit,
+            G5Iteration.I2,
+            17,
+            4,
+            99,
+            9,
+            "命中 L4 第 17 条",
+            null,
+            null,
+            null,
+            null);
+
+        Assert.Equal(
+            G5Probe.ComputeBehaviorDigest(left, observation),
+            G5Probe.ComputeBehaviorDigest(right, observation));
+
+        // 换一层拆的掩码 ⇒ 行为变了。
+        var otherMasks = new G5ActionObservation();
+        otherMasks.Reset();
+        otherMasks.RecordStrip(4, 0b0110);
+        otherMasks.RecordStrip(3, 0b0010);
+
+        Assert.NotEqual(
+            G5Probe.ComputeBehaviorDigest(left, observation),
+            G5Probe.ComputeBehaviorDigest(left, otherMasks));
+
+        // 失败阶段变 ⇒ 行为变了；只换失败层（层号不算行为）⇒ 摘要不变。
+        var failureA = new G5FailurePoint(
+            G5Iteration.I2, "ac-miss", 2, "L2", "k", "-", "C00", "-", 5, 10, "n");
+        var failureB = new G5FailurePoint(
+            G5Iteration.I2, "ac-miss", 4, "L4", "k", "-", "C00", "-", 5, 10, "n");
+        var failureC = new G5FailurePoint(
+            G5Iteration.I2, "no-strip", 2, "L2", "k", "-", "default", "-", 0, 10, "n");
+
+        var failedA = new G5Verdict(
+            G5Outcome.Failed, null, 0, -1, 10, 4, "失败", null, null, failureA, null);
+        var failedB = new G5Verdict(
+            G5Outcome.Failed, null, 0, -1, 10, 4, "失败", null, null, failureB, null);
+        var failedC = new G5Verdict(
+            G5Outcome.Failed, null, 0, -1, 10, 4, "失败", null, null, failureC, null);
+
+        var empty = new G5ActionObservation();
+        empty.Reset();
+
+        Assert.Equal(
+            G5Probe.ComputeBehaviorDigest(failedA, empty),
+            G5Probe.ComputeBehaviorDigest(failedB, empty));
+        Assert.NotEqual(
+            G5Probe.ComputeBehaviorDigest(failedA, empty),
+            G5Probe.ComputeBehaviorDigest(failedC, empty));
+    }
+
+    /// <summary>造一张只有 L4 一条折叠规则的列条件表（测试 role-swap / flag-swap 的区别用）。</summary>
+    private static G5ColumnTableSet ColumnTableOf(string mirror)
+    {
+        return G5ColumnTableSet.Parse($$"""
+{
+  "schema": "g5-column-table/1",
+  "name": "T",
+  "tables": {
+    "q13": { "columns": ["q1", "q3"], "rules": [
+      { "id": "q1.L4.1", "source": "L4#1/q1", "ruleId": "L4#1",
+        "branch": { "index": 1, "count": 2 }, "column": "q1",
+        "columns": ["q1", "q3"], "mirror": "{{mirror}}",
+        "layer": "L4", "order": 1, "continue": false,
+        "key": { "types": { "self": "c****" }, "enable": { "self": "*" } },
+        "conditions": [], "strip": "1...." } ] }
+  }
+}
+""");
+    }
+
+    /// <summary>
+    /// 复刻 I2 的 driver（层初始化 + enable 链 + enable-zero 剪枝），返回<b>逐层</b>掩码。
+    /// 支撑定向重算 / denyRules 与两张表无关，这里省略（A/B 对比仍是同口径）。
+    /// </summary>
+    private static int[] ColumnMasks(G5ColumnTableSet table, ShapeDocument canonical)
+    {
+        G5Precompute pre = G5Precompute.Compute(canonical);
+
+        var hybrid = new G5Hybrid(canonical.LayerCount, canonical.PartCount);
+
+        foreach ((int layer, int part) in pre.Hybrid.Cells())
+        {
+            hybrid.Add(layer, part);
+        }
+
+        var enable = new bool[] { true, true, true, true };
+        var masks = new int[canonical.LayerCount];
+
+        for (int layer = pre.SwapOnlyTop; layer >= 0; layer--)
+        {
+            if (canonical.IsLayerEmpty(layer))
+            {
+                continue;
+            }
+
+            if (!enable[1] && !enable[2] && !enable[3])
+            {
+                break;
+            }
+
+            var context = new G5EvalContext(canonical, pre, layer, enable, hybrid);
+            int mask = table.EvaluateMask(layer, context);
+
+            masks[layer] = mask;
+
+            for (int quadrant = 0; quadrant < 4; quadrant++)
+            {
+                if ((mask & (1 << quadrant)) != 0 &&
+                    canonical[layer, quadrant].Type != CellType.Empty)
+                {
+                    hybrid.Add(layer, quadrant);
+                }
+
+                enable[quadrant] &= (mask & (1 << quadrant)) != 0;
+            }
+        }
+
+        return masks;
+    }
+
+    #endregion
+
     #region 工具
 
     /// <summary>按「顶层在前」的逐层文本造图（'.' 空 / 'P' 针 / 'c' 晶体 / 其它字母 = 普通块）。</summary>

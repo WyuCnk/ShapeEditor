@@ -20,13 +20,20 @@ namespace ShapeEditor.Tests;
 /// <code>
 /// ShapeEditor.Tests --g5 run --file &lt;bin&gt; [--conditions &lt;json&gt;] [--mode failfast|full]
 ///                         [--limit N] [--threads 1] [--max-failures N] [--out artifacts/g5/R1]
-///                         [--rules-hit] [--action-hash]
+///                         [--table auto|layer|column] [--layer-table &lt;json&gt;]
+///                         [--column-eval direct|mirror]
+///                         [--rules-hit] [--action-hash] [--behavior-hash]
+///                         [--behavior-diff N] [--column-stats]
 ///                         [--action-digest --action-digest-limit N] [--prefix-redundancy]
 /// ShapeEditor.Tests --g5 help
 /// </code>
 ///
 /// <para>统计产物（都可选）：<c>rules-hit.tsv</c>（每条规则的三计数）、
 /// <c>actions.hash</c>（全部记录的动作流式哈希，推荐）、
+/// <c>behavior.hash</c>（<b>只看行为</b>的流式哈希：outcome / iteration / rank /
+/// I2 每层实际拆掉的掩码 / I4 抬升动作 / 失败阶段；<b>不含</b>规则位置 / 层号）、
+/// <c>behavior-diff.tsv</c>（层表 vs 列表逐条行为对比，最多 <c>--behavior-diff N</c> 行差异）、
+/// <c>column-stats.tsv</c>（列规则的三计数 + 每个顶层谓词的 would_change）、
 /// <c>actions.bin</c>（逐条摘要，<b>必须</b>给 <c>--action-digest-limit</c> 上限）、
 /// <c>prefix-redundancy.tsv</c>（每条非 continue 规则每个顶层谓词的 would_change）。</para>
 ///
@@ -114,6 +121,8 @@ internal static class G5Probe
             "用法：ShapeEditor.Tests --g5 run --file <bin> [--conditions <json>] " +
             "[--mode failfast|full] [--limit N] [--skip N] [--threads N] [--max-failures N] " +
             "[--failures-bin <path>] [--mirror-check] [--rules-hit] [--action-hash] " +
+            "[--behavior-hash] [--behavior-diff N] [--column-stats] " +
+            "[--table auto|layer|column] [--layer-table <json>] [--column-eval direct|mirror] " +
             "[--action-digest --action-digest-limit N] [--prefix-redundancy] " +
             "[--out artifacts/g5/R1]");
 
@@ -153,8 +162,55 @@ internal static class G5Probe
     /// <summary>本轮是否收集 prefix-redundancy 的 would_change。</summary>
     private static bool _collectPrefix;
 
-    /// <summary>本轮是否生成动作观测（--action-digest / --action-hash 都需要）。</summary>
+    /// <summary>本轮是否生成动作观测（--action-digest / --action-hash / --behavior-hash 都需要）。</summary>
     private static bool _collectActionObservation;
+
+    /// <summary>列条件表（--conditions 读到列格式时自动装载；null = 层表模式）。</summary>
+    private static G5ColumnTableSet? _columnTable;
+
+    /// <summary>本轮是否收集列规则统计（--column-stats）。</summary>
+    private static bool _collectColumnStats;
+
+    /// <summary>本轮列统计的代号（线程缓存跨轮复用时要靠它区分新旧）。</summary>
+    private static int _columnStatsRun;
+
+    /// <summary>本轮所有工作线程的列统计实例（单线程合并）。</summary>
+    private static ConcurrentBag<G5ColumnStats>? _columnStatsCollectors;
+
+    [ThreadStatic]
+    private static G5ColumnStats? _threadColumnStats;
+
+    [ThreadStatic]
+    private static int _threadColumnStatsRun;
+
+    /// <summary>镜像 Solve 的列统计（单独一份；主列由两份相加）。</summary>
+    private static ConcurrentBag<G5ColumnStats>? _mirrorColumnStatsCollectors;
+
+    [ThreadStatic]
+    private static G5ColumnStats? _threadMirrorColumnStats;
+
+    [ThreadStatic]
+    private static int _threadMirrorColumnStatsRun;
+
+    /// <summary>本轮是否算行为摘要（--behavior-hash / --behavior-diff）。</summary>
+    private static bool _collectBehaviorHash;
+
+    /// <summary>双表对比的基准（R184 层表）；null = 不比。</summary>
+    private static G5ConditionSet? _baselineSet;
+
+    /// <summary>双表对比最多导出多少条差异（--behavior-diff N）。</summary>
+    private static int _behaviorDiffLimit;
+
+    /// <summary>差异行（主线程写文件）。</summary>
+    private static List<string>? _behaviorDiffs;
+
+    /// <summary>镜像 Solve 的动作观测（--behavior-hash 要算镜像行为时用）。</summary>
+    [ThreadStatic]
+    private static G5ActionObservation? _threadMirrorObservation;
+
+    /// <summary>双表对比里基准 Solve 的动作观测。</summary>
+    [ThreadStatic]
+    private static G5ActionObservation? _threadBaselineObservation;
 
     [ThreadStatic]
     private static G5ActionObservation? _threadObservation;
@@ -173,10 +229,13 @@ internal static class G5Probe
             }
 
             if (options.RulesHit || options.ActionDigest ||
-                options.ActionHash || options.PrefixRedundancy)
+                options.ActionHash || options.PrefixRedundancy ||
+                options.BehaviorHash || options.BehaviorDiff > 0 ||
+                options.ColumnStats)
             {
                 Console.WriteLine(
-                    "--rules-hit / --action-digest / --action-hash / --prefix-redundancy " +
+                    "--rules-hit / --action-digest / --action-hash / --behavior-hash / " +
+                    "--behavior-diff / --column-stats / --prefix-redundancy " +
                     "只支持批量模式（--file），--shape 模式不能用。");
 
                 return 1;
@@ -187,7 +246,11 @@ internal static class G5Probe
 
         _collectRuleStats = options.RulesHit || options.PrefixRedundancy;
         _collectPrefix = options.PrefixRedundancy;
-        _collectActionObservation = options.ActionDigest || options.ActionHash;
+        _collectBehaviorHash = options.BehaviorHash || options.BehaviorDiff > 0;
+        _collectActionObservation =
+            options.ActionDigest || options.ActionHash || _collectBehaviorHash;
+        _behaviorDiffLimit = Math.Max(0, options.BehaviorDiff);
+        _behaviorDiffs = _behaviorDiffLimit > 0 ? new List<string>() : null;
         _ruleStatsRun++;
         _ruleStatsCollectors = _collectRuleStats
             ? new ConcurrentBag<G5RuleStats>()
@@ -226,7 +289,69 @@ internal static class G5Probe
 
         string conditionsPath = ResolveConditions(options, outDir);
 
-        G5ConditionSet set = G5ConditionSet.Load(conditionsPath);
+        string conditionsJson = File.ReadAllText(conditionsPath, System.Text.Encoding.UTF8);
+
+        /*
+         * 表类型：--table 显式指定，否则按 JSON 内容自动识别（有 tables / schema 前缀 ⇒ 列表）。
+         * 列条件表模式需要一份层表来提供 denyRules / default / S1S2（列表不携带这些）。
+         */
+        bool columnMode = options.Table switch
+        {
+            "column" => true,
+            "layer" => false,
+            _ => G5ColumnTableSet.LooksLikeColumnTable(conditionsJson)
+        };
+
+        G5ConditionSet set;
+        string layerConditionsPath = string.Empty;
+
+        if (columnMode)
+        {
+            _columnTable = G5ColumnTableSet.Parse(conditionsJson, options.ColumnEval);
+            layerConditionsPath = ResolveLayerTable(options, _columnTable);
+
+            set = layerConditionsPath.Length == 0
+                ? G5ConditionSet.Parse("{}")
+                : G5ConditionSet.Load(layerConditionsPath);
+
+            Console.WriteLine(
+                $"列条件表：{_columnTable.DescribeScale()}（后端 {_columnTable.Mode}）");
+
+            if (layerConditionsPath.Length == 0)
+            {
+                Console.WriteLine(
+                    "警告：没有层表（--layer-table），denyRules / default / S1S2 全部按空处理。");
+            }
+            else
+            {
+                Console.WriteLine($"层表（denyRules / default 来源）：{layerConditionsPath}");
+            }
+        }
+        else
+        {
+            _columnTable = null;
+            set = G5ConditionSet.Parse(conditionsJson);
+
+            if (options.ColumnStats)
+            {
+                Console.WriteLine("--column-stats 只支持列条件表模式（--conditions 给列表 / --table column）。");
+                return 1;
+            }
+
+            if (options.BehaviorDiff > 0)
+            {
+                Console.WriteLine("--behavior-diff 需要列条件表（--conditions 给列表 / --table column）。");
+                return 1;
+            }
+
+            if (options.ColumnEval != G5ColumnEvalMode.Direct)
+            {
+                Console.WriteLine("--column-eval 只支持列条件表模式（层表模式忽略）。");
+            }
+        }
+
+        // 双表对比的基准（层表）；只有列条件表模式才有意义。
+        _baselineSet = columnMode && options.BehaviorDiff > 0 ? set : null;
 
         // 半边白名单：数据目录里的 halves.bin（有就用，没有就 I3/I4 判不了）。
         HalfWhitelist? halves = LoadHalves(options.File);
@@ -241,8 +366,29 @@ internal static class G5Probe
             File.Copy(conditionsPath, artifactConditions, overwrite: true);
         }
 
+        if (columnMode && layerConditionsPath.Length > 0)
+        {
+            string artifactLayer = Path.Combine(outDir, "layer-conditions.json");
 
-        IReadOnlyList<string> warnings = G5PredicateEvaluator.Validate(set);
+            if (!SamePath(layerConditionsPath, artifactLayer))
+            {
+                File.Copy(layerConditionsPath, artifactLayer, overwrite: true);
+            }
+        }
+
+        IReadOnlyList<string> warnings = G5PredicateEvaluator
+            .Validate(set)
+            .Concat(_columnTable?.Warnings ?? Array.Empty<string>())
+            .ToArray();
+
+        _collectColumnStats = options.ColumnStats;
+        _columnStatsRun++;
+        _columnStatsCollectors = _collectColumnStats
+            ? new ConcurrentBag<G5ColumnStats>()
+            : null;
+        _mirrorColumnStatsCollectors = _collectColumnStats
+            ? new ConcurrentBag<G5ColumnStats>()
+            : null;
 
         var stats = new Stats();
 
@@ -356,6 +502,16 @@ internal static class G5Probe
         ulong actionHash = ActionHashSeed;
         long actionHashCount = 0;
 
+        // 行为哈希（只含行为，不含位置）：主记录 + 跑过镜像时的镜像记录。
+        ulong behaviorHash = ActionHashSeed;
+        long behaviorHashCount = 0;
+
+        // 双表对比：基准（层表）一侧的行为哈希。
+        ulong baselineHash = ActionHashSeed;
+        long baselineHashCount = 0;
+        long behaviorComparisons = 0;
+        long behaviorMismatches = 0;
+
         long lastProgressIndex = 0;
 
         TimeSpan lastProgressAt = TimeSpan.Zero;
@@ -457,6 +613,42 @@ internal static class G5Probe
                         actionHash, mergedRow.Value, mergedRow.ActionDigest);
                     actionHashCount++;
                 }
+
+                if (_collectBehaviorHash)
+                {
+                    behaviorHash = FeedActionHash(
+                        behaviorHash, mergedRow.Value, mergedRow.BehaviorDigest);
+                    behaviorHashCount++;
+
+                    if (mergedRow.MirrorBehaviorRan && _baselineSet is null)
+                    {
+                        // 双表对比模式下只哈希主记录（基准算的是同一条记录），
+                        // 这样 count / baseline_count 同口径、可直接比。
+                        behaviorHash = FeedActionHash(
+                            behaviorHash, mergedRow.Value, mergedRow.MirrorBehaviorDigest);
+                        behaviorHashCount++;
+                    }
+                }
+
+                if (_baselineSet is not null)
+                {
+                    baselineHash = FeedActionHash(
+                        baselineHash, mergedRow.Value, mergedRow.BaselineBehaviorDigest);
+                    baselineHashCount++;
+                    behaviorComparisons++;
+
+                    if (mergedRow.BehaviorDiff is { Length: > 0 } diff &&
+                        _behaviorDiffs is not null &&
+                        _behaviorDiffs.Count < _behaviorDiffLimit)
+                    {
+                        _behaviorDiffs.Add(diff);
+                    }
+
+                    if (mergedRow.BehaviorDigest != mergedRow.BaselineBehaviorDigest)
+                    {
+                        behaviorMismatches++;
+                    }
+                }
             }
 
             index += count;
@@ -524,6 +716,81 @@ internal static class G5Probe
                 $"hash 0x{actionHash:X16}）");
         }
 
+        if (_collectBehaviorHash)
+        {
+            string behaviorHashPath = Path.Combine(outDir, "behavior.hash");
+
+            var builder = new StringBuilder();
+
+            builder.Append("count ")
+                .Append(behaviorHashCount.ToString(CultureInfo.InvariantCulture))
+                .Append('\n');
+            builder.Append("hash  0x")
+                .Append(behaviorHash.ToString("X16", CultureInfo.InvariantCulture))
+                .Append('\n');
+            builder.Append("seed  0x")
+                .Append(ActionHashSeed.ToString("X16", CultureInfo.InvariantCulture))
+                .Append('\n');
+
+            if (_baselineSet is not null)
+            {
+                builder.Append("baseline_count ")
+                    .Append(baselineHashCount.ToString(CultureInfo.InvariantCulture))
+                    .Append('\n');
+                builder.Append("baseline_hash  0x")
+                    .Append(baselineHash.ToString("X16", CultureInfo.InvariantCulture))
+                    .Append('\n');
+                builder.Append("comparisons ")
+                    .Append(behaviorComparisons.ToString(CultureInfo.InvariantCulture))
+                    .Append('\n');
+                builder.Append("mismatches ")
+                    .Append(behaviorMismatches.ToString(CultureInfo.InvariantCulture))
+                    .Append('\n');
+
+                if (_columnTable is not null)
+                {
+                    builder.Append("column_eval ").Append(_columnTable.Mode).Append('\n');
+                    builder.Append("column_table ").Append(_columnTable.Name).Append('\n');
+                }
+            }
+
+            File.WriteAllText(behaviorHashPath, builder.ToString(), Utf8NoBom);
+
+            Console.WriteLine(
+                $"行为哈希：{behaviorHashPath}（count {behaviorHashCount:N0}；" +
+                $"hash 0x{behaviorHash:X16}）");
+
+            if (_baselineSet is not null)
+            {
+                Console.WriteLine(
+                    $"基准行为哈希（层表）：count {baselineHashCount:N0}；" +
+                    $"hash 0x{baselineHash:X16}；不一致 {behaviorMismatches:N0} / " +
+                    $"{behaviorComparisons:N0}");
+            }
+        }
+
+        if (_behaviorDiffs is not null)
+        {
+            string diffPath = Path.Combine(outDir, "behavior-diff.tsv");
+
+            var builder = new StringBuilder();
+
+            builder.Append(
+                "index\tshort_code\thex\toutcome\titeration\trank\tstage\t" +
+                "layer_masks\tcolumn_masks\tlayer_hits\tcolumn_hits\n");
+
+            foreach (string diff in _behaviorDiffs)
+            {
+                builder.Append(diff).Append('\n');
+            }
+
+            File.WriteAllText(diffPath, builder.ToString(), Utf8NoBom);
+
+            Console.WriteLine(
+                $"行为差异：{diffPath}（{_behaviorDiffs.Count:N0} 条，上限 " +
+                $"{_behaviorDiffLimit:N0}；总不一致 {behaviorMismatches:N0}）");
+        }
+
         double seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.001);
 
         long allocatedBytes = GC.GetTotalAllocatedBytes(precise: false) - allocatedBefore;
@@ -587,7 +854,8 @@ internal static class G5Probe
             FailureBinCount = failureBinCount,
             Gen0 = GC.CollectionCount(0) - gen0Before,
             Gen1 = GC.CollectionCount(1) - gen1Before,
-            Gen2 = GC.CollectionCount(2) - gen2Before
+            Gen2 = GC.CollectionCount(2) - gen2Before,
+            ColumnScale = _columnTable?.DescribeScale() ?? string.Empty
         };
 
         WriteRunLog(report);
@@ -625,6 +893,30 @@ internal static class G5Probe
                     : _mirrorRuleStatsCollectors);
 
             Console.WriteLine($"前缀冗余：{prefixPath}（{prefixRows:N0} 行）");
+        }
+
+        if (options.ColumnStats && _columnTable is not null && _columnStatsCollectors is not null)
+        {
+            string columnStatsPath = Path.Combine(outDir, "column-stats.tsv");
+
+            var merged = new G5ColumnStats();
+
+            foreach (G5ColumnStats collector in _columnStatsCollectors)
+            {
+                merged.MergeFrom(collector);
+            }
+
+            if (_mirrorColumnStatsCollectors is not null)
+            {
+                foreach (G5ColumnStats collector in _mirrorColumnStatsCollectors)
+                {
+                    merged.MergeFrom(collector);
+                }
+            }
+
+            int columnRows = WriteColumnStats(_columnTable, columnStatsPath, merged);
+
+            Console.WriteLine($"列级统计：{columnStatsPath}（{columnRows:N0} 行）");
         }
 
         if (options.ActionDigest)
@@ -731,6 +1023,38 @@ internal static class G5Probe
         return path;
     }
 
+    /// <summary>
+    /// 列条件表模式下的「层表」来源：<c>--layer-table</c> 优先，
+    /// 否则用列条件表 JSON 的 <c>source</c> 字段（存在才用）。
+    /// 层表只提供 denyRules / default / S1S2（列表不携带这些）。
+    /// </summary>
+    private static string ResolveLayerTable(Options options, G5ColumnTableSet table)
+    {
+        if (!string.IsNullOrEmpty(options.LayerTable))
+        {
+            string path = ResolvePath(options.LayerTable);
+
+            if (!File.Exists(path))
+            {
+                throw new FileNotFoundException($"找不到层表：{path}", path);
+            }
+
+            return path;
+        }
+
+        if (!string.IsNullOrEmpty(table.Source))
+        {
+            string candidate = ResolvePath(table.Source);
+
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return string.Empty;
+    }
+
     private static string ResolvePath(string path)
     {
         return Path.IsPathRooted(path)
@@ -781,6 +1105,21 @@ internal static class G5Probe
             observation.Reset();
         }
 
+        // 列规则统计：同样的「每线程一个实例、跑完合并」模式。
+        G5ColumnStats? columnStats = null;
+
+        if (_collectColumnStats && _columnTable is not null)
+        {
+            if (_threadColumnStats is null || _threadColumnStatsRun != _columnStatsRun)
+            {
+                _threadColumnStats = new G5ColumnStats();
+                _threadColumnStatsRun = _columnStatsRun;
+                _columnStatsCollectors?.Add(_threadColumnStats);
+            }
+
+            columnStats = _threadColumnStats;
+        }
+
         bool sampled = recordIndex % stride == 0;
 
         List<RuleHit>? ruleHits = sampled && collectRuleHits ? new List<RuleHit>() : null;
@@ -819,11 +1158,18 @@ internal static class G5Probe
             ruleHit: onRuleHit,
             layerDecision: onDecision,
             ruleStats: ruleStats,
-            actionObservation: observation);
+            actionObservation: observation,
+            columnTable: _columnTable,
+            columnStats: columnStats);
 
         // 摘要用第一次（诊断关闭）的结论 + 同一次求解的动作观测，保证逐条一致、可复现。
         ulong actionDigest = observation is not null
             ? ComputeActionDigest(verdict, observation)
+            : 0UL;
+
+        // 行为摘要：只含 outcome / iteration / rank / 每层拆掉的掩码 / 抬升动作 / 失败阶段。
+        ulong behaviorDigest = observation is not null && _collectBehaviorHash
+            ? ComputeBehaviorDigest(verdict, observation)
             : 0UL;
 
         bool failed = verdict.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
@@ -831,6 +1177,8 @@ internal static class G5Probe
         G5Verdict? mirrorVerdict = null;
         bool mirrorSame = false;
         bool failMirror = failed;
+        ulong mirrorBehaviorDigest = 0UL;
+        bool mirrorBehaviorRan = false;
 
         if (mirrorCheck)
         {
@@ -862,13 +1210,45 @@ internal static class G5Probe
                     mirrorStats = _threadMirrorRuleStats;
                 }
 
+                G5ColumnStats? mirrorColumnStats = null;
+
+                if (_collectColumnStats && _columnTable is not null)
+                {
+                    if (_threadMirrorColumnStats is null ||
+                        _threadMirrorColumnStatsRun != _columnStatsRun)
+                    {
+                        _threadMirrorColumnStats = new G5ColumnStats();
+                        _threadMirrorColumnStatsRun = _columnStatsRun;
+                        _mirrorColumnStatsCollectors?.Add(_threadMirrorColumnStats);
+                    }
+
+                    mirrorColumnStats = _threadMirrorColumnStats;
+                }
+
+                G5ActionObservation? mirrorObservation = null;
+
+                if (_collectBehaviorHash)
+                {
+                    mirrorObservation = _threadMirrorObservation ??= new G5ActionObservation();
+                    mirrorObservation.Reset();
+                }
+
                 G5Verdict evaluated = G5Evaluator.Shared.Solve(
                     mirror,
                     set,
                     _halves,
                     diagnostics: false,
                     fillMode: _fillMode,
-                    ruleStats: mirrorStats);
+                    ruleStats: mirrorStats,
+                    actionObservation: mirrorObservation,
+                    columnTable: _columnTable,
+                    columnStats: mirrorColumnStats);
+
+                if (mirrorObservation is not null)
+                {
+                    mirrorBehaviorDigest = ComputeBehaviorDigest(evaluated, mirrorObservation);
+                    mirrorBehaviorRan = true;
+                }
 
                 bool mirrorFailed =
                     evaluated.Outcome is G5Outcome.Failed or G5Outcome.Unsupported;
@@ -886,6 +1266,40 @@ internal static class G5Probe
 
                 mirrorVerdict = evaluated;
                 failMirror = mirrorFailed;
+            }
+        }
+
+        // 双表对比：同一图形用层表跑一遍，行为摘要逐条比对。
+        ulong baselineBehaviorDigest = 0UL;
+        string behaviorDiff = string.Empty;
+
+        if (_baselineSet is not null)
+        {
+            G5ActionObservation baselineObservation =
+                _threadBaselineObservation ??= new G5ActionObservation();
+
+            baselineObservation.Reset();
+
+            G5Verdict baselineVerdict = G5Evaluator.Shared.Solve(
+                document,
+                _baselineSet,
+                _halves,
+                diagnostics: false,
+                fillMode: _fillMode,
+                actionObservation: baselineObservation);
+
+            baselineBehaviorDigest = ComputeBehaviorDigest(baselineVerdict, baselineObservation);
+
+            if (baselineBehaviorDigest != behaviorDigest && _behaviorDiffLimit > 0)
+            {
+                behaviorDiff = DescribeBehaviorDiff(
+                    recordIndex,
+                    value,
+                    config,
+                    baselineVerdict,
+                    baselineObservation,
+                    verdict,
+                    observation);
             }
         }
 
@@ -924,7 +1338,12 @@ internal static class G5Probe
             failureVerdict,
             mirrorVerdict,
             mirrorCheck ? ShapeBridge.ToShortCode(value, config) : string.Empty,
-            actionDigest);
+            actionDigest,
+            behaviorDigest,
+            mirrorBehaviorDigest,
+            mirrorBehaviorRan,
+            baselineBehaviorDigest,
+            behaviorDiff);
     }
 
     private static DecisionSample BuildDecisions(
@@ -1280,6 +1699,12 @@ internal static class G5Probe
 
         builder.AppendLine("== 表规模 ==");
         builder.AppendLine(report.Set.DescribeScale());
+
+        if (report.ColumnScale.Length > 0)
+        {
+            builder.AppendLine(report.ColumnScale);
+        }
+
         builder.AppendLine();
 
         builder.AppendLine("== 谓词表（predicateBits 的位序）==");
@@ -1713,9 +2138,33 @@ internal static class G5Probe
             ? $"已按配置补齐：{naturalLayers} 层 → {options.ShapeLayers} 层"
             : null;
 
-        G5ConditionSet set = string.IsNullOrEmpty(options.Conditions)
-            ? G5ConditionSet.Baseline()
-            : G5ConditionSet.Load(options.Conditions);
+        G5ConditionSet set;
+        G5ColumnTableSet? columnTable = null;
+
+        if (string.IsNullOrEmpty(options.Conditions))
+        {
+            set = G5ConditionSet.Baseline();
+        }
+        else
+        {
+            string conditionsJson = File.ReadAllText(
+                ResolvePath(options.Conditions), System.Text.Encoding.UTF8);
+
+            if (G5ColumnTableSet.LooksLikeColumnTable(conditionsJson))
+            {
+                columnTable = G5ColumnTableSet.Parse(conditionsJson, options.ColumnEval);
+
+                string layerPath = ResolveLayerTable(options, columnTable);
+
+                set = layerPath.Length == 0
+                    ? G5ConditionSet.Parse("{}")
+                    : G5ConditionSet.Load(layerPath);
+            }
+            else
+            {
+                set = G5ConditionSet.Parse(conditionsJson);
+            }
+        }
 
         HalfWhitelist? halves = LoadHalves(
             string.IsNullOrEmpty(options.File) ? string.Empty : options.File);
@@ -1725,7 +2174,8 @@ internal static class G5Probe
             set,
             halves,
             fillMode: options.FillMode,
-            fillTrace: options.FillTrace);
+            fillTrace: options.FillTrace,
+            columnTable: columnTable);
 
         string text = DescribeSingle(code, parsed.Document, verdict, padNote);
 
@@ -2737,10 +3187,182 @@ internal static class G5Probe
         return Fnv1a64(buffer[..offset]);
     }
 
+    /// <summary>
+    /// 生成一条图形<b>行为</b>摘要（64 位 FNV-1a）。
+    ///
+    /// <para>只含行为：outcome、成功 iteration、rank、I2 每层实际拆掉的 4 位掩码（5 层）、
+    /// I4 抬升动作（outcome / 块数 / moves 滚动摘要）、失败阶段。
+    /// <b>不含</b>规则 order / 层号 / 命中位置 —— 层表与列表的位置编号不同，
+    /// 只有这些字段相同才能直接比哈希。</para>
+    /// </summary>
+    internal static ulong ComputeBehaviorDigest(G5Verdict verdict, G5ActionObservation observation)
+    {
+        Span<byte> buffer = stackalloc byte[48];
+        int offset = 0;
+
+        buffer[offset++] = OutcomeCode(verdict.Outcome);
+        buffer[offset++] = verdict.HitIteration is { } hit ? (byte)((int)hit + 1) : (byte)0;
+        buffer[offset++] = (byte)Math.Clamp(verdict.Rank, 0, 255);
+        buffer[offset++] = (byte)Math.Clamp(observation.LiftOutcome, 0, 255);
+
+        for (int layer = 0; layer < G5ActionObservation.MaxLayers; layer++)
+        {
+            buffer[offset++] = (byte)(observation.StripMask(layer) & 0xF);
+        }
+
+        buffer[offset++] = (byte)Math.Clamp(observation.LiftMoveCount, 0, 255);
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            buffer[offset..], observation.LiftMoveDigest);
+        offset += 8;
+
+        G5FailurePoint? failure = verdict.Failure;
+
+        // 失败阶段：iteration + stage 的文本摘要（层号 / 命中位置不算行为）。
+        buffer[offset++] = failure is null ? (byte)0 : (byte)((int)failure.Iteration + 1);
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            buffer[offset..], failure is null ? 0UL : HashText(failure.Stage));
+        offset += 8;
+
+        return Fnv1a64(buffer[..offset]);
+    }
+
+    /// <summary>
+    /// --behavior-diff 的一行：短代码 + 两种表逐层掩码 + 命中规则（便于定位第一处差异）。
+    /// 只在有差异且未达上限时调用（每次会重新建一次短代码）。
+    /// </summary>
+    private static string DescribeBehaviorDiff(
+        long index,
+        ulong value,
+        ShapeConfig config,
+        G5Verdict baseline,
+        G5ActionObservation baselineObservation,
+        G5Verdict candidate,
+        G5ActionObservation? candidateObservation)
+    {
+        var builder = new StringBuilder();
+
+        builder.Append(index.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(Tsv(ShapeBridge.ToShortCode(value, config))).Append('\t')
+            .Append(value.ToString("X16", CultureInfo.InvariantCulture)).Append('\t')
+            .Append(baseline.Outcome).Append('→').Append(candidate.Outcome).Append('\t')
+            .Append(DescribeIteration(baseline)).Append('→')
+            .Append(DescribeIteration(candidate)).Append('\t')
+            .Append(baseline.Rank.ToString(CultureInfo.InvariantCulture)).Append('→')
+            .Append(candidate.Rank.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(Tsv(DescribeStage(baseline))).Append('→')
+            .Append(Tsv(DescribeStage(candidate))).Append('\t')
+            .Append(DescribeMasks(baselineObservation)).Append('\t')
+            .Append(DescribeMasks(candidateObservation)).Append('\t')
+            .Append(Tsv(DescribeLayerHit(baseline))).Append('\t')
+            .Append(Tsv(DescribeColumnHit(candidate)));
+
+        return builder.ToString();
+    }
+
+    private static string DescribeIteration(G5Verdict verdict)
+    {
+        return verdict.HitIteration?.Name() ?? "-";
+    }
+
+    private static string DescribeStage(G5Verdict verdict)
+    {
+        return verdict.Failure is { } failure
+            ? failure.Iteration.Name() + ":" + failure.Stage
+            : "-";
+    }
+
+    /// <summary>逐层掩码（L4→L0，四位 0/1）。</summary>
+    private static string DescribeMasks(G5ActionObservation? observation)
+    {
+        if (observation is null)
+        {
+            return "-";
+        }
+
+        var parts = new List<string>(G5ActionObservation.MaxLayers);
+
+        for (int layer = G5ActionObservation.MaxLayers - 1; layer >= 0; layer--)
+        {
+            int mask = observation.StripMask(layer);
+
+            parts.Add("L" + layer.ToString(CultureInfo.InvariantCulture) + ":" +
+                      (mask & 8) / 8 + (mask & 4) / 4 + (mask & 2) / 2 + (mask & 1));
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    /// <summary>层表一侧命中的规则（层 + order + group）；失败时写失败阶段里的命中规则。</summary>
+    private static string DescribeLayerHit(G5Verdict verdict)
+    {
+        if (verdict.Failure is { } failure)
+        {
+            return failure.Iteration.Name() + ":" + failure.MatchedRule;
+        }
+
+        if (verdict.HitIteration != G5Iteration.I2 || verdict.HitLayer < 0 || _baselineSet is null)
+        {
+            return verdict.HitIteration?.Name() ?? "-";
+        }
+
+        G5LayerPlan plan = _baselineSet.Plan(G5Iteration.I2)
+            ?.LayerOrDefault(G5Evaluator.LayerKey(verdict.HitLayer))
+            ?? G5LayerPlan.Empty(G5Evaluator.LayerKey(verdict.HitLayer));
+
+        int position = verdict.HitRulePosition;
+
+        if (position <= 0 || position > plan.Rules.Count)
+        {
+            return "L" + verdict.HitLayer.ToString(CultureInfo.InvariantCulture) + ":default";
+        }
+
+        G5Rule rule = plan.Rules[position - 1];
+
+        return "L" + verdict.HitLayer.ToString(CultureInfo.InvariantCulture) +
+               "#" + rule.Order.ToString(CultureInfo.InvariantCulture) +
+               "(" + (rule.Group ?? "-") + ")";
+    }
+
+    /// <summary>列表一侧命中的规则（层 + 折叠规则 id）。</summary>
+    private static string DescribeColumnHit(G5Verdict verdict)
+    {
+        if (verdict.Failure is { } failure)
+        {
+            return failure.Iteration.Name() + ":" + failure.MatchedRule;
+        }
+
+        if (verdict.HitIteration != G5Iteration.I2 || verdict.HitLayer < 0 ||
+            _columnTable is null)
+        {
+            return verdict.HitIteration?.Name() ?? "-";
+        }
+
+        G5ColumnLayerPlan? plan = _columnTable.LayerPlan(verdict.HitLayer);
+
+        if (plan is null)
+        {
+            return "-";
+        }
+
+        foreach (G5ColumnGroup group in plan.Groups)
+        {
+            foreach (G5ColumnRow row in group.Rows)
+            {
+                if (row.Position == verdict.HitRulePosition)
+                {
+                    return row.Rule.Id;
+                }
+            }
+        }
+
+        return "L" + verdict.HitLayer.ToString(CultureInfo.InvariantCulture) + ":default";
+    }
+
     /// <summary>判定类别编码（与 EncodeVerdict 不同：AC / BC 分开）。</summary>
     private static byte OutcomeCode(G5Outcome outcome)
-    {
-        return outcome switch
+        => outcome switch
         {
             G5Outcome.AcHit => 1,
             G5Outcome.BcHit => 2,
@@ -2750,7 +3372,6 @@ internal static class G5Probe
             G5Outcome.Unsolvable => 6,
             _ => 0
         };
-    }
 
     private static ulong HashText(string text)
     {
@@ -3188,6 +3809,69 @@ internal static class G5Probe
             .Replace('\n', ' ');
     }
 
+    /// <summary>
+    /// 写 column-stats.tsv：每条列规则的 evaluated / hit / covered，
+    /// 以及该规则每个顶层谓词的 would_change（口径与 <c>--prefix-redundancy</c> 一致）。
+    ///
+    /// <para>折叠行（<c>columns: ["q1","q3"]</c>）只统计一次，<c>column</c> 列写
+    /// <c>q1+q3</c>；<c>source</c> 列带层号（列表里 order 只在层内有意义）。</para>
+    /// </summary>
+    private static int WriteColumnStats(
+        G5ColumnTableSet table,
+        string path,
+        G5ColumnStats stats)
+    {
+        var builder = new StringBuilder();
+
+        builder.Append(
+            "column\torder\tgroup\tsource\tevaluated\thit\tcovered\t" +
+            "pred_index\tpred_text\twould_change\n");
+
+        int rows = 0;
+
+        foreach (G5ColumnRule rule in table.Rules)
+        {
+            long evaluated = stats.Evaluated(rule.Id);
+            long hit = stats.Hit(rule.Id);
+            long covered = stats.Covered(rule.Id);
+
+            string head =
+                Tsv(rule.ColumnText) + '\t' +
+                rule.Order.ToString(CultureInfo.InvariantCulture) + '\t' +
+                Tsv(rule.Group) + '\t' +
+                Tsv(rule.Source) + '\t' +
+                evaluated.ToString(CultureInfo.InvariantCulture) + '\t' +
+                hit.ToString(CultureInfo.InvariantCulture) + '\t' +
+                covered.ToString(CultureInfo.InvariantCulture) + '\t';
+
+            if (rule.Conditions.Count == 0)
+            {
+                builder.Append(head)
+                    .Append("-1\t-\t")
+                    .Append(0.ToString(CultureInfo.InvariantCulture))
+                    .Append('\n');
+
+                rows++;
+                continue;
+            }
+
+            for (int index = 0; index < rule.Conditions.Count; index++)
+            {
+                builder.Append(head)
+                    .Append(index.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                    .Append(Tsv(rule.Conditions[index].Text)).Append('\t')
+                    .Append(stats.WouldChange(rule.Id, index).ToString(CultureInfo.InvariantCulture))
+                    .Append('\n');
+
+                rows++;
+            }
+        }
+
+        File.WriteAllText(path, builder.ToString(), Utf8NoBom);
+
+        return rows;
+    }
+
     #endregion
 
     private sealed class Row
@@ -3208,7 +3892,12 @@ internal static class G5Probe
             G5Verdict failureVerdict,
             G5Verdict? mirrorVerdict,
             string shortCode,
-            ulong actionDigest = 0UL)
+            ulong actionDigest = 0UL,
+            ulong behaviorDigest = 0UL,
+            ulong mirrorBehaviorDigest = 0UL,
+            bool mirrorBehaviorRan = false,
+            ulong baselineBehaviorDigest = 0UL,
+            string behaviorDiff = "")
         {
             Value = value;
             Document = document;
@@ -3226,6 +3915,11 @@ internal static class G5Probe
             MirrorVerdict = mirrorVerdict;
             ShortCode = shortCode;
             ActionDigest = actionDigest;
+            BehaviorDigest = behaviorDigest;
+            MirrorBehaviorDigest = mirrorBehaviorDigest;
+            MirrorBehaviorRan = mirrorBehaviorRan;
+            BaselineBehaviorDigest = baselineBehaviorDigest;
+            BehaviorDiff = behaviorDiff;
         }
 
         public ulong Value { get; }
@@ -3264,6 +3958,21 @@ internal static class G5Probe
 
         /// <summary>--action-digest 的 16 字节记录里的摘要本体（64 位）；未开启时为 0。</summary>
         public ulong ActionDigest { get; }
+
+        /// <summary>--behavior-hash 的行为摘要（不含规则位置 / 层号）；未开启时为 0。</summary>
+        public ulong BehaviorDigest { get; }
+
+        /// <summary>镜像那一次求解的行为摘要（没跑 / 镜像等于自身时为 0）。</summary>
+        public ulong MirrorBehaviorDigest { get; }
+
+        /// <summary>镜像行为摘要是否真的算过（--behavior-hash 时参与滚动哈希）。</summary>
+        public bool MirrorBehaviorRan { get; }
+
+        /// <summary>--behavior-diff 里基准（层表）的行为摘要。</summary>
+        public ulong BaselineBehaviorDigest { get; }
+
+        /// <summary>--behavior-diff 的差异行（只在有差异且未达上限时填）。</summary>
+        public string BehaviorDiff { get; }
     }
 
     private readonly record struct DecisionKey(ulong Key, byte Mask);
@@ -3447,6 +4156,9 @@ internal static class G5Probe
         public required int Gen1 { get; init; }
 
         public required int Gen2 { get; init; }
+
+        /// <summary>列条件表规模（层表模式为空）。</summary>
+        public string ColumnScale { get; init; } = string.Empty;
     }
 
     /// <summary>命令行参数。</summary>
@@ -3510,6 +4222,24 @@ internal static class G5Probe
         /// <summary>批量前缀冗余（写 prefix-redundancy.tsv）。</summary>
         public bool PrefixRedundancy { get; private init; }
 
+        /// <summary>表类型：auto = 按 JSON 内容识别；layer / column 强制。</summary>
+        public string Table { get; private init; } = "auto";
+
+        /// <summary>列条件表模式下提供 denyRules / default 的层表。</summary>
+        public string LayerTable { get; private init; } = string.Empty;
+
+        /// <summary>列条件表求值后端：direct / mirror。</summary>
+        public G5ColumnEvalMode ColumnEval { get; private init; } = G5ColumnEvalMode.Direct;
+
+        /// <summary>批量行为流式哈希（写 behavior.hash；不含规则位置）。</summary>
+        public bool BehaviorHash { get; private init; }
+
+        /// <summary>层表 vs 列表逐条行为对比，最多导出多少条差异（0 = 不比）。</summary>
+        public int BehaviorDiff { get; private init; }
+
+        /// <summary>批量列级统计（写 column-stats.tsv）。</summary>
+        public bool ColumnStats { get; private init; }
+
         public static Options Parse(string[] args, int start)
         {
             var options = new Options();
@@ -3539,6 +4269,12 @@ internal static class G5Probe
             long skip = 0;
             int threads = 0;
             int maxFailures = 2_000;
+            string table = "auto";
+            string layerTable = string.Empty;
+            string columnEval = "direct";
+            bool behaviorHash = false;
+            int behaviorDiff = 0;
+            bool columnStats = false;
 
             for (int index = start; index < args.Length; index++)
             {
@@ -3610,6 +4346,30 @@ internal static class G5Probe
 
                     case "--prefix-redundancy":
                         prefixRedundancy = true;
+                        break;
+
+                    case "--table":
+                        table = Next(name).Trim().ToLowerInvariant();
+                        break;
+
+                    case "--layer-table":
+                        layerTable = Next(name);
+                        break;
+
+                    case "--column-eval":
+                        columnEval = Next(name).Trim().ToLowerInvariant();
+                        break;
+
+                    case "--behavior-hash":
+                        behaviorHash = true;
+                        break;
+
+                    case "--behavior-diff":
+                        behaviorDiff = ParseInt(name, Next(name));
+                        break;
+
+                    case "--column-stats":
+                        columnStats = true;
                         break;
 
                     case "--out":
@@ -3701,6 +4461,25 @@ internal static class G5Probe
                     "--action-digest-limit 只能和 --action-digest 一起用。");
             }
 
+            if (table is not ("auto" or "layer" or "column"))
+            {
+                throw new FormatException(
+                    $"--table 只能是 auto / layer / column（当前 {table}）。");
+            }
+
+            G5ColumnEvalMode columnEvalMode = columnEval switch
+            {
+                "direct" => G5ColumnEvalMode.Direct,
+                "mirror" => G5ColumnEvalMode.Mirror,
+                _ => throw new FormatException(
+                    $"--column-eval 只能是 direct / mirror（当前 {columnEval}）。")
+            };
+
+            if (behaviorDiff < 0)
+            {
+                throw new FormatException($"--behavior-diff 必须 ≥ 0（当前 {behaviorDiff}）。");
+            }
+
             options = new Options
             {
                 File = file,
@@ -3732,7 +4511,13 @@ internal static class G5Probe
                 ActionDigest = actionDigest,
                 ActionDigestLimit = Math.Max(0, actionDigestLimit),
                 ActionHash = actionHash,
-                PrefixRedundancy = prefixRedundancy
+                PrefixRedundancy = prefixRedundancy,
+                Table = table,
+                LayerTable = layerTable,
+                ColumnEval = columnEvalMode,
+                BehaviorHash = behaviorHash,
+                BehaviorDiff = Math.Max(0, behaviorDiff),
+                ColumnStats = columnStats
             };
 
             return options;

@@ -394,6 +394,16 @@ public sealed class G5Evaluator
     /// <summary>无状态单例。</summary>
     public static G5Evaluator Shared { get; } = new();
 
+    /// <summary>
+    /// I2 的空层表：列条件表模式下如果没有给层表，driver 仍需要一个 plan 来取
+    /// <c>denyRules</c> / <c>default</c> / S1/S2（这里全空，等价于「没有 deny」）。
+    /// </summary>
+    private static readonly G5IterationPlan EmptyI2Plan = new(
+        G5Iteration.I2,
+        null,
+        null,
+        "列条件表模式：层表只提供 denyRules / default");
+
     /// <summary>按 I0 → I5 依次尝试，命中即返回（I0 的两个结论都直接结束）。</summary>
     public G5Verdict Solve(
         ShapeDocument document,
@@ -405,7 +415,9 @@ public sealed class G5Evaluator
         Action<G5LayerDecision>? layerDecision = null,
         bool fillTrace = false,
         G5RuleStats? ruleStats = null,
-        G5ActionObservation? actionObservation = null)
+        G5ActionObservation? actionObservation = null,
+        G5ColumnTableSet? columnTable = null,
+        G5ColumnStats? columnStats = null)
     {
         if (document.PartCount != 4)
         {
@@ -462,7 +474,12 @@ public sealed class G5Evaluator
                     break;
 
                 case G5Iteration.I2:
-                    if (plan is null || plan.IsBlank)
+                    /*
+                     * 两种后端：
+                     *   层表（默认）：plan 里必须真有 I2 的层表；
+                     *   列条件表：plan 只提供 denyRules / S1 / S2 / default，层扫描走列表。
+                     */
+                    if (columnTable is null && (plan is null || plan.IsBlank))
                     {
                         results.Add(G5IterationResult.NotImplemented(
                             iteration,
@@ -478,7 +495,7 @@ public sealed class G5Evaluator
 
                     result = EvaluateStripHybrid(
                         canonical,
-                        plan,
+                        plan ?? EmptyI2Plan,
                         predicates,
                         pre,
                         halves,
@@ -486,7 +503,9 @@ public sealed class G5Evaluator
                         ruleHit,
                         layerDecision,
                         ruleStats,
-                        actionObservation);
+                        actionObservation,
+                        columnTable,
+                        columnStats);
 
                     // 把「已拆集合」传给 I3 / I4（没拆过就是原图）。
                     strippedShape = result.StrippedShape ?? strippedShape;
@@ -1088,7 +1107,9 @@ public sealed class G5Evaluator
         Action<int, G5Rule>? ruleHit,
         Action<G5LayerDecision>? layerDecision,
         G5RuleStats? ruleStats = null,
-        G5ActionObservation? actionObservation = null)
+        G5ActionObservation? actionObservation = null,
+        G5ColumnTableSet? columnTable = null,
+        G5ColumnStats? columnStats = null)
     {
         int parts = document.PartCount;
 
@@ -1168,8 +1189,9 @@ public sealed class G5Evaluator
 
             G5KeyFacts facts = BuildFacts(pre, document, layer, enableSnapshot, supportOverride);
 
-            ChainHit chain = EvaluateChain(
-                layerPlan, facts, context, predicates, null, audit: true, stats: ruleStats);
+            ChainHit chain = columnTable is not null
+                ? columnTable.Evaluate(layer, context, columnStats)
+                : EvaluateChain(layerPlan, facts, context, predicates, null, audit: true, stats: ruleStats);
 
             layerDecision?.Invoke(new G5LayerDecision(
                 layer,
@@ -1531,8 +1553,11 @@ public sealed class G5Evaluator
     /// 连续的同名 <c>group</c> 规则算一组：组内全部求值、掩码并集，组是否继续看组内命中规则。</para>
     ///
     /// <para><c>reject</c> 仍然立即生效。</para>
+    ///
+    /// <para><b>列条件表</b>：<see cref="G5ColumnTableSet.Evaluate"/> 返回同一类型，
+    /// 所以 driver（enable 链 / 剪枝 / 逐层 AC / deny）对两种表完全共用。</para>
     /// </summary>
-    private sealed class ChainHit
+    internal sealed class ChainHit
     {
         public ChainHit(
             IReadOnlyList<(int Position, G5Rule Rule)> hits,

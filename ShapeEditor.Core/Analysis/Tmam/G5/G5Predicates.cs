@@ -104,6 +104,12 @@ public sealed class G5EvalContext
 ///   <description><c>at</c>=位置，<c>value</c>=<c>true</c>|<c>false</c>。越界层视为未拆。</description>
 /// </item>
 /// <item>
+///   <term><c>enable</c></term>
+///   <description><c>at</c>=位置（只取象限），<c>value</c>=<c>true</c>|<c>false</c>。
+///   读当前层的「上方已拆」位（<c>enable</c>），与 <c>stripped</c> 不同：
+///   <c>stripped</c> 问「这一格有没有被拆掉」，<c>enable</c> 问「这一格上方有没有被拆过」。</description>
+/// </item>
+/// <item>
 ///   <term><c>support</c></term>
 ///   <description><c>at</c>=位置，<c>flag</c>=<c>left</c>|<c>right</c>|<c>diagLeft</c>|<c>diagRight</c>，
 ///   <c>value</c>=<c>true</c>|<c>false</c>。需要预计算（I0 伪层不可用）。</description>
@@ -168,6 +174,10 @@ public sealed class G5PredicateEvaluator
 
             case "stripped":
                 ok = EvaluateStripped(definition, context, out value, out error);
+                break;
+
+            case "enable":
+                ok = EvaluateEnable(definition, context, out value, out error);
                 break;
 
             case "support":
@@ -443,6 +453,47 @@ public sealed class G5PredicateEvaluator
         foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
         {
             bool actual = context.IsStripped(layer, quadrant);
+
+            result = all ? result && actual == expected : result || actual == expected;
+        }
+
+        value = result;
+
+        return true;
+    }
+
+    /// <summary>
+    /// <c>enable</c> 谓词：读当前层的「上方已拆」位。
+    /// 注意与 <c>stripped</c> 的区别：<c>stripped</c> 问「这一格被拆掉了吗」，
+    /// <c>enable</c> 问「这一格上方（上一层）被拆过吗」。
+    /// </summary>
+    private static bool EvaluateEnable(
+        G5PredicateDef definition,
+        G5EvalContext context,
+        out bool value,
+        out string error)
+    {
+        value = false;
+
+        if (!TryParseAt(definition.Arg("at"), context, out _, out int part,
+                out bool allParts, out error))
+        {
+            return false;
+        }
+
+        if (!TryParseBool(definition.Arg("value", "true"), out bool expected, out error))
+        {
+            return false;
+        }
+
+        bool all = IsAll(definition, allParts);
+
+        bool result = all;
+
+        foreach (int quadrant in Quadrants(part, allParts, context.Shape.PartCount))
+        {
+            bool actual = quadrant >= 0 && quadrant < context.Enable.Length &&
+                          context.Enable[quadrant];
 
             result = all ? result && actual == expected : result || actual == expected;
         }
