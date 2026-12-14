@@ -1,0 +1,5544 @@
+{
+  "name": "G5-R182-pruned",
+  "baseVersion": "tmam-g5-v2",
+  "note": "R182: R181 minus duplicate C33-4 rule | 阶段B裁剪：删零命中规则 6 条、删冗余谓词 0 个",
+  "predicates": {
+    "P01": {
+      "kind": "support",
+      "args": {
+        "at": "L:q1",
+        "flag": "diagRight",
+        "value": "true"
+      },
+      "note": "标记4@q1"
+    },
+    "P02": {
+      "kind": "support",
+      "args": {
+        "at": "L:q3",
+        "flag": "diagLeft",
+        "value": "true"
+      },
+      "note": "标记3@q3"
+    },
+    "P03": {
+      "kind": "support",
+      "args": {
+        "at": "L:q1",
+        "flag": "right",
+        "value": "true"
+      },
+      "note": "标记2@q1"
+    },
+    "P04": {
+      "kind": "support",
+      "args": {
+        "at": "L:q3",
+        "flag": "left",
+        "value": "true"
+      },
+      "note": "标记1@q3"
+    },
+    "P05": {
+      "kind": "cellType",
+      "args": {
+        "at": "L:q1",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "同层 q1 不是晶体"
+    },
+    "P06": {
+      "kind": "cellType",
+      "args": {
+        "at": "L:q3",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "同层 q3 不是晶体"
+    },
+    "P07": {
+      "kind": "cellType",
+      "args": {
+        "at": "L-1:q2",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "下一层 q2 不是晶体"
+    },
+    "P08": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "right",
+        "value": "false"
+      },
+      "note": "标记2@q0 假"
+    },
+    "P09": {
+      "kind": "support",
+      "args": {
+        "at": "L:q2",
+        "flag": "left",
+        "value": "false"
+      },
+      "note": "标记1@q2 假"
+    },
+    "P10": {
+      "kind": "support",
+      "args": {
+        "at": "L:q1",
+        "flag": "right",
+        "value": "false"
+      },
+      "note": "标记2@q1 假"
+    },
+    "P11": {
+      "kind": "support",
+      "args": {
+        "at": "L:q3",
+        "flag": "left",
+        "value": "false"
+      },
+      "note": "标记1@q3 假"
+    },
+    "P12": {
+      "kind": "support",
+      "args": {
+        "at": "L:q2",
+        "flag": "right",
+        "value": "false"
+      },
+      "note": "标记2@q2 假"
+    },
+    "P13": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "left",
+        "value": "false"
+      },
+      "note": "标记1@q0 假"
+    },
+    "P17": {
+      "kind": "support",
+      "args": {
+        "at": "L:q2",
+        "flag": "right",
+        "value": "true"
+      },
+      "note": "标记2@q2 真"
+    },
+    "P18": {
+      "kind": "support",
+      "args": {
+        "at": "L:q2",
+        "flag": "left",
+        "value": "false"
+      },
+      "note": "标记1@q2 假"
+    },
+    "P19": {
+      "kind": "support",
+      "args": {
+        "at": "L:q2",
+        "flag": "left",
+        "value": "true"
+      },
+      "note": "标记1@q2 真"
+    },
+    "P20": {
+      "kind": "support",
+      "args": {
+        "at": "L:q2",
+        "flag": "right",
+        "value": "false"
+      },
+      "note": "标记2@q2 假"
+    },
+    "P14": {
+      "kind": "cellType",
+      "args": {
+        "at": "L-1:q1",
+        "value": "empty"
+      },
+      "negate": true,
+      "note": "q1 下方非空"
+    },
+    "P15": {
+      "kind": "cellType",
+      "args": {
+        "at": "L-1:q2",
+        "value": "empty"
+      },
+      "negate": true,
+      "note": "q2 下方非空"
+    },
+    "P16": {
+      "kind": "cellType",
+      "args": {
+        "at": "L-1:q3",
+        "value": "empty"
+      },
+      "negate": true,
+      "note": "q3 下方非空"
+    },
+    "P21": {
+      "kind": "support",
+      "args": {
+        "at": "L:q1",
+        "flag": "right",
+        "value": "true"
+      },
+      "note": "标记2@q1 真"
+    },
+    "P22": {
+      "kind": "support",
+      "args": {
+        "at": "L:q1",
+        "flag": "left",
+        "value": "false"
+      },
+      "note": "标记1@q1 假"
+    },
+    "P23": {
+      "kind": "support",
+      "args": {
+        "at": "L:q3",
+        "flag": "left",
+        "value": "true"
+      },
+      "note": "标记1@q3 真"
+    },
+    "P24": {
+      "kind": "support",
+      "args": {
+        "at": "L:q3",
+        "flag": "right",
+        "value": "false"
+      },
+      "note": "标记2@q3 假"
+    },
+    "P25": {
+      "kind": "cellType",
+      "args": {
+        "at": "L:q1",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "同层 q1 不是晶体（R12：C04-2 前提）"
+    },
+    "P26": {
+      "kind": "cellType",
+      "args": {
+        "at": "L:q3",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "同层 q3 不是晶体（R12：C04-2 前提）"
+    },
+    "P27": {
+      "kind": "support",
+      "args": {
+        "at": "L:q1",
+        "flag": "left",
+        "value": "true"
+      },
+      "note": "标记1@q1 真"
+    },
+    "P28": {
+      "kind": "support",
+      "args": {
+        "at": "L:q3",
+        "flag": "right",
+        "value": "true"
+      },
+      "note": "标记2@q3 真"
+    },
+    "P30": {
+      "kind": "cellType",
+      "args": {
+        "at": "L-1:q0",
+        "value": "empty"
+      },
+      "negate": true,
+      "note": "下一层 q0 非空"
+    },
+    "P31": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "left",
+        "value": "false"
+      },
+      "note": "标记1@q0 假"
+    },
+    "P32": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "right",
+        "value": "false"
+      },
+      "note": "标记2@q0 假"
+    },
+    "P33": {
+      "kind": "cellType",
+      "args": {
+        "at": "L:q0",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "同层 q0 不是晶体"
+    },
+    "P34": {
+      "kind": "cellType",
+      "args": {
+        "at": "L:q2",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "同层 q2 不是晶体"
+    },
+    "P35": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "diagRight",
+        "value": "false"
+      },
+      "note": "标记4@q0 假"
+    },
+    "P36": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "diagLeft",
+        "value": "false"
+      },
+      "note": "标记3@q0 假"
+    },
+    "P37": {
+      "kind": "cellType",
+      "args": {
+        "at": "L-1:q1",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "下层 q1 不是晶体"
+    },
+    "P38": {
+      "kind": "cellType",
+      "args": {
+        "at": "L-1:q3",
+        "value": "crystal"
+      },
+      "negate": true,
+      "note": "下层 q3 不是晶体"
+    },
+    "P39": {
+      "kind": "cellType",
+      "args": {
+        "at": "L+1:q0",
+        "value": "empty"
+      },
+      "negate": true,
+      "note": "上层 q0 非空"
+    },
+    "P40": {
+      "kind": "cellType",
+      "args": {
+        "at": "L+1:q0",
+        "value": "crystal"
+      },
+      "note": "上层 q0 是晶体"
+    },
+    "P41": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "left",
+        "value": "true"
+      },
+      "note": "标记1@q0 真"
+    },
+    "P42": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "right",
+        "value": "true"
+      },
+      "note": "标记2@q0 真"
+    },
+    "P43": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "diagLeft",
+        "value": "true"
+      },
+      "note": "本层 q0 的 标记3 = 真"
+    },
+    "P44": {
+      "kind": "support",
+      "args": {
+        "at": "L:q0",
+        "flag": "diagRight",
+        "value": "true"
+      },
+      "note": "本层 q0 的 标记4 = 真"
+    }
+  },
+  "iteration": {
+    "I0": {
+      "note": "简单图形（无晶体）：稳定 => 可做，不稳定 => 不可做"
+    },
+    "I1": {
+      "note": "初始可交换"
+    },
+    "I2": {
+      "note": "C00 六条 continue 并集 + C01a/C01b/C02 + C04 三条 OR；L1-L4 同表，L0 空",
+      "layers": {
+        "L4": {
+          "rules": [
+            {
+              "order": 1,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*.**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 空 + 上方拆（strip q1）"
+            },
+            {
+              "order": 2,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**.*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 空 + 上方拆（strip q2）"
+            },
+            {
+              "order": 3,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***.",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 空 + 上方拆（strip q3）"
+            },
+            {
+              "order": 4,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*P**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 顶针 + 上方拆（strip q1）"
+            },
+            {
+              "order": 5,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**P*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 顶针 + 上方拆（strip q2）"
+            },
+            {
+              "order": 6,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***P",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 顶针 + 上方拆（strip q3）"
+            },
+            {
+              "order": 7,
+              "group": "C04",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                "P08",
+                "P09",
+                "P14"
+              ],
+              "action": "strip:0100",
+              "note": "q1 普通 + 上方拆 + q0 标记2 假 + q2 标记1 假（strip q1）",
+              "continue": true
+            },
+            {
+              "order": 8,
+              "group": "C04",
+              "key": {
+                "types": "**T*",
+                "enable": "**1*"
+              },
+              "predicates": [
+                "P10",
+                "P11",
+                "P15"
+              ],
+              "action": "strip:0010",
+              "note": "q2 普通 + 上方拆 + q1 标记2 假 + q3 标记1 假（strip q2）",
+              "continue": true
+            },
+            {
+              "order": 9,
+              "group": "C04",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                "P12",
+                "P13",
+                "P16"
+              ],
+              "action": "strip:0001",
+              "note": "q3 普通 + 上方拆 + q2 标记2 假 + q0 标记1 假（strip q3）",
+              "continue": true
+            },
+            {
+              "order": 10,
+              "group": "C01a",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P01"
+              ],
+              "action": "strip:0111",
+              "note": "标记4@q1"
+            },
+            {
+              "order": 11,
+              "group": "C01b",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P02"
+              ],
+              "action": "strip:0111",
+              "note": "标记3@q3"
+            },
+            {
+              "order": 12,
+              "group": "C02",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P03",
+                "P04"
+              ],
+              "action": "strip:0111",
+              "note": "标记2@q1 + 标记1@q3"
+            },
+            {
+              "order": 13,
+              "group": "C07",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P17",
+                "P18"
+              ],
+              "action": "strip:0011",
+              "note": "C07-1：q2q3 普通 + 上方拆 + 标记2@q2 真 + 标记1@q2 假（拆 q2q3）"
+            },
+            {
+              "order": 14,
+              "group": "C07",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P19",
+                "P20"
+              ],
+              "action": "strip:0110",
+              "note": "C07-2：q1q2 普通 + 上方拆 + 标记1@q2 真 + 标记2@q2 假（拆 q1q2）"
+            },
+            {
+              "order": 15,
+              "group": "C58",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P42",
+                "P23",
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q1",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C58-1"
+            },
+            {
+              "order": 16,
+              "group": "C58",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P21",
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q3",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C58-2"
+            },
+            {
+              "order": 17,
+              "group": "C57",
+              "key": {
+                "types": "cTTT",
+                "enable": "****"
+              },
+              "predicates": [
+                "P42",
+                "P23",
+                {
+                  "at": "L1:q2",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C57-1"
+            },
+            {
+              "order": 18,
+              "group": "C57",
+              "key": {
+                "types": "cTTT",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P21",
+                {
+                  "at": "L1:q2",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C57-2"
+            },
+            {
+              "order": 19,
+              "group": "C59",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P42",
+                "P23",
+                {
+                  "at": "L1:q1",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q2",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "crystal",
+                  "negate": true
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L3:q1",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C59-1"
+            },
+            {
+              "order": 20,
+              "group": "C59",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P21",
+                {
+                  "at": "L1:q3",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q2",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "crystal",
+                  "negate": true
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L3:q3",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C59-2"
+            },
+            {
+              "order": 21,
+              "group": "C52",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P42",
+                "P23"
+              ],
+              "action": "strip:0010",
+              "note": "C52-1"
+            },
+            {
+              "order": 22,
+              "group": "C52",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P21"
+              ],
+              "action": "strip:0010",
+              "note": "C52-2"
+            },
+            {
+              "order": 25,
+              "group": "C09",
+              "key": {
+                "types": "cTT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P27",
+                "P21"
+              ],
+              "action": "strip:0110",
+              "note": "q0晶体 + q1q2普通 + 标记1&2@q1 真（拆 q1q2）"
+            },
+            {
+              "order": 26,
+              "group": "C09",
+              "key": {
+                "types": "c*TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P23",
+                "P28"
+              ],
+              "action": "strip:0011",
+              "note": "q0晶体 + q2q3普通 + 标记1&2@q3 真（拆 q2q3）"
+            },
+            {
+              "order": 27,
+              "group": "C11",
+              "key": {
+                "types": "cTTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                "P30",
+                "P31",
+                "P32"
+              ],
+              "action": "strip:0111",
+              "note": "C11：q0晶体 + q1q2q3普通 + 标记1&2@q2 真 + 下层q0非空（拆 q1q2q3）"
+            },
+            {
+              "group": "C53x",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                "P41",
+                "P42",
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C53x-1: C53-1 + q0 双支撑",
+              "order": 28
+            },
+            {
+              "group": "C53x",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                "P41",
+                "P42",
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C53x-2: C53-2 + q0 双支撑",
+              "order": 29
+            },
+            {
+              "order": 30,
+              "group": "C33",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L1:q1",
+                      "value": "empty",
+                      "negate": true
+                    },
+                    {
+                      "at": "L1:q0",
+                      "value": "empty",
+                      "negate": true
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L1:q1",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L2:q2",
+                          "value": "empty"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q1",
+                      "value": "pin",
+                      "negate": true
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "empty"
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L1:q3",
+                      "value": "empty"
+                    },
+                    {
+                      "at": "L3:q1",
+                      "value": "pin"
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C33-1"
+            },
+            {
+              "order": 31,
+              "group": "C33",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L1:q3",
+                      "value": "empty",
+                      "negate": true
+                    },
+                    {
+                      "at": "L1:q0",
+                      "value": "empty",
+                      "negate": true
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L1:q3",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L2:q2",
+                          "value": "empty"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q3",
+                      "value": "pin",
+                      "negate": true
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "empty"
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L1:q1",
+                      "value": "empty"
+                    },
+                    {
+                      "at": "L3:q3",
+                      "value": "pin"
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C33-2"
+            },
+            {
+              "order": 32,
+              "group": "C33",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C33-3"
+            },
+            {
+              "order": 33,
+              "group": "C33",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C33-4（C33-3 的 q1 镜像）"
+            },
+            {
+              "order": 34,
+              "group": "C55",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "crystal"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C55-1"
+            },
+            {
+              "order": 35,
+              "group": "C55",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "crystal"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C55-2"
+            },
+            {
+              "order": 36,
+              "group": "C54",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                {
+                  "at": "L2:q0",
+                  "value": "shape"
+                },
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L1:q1",
+                          "value": "empty",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "empty",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q1",
+                          "value": "empty"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q3",
+                      "value": "pin"
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "shape",
+                      "negate": true
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C54-1"
+            },
+            {
+              "order": 37,
+              "group": "C54",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                {
+                  "at": "L2:q0",
+                  "value": "shape"
+                },
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L1:q3",
+                          "value": "empty",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "empty",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q3",
+                          "value": "empty"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q1",
+                      "value": "pin"
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "shape",
+                      "negate": true
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C54-2"
+            },
+            {
+              "order": 38,
+              "group": "C53",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C53-1"
+            },
+            {
+              "order": 39,
+              "group": "C53",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C53-2"
+            },
+            {
+              "order": 40,
+              "group": "C45",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                "P41",
+                {
+                  "at": "L3:q0",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C45-1：拆 L4q3"
+            },
+            {
+              "order": 41,
+              "group": "C45",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty",
+                  "negate": true
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C45-2：拆 L4q1"
+            },
+            {
+              "order": 42,
+              "group": "C33",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C33-5"
+            },
+            {
+              "order": 43,
+              "group": "C33",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C33-6"
+            },
+            {
+              "order": 44,
+              "group": "C22",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "shape"
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q3",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q3",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0100",
+              "note": ""
+            },
+            {
+              "order": 45,
+              "group": "C22",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "shape"
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q1",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q1",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0001",
+              "note": ""
+            },
+            {
+              "order": 46,
+              "group": "C50",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "any": [
+                    {
+                      "at": "L2:q1",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q1",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C50-1"
+            },
+            {
+              "order": 47,
+              "group": "C50",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "any": [
+                    {
+                      "at": "L2:q3",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q3",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q0",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C50-2"
+            },
+            {
+              "order": 48,
+              "group": "C51",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C51-1"
+            },
+            {
+              "order": 49,
+              "group": "C51",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q2",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C51-2"
+            }
+          ],
+          "default": "keep"
+        },
+        "L3": {
+          "rules": [
+            {
+              "order": 1,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*.**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 空 + 上方拆（strip q1）"
+            },
+            {
+              "order": 2,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**.*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 空 + 上方拆（strip q2）"
+            },
+            {
+              "order": 3,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***.",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 空 + 上方拆（strip q3）"
+            },
+            {
+              "order": 4,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*P**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 顶针 + 上方拆（strip q1）"
+            },
+            {
+              "order": 5,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**P*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 顶针 + 上方拆（strip q2）"
+            },
+            {
+              "order": 6,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***P",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 顶针 + 上方拆（strip q3）"
+            },
+            {
+              "order": 7,
+              "group": "C04",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                "P08",
+                "P09",
+                "P14"
+              ],
+              "action": "strip:0100",
+              "note": "q1 普通 + 上方拆 + q0 标记2 假 + q2 标记1 假（strip q1）",
+              "continue": true
+            },
+            {
+              "order": 8,
+              "group": "C04",
+              "key": {
+                "types": "**T*",
+                "enable": "**1*"
+              },
+              "predicates": [
+                "P10",
+                "P11",
+                "P15",
+                {
+                  "at": "L2:q2",
+                  "value": "crystal",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0010",
+              "note": "q2 普通 + 上方拆 + q1 标记2 假 + q3 标记1 假（strip q2）",
+              "continue": true
+            },
+            {
+              "order": 9,
+              "group": "C04",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                "P12",
+                "P13",
+                "P16"
+              ],
+              "action": "strip:0001",
+              "note": "q3 普通 + 上方拆 + q2 标记2 假 + q0 标记1 假（strip q3）",
+              "continue": true
+            },
+            {
+              "order": 10,
+              "group": "C01a",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P01"
+              ],
+              "action": "strip:0111",
+              "note": "标记4@q1"
+            },
+            {
+              "order": 11,
+              "group": "C01b",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P02"
+              ],
+              "action": "strip:0111",
+              "note": "标记3@q3"
+            },
+            {
+              "order": 12,
+              "group": "C02",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P03",
+                "P04"
+              ],
+              "action": "strip:0111",
+              "note": "标记2@q1 + 标记1@q3"
+            },
+            {
+              "order": 13,
+              "group": "C07",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P17",
+                "P18"
+              ],
+              "action": "strip:0011",
+              "note": "C07-1：q2q3 普通 + 上方拆 + 标记2@q2 真 + 标记1@q2 假（拆 q2q3）"
+            },
+            {
+              "order": 14,
+              "group": "C07",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P19",
+                "P20"
+              ],
+              "action": "strip:0110",
+              "note": "C07-2：q1q2 普通 + 上方拆 + 标记1@q2 真 + 标记2@q2 假（拆 q1q2）"
+            },
+            {
+              "order": 15,
+              "group": "C08",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P21",
+                "P22"
+              ],
+              "action": "strip:0110",
+              "note": "C08-1：q1q2 普通 + 上方拆 + 标记2@q1 真 + 标记1@q1 假（拆 q1q2）"
+            },
+            {
+              "order": 16,
+              "group": "C08",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P23",
+                "P24"
+              ],
+              "action": "strip:0011",
+              "note": "C08-2：q2q3 普通 + 上方拆 + 标记1@q3 真 + 标记2@q3 假（拆 q2q3）"
+            },
+            {
+              "order": 17,
+              "group": "C09",
+              "key": {
+                "types": "cTT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P27",
+                "P21",
+                {
+                  "at": "L2:q2",
+                  "value": "crystal",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0110",
+              "note": "q0晶体 + q1q2普通 + 标记1&2@q1 真（拆 q1q2）"
+            },
+            {
+              "order": 18,
+              "group": "C09",
+              "key": {
+                "types": "c*TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P23",
+                "P28",
+                {
+                  "at": "L2:q2",
+                  "value": "crystal",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0011",
+              "note": "q0晶体 + q2q3普通 + 标记1&2@q3 真（拆 q2q3）"
+            },
+            {
+              "order": 19,
+              "group": "C11",
+              "key": {
+                "types": "cTTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                "P30"
+              ],
+              "action": "strip:0111",
+              "note": "C11：q0晶体 + q1q2q3普通 + 标记1&2@q2 真 + 下层q0非空（拆 q1q2q3）"
+            },
+            {
+              "order": 20,
+              "group": "C12",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P27",
+                "P21",
+                "P39",
+                {
+                  "at": "L2:q2",
+                  "value": "crystal",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0110",
+              "note": "q1q2 普通 + 上方拆 + 标记1&2@q1 均真 + 上层 q0 非空（拆 q1q2）"
+            },
+            {
+              "order": 21,
+              "group": "C12",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P23",
+                "P28",
+                "P39",
+                {
+                  "at": "L2:q2",
+                  "value": "crystal",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0011",
+              "note": "q2q3 普通 + 上方拆 + 标记1&2@q3 均真 + 上层 q0 非空（拆 q2q3）"
+            },
+            {
+              "order": 22,
+              "group": "C13",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                "P40"
+              ],
+              "action": "strip:0111",
+              "note": "q1q2q3 普通 + 上方拆 + 标记1&2@q2 均真 + 上层 q0 晶体（拆 q1q2q3）"
+            },
+            {
+              "order": 23,
+              "group": "C21",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                {
+                  "at": "L4:q1",
+                  "value": "empty",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0011",
+              "note": "q2q3 普通 + 标记1&2@q2 真 + L4q1 非空（拆 q2q3）"
+            },
+            {
+              "order": 24,
+              "group": "C21",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P19",
+                "P17",
+                {
+                  "at": "L4:q3",
+                  "value": "empty",
+                  "negate": true
+                }
+              ],
+              "action": "strip:0110",
+              "note": "q2q1 普通 + 标记1&2@q2 真 + L4q3 非空（拆 q2q1）"
+            },
+            {
+              "order": 25,
+              "group": "C34",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C34-1"
+            },
+            {
+              "order": 26,
+              "group": "C34",
+              "key": {
+                "types": "****",
+                "enable": "****"
+              },
+              "predicates": [
+                "P41",
+                "P42",
+                {
+                  "at": "L2:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L0:q0",
+                  "value": "empty"
+                },
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L2:q2",
+                  "value": "shape"
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C34-2"
+            }
+          ],
+          "default": "keep",
+          "denyRules": [
+            {
+              "order": 1,
+              "group": "D1",
+              "conditions": [
+                {
+                  "at": "L3:q2",
+                  "value": "stripped"
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L3:q1",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L3:q3",
+                      "value": "crystal"
+                    }
+                  ]
+                }
+              ],
+              "action": "deny:0010",
+              "note": "L3q2 是被拆的顶针、且左右有晶体 ⇒ 返还 L3q2 及其下方同列级联拆块"
+            }
+          ]
+        },
+        "L2": {
+          "rules": [
+            {
+              "order": 1,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*.**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 空 + 上方拆（strip q1）"
+            },
+            {
+              "order": 2,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**.*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 空 + 上方拆（strip q2）"
+            },
+            {
+              "order": 3,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***.",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 空 + 上方拆（strip q3）"
+            },
+            {
+              "order": 4,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*P**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 顶针 + 上方拆（strip q1）"
+            },
+            {
+              "order": 5,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**P*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 顶针 + 上方拆 + 同层 q1/q3 非晶体 + 下一层 q2 非晶体（strip q2）",
+              "predicates": [
+                {
+                  "at": "L1:q2",
+                  "value": "crystal",
+                  "negate": true
+                },
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L2:q1",
+                          "value": "crystal",
+                          "negate": true
+                        },
+                        {
+                          "at": "L2:q3",
+                          "value": "crystal",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "at": "L1:q2",
+                      "value": "shape"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "order": 6,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***P",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 顶针 + 上方拆（strip q3）"
+            },
+            {
+              "order": 7,
+              "group": "C04",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                "P08",
+                "P09",
+                "P14",
+                "P37"
+              ],
+              "action": "strip:0100",
+              "note": "q1 普通 + 上方拆 + q0 标记2 假 + q2 标记1 假（strip q1）",
+              "continue": true
+            },
+            {
+              "order": 8,
+              "group": "C04",
+              "key": {
+                "types": "**T*",
+                "enable": "**1*"
+              },
+              "predicates": [
+                {
+                  "any": [
+                    "P10",
+                    {
+                      "all": [
+                        "P27",
+                        "P21"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    "P11",
+                    {
+                      "all": [
+                        "P23",
+                        "P28"
+                      ]
+                    }
+                  ]
+                },
+                "P15",
+                "P25",
+                "P26",
+                "P07"
+              ],
+              "action": "strip:0010",
+              "note": "q2 普通 + 上方拆 + q1 标记2 假 + q3 标记1 假（strip q2）",
+              "continue": true
+            },
+            {
+              "order": 9,
+              "group": "C04",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                "P12",
+                "P13",
+                "P16",
+                "P38"
+              ],
+              "action": "strip:0001",
+              "note": "q3 普通 + 上方拆 + q2 标记2 假 + q0 标记1 假（strip q3）",
+              "continue": true
+            },
+            {
+              "order": 10,
+              "group": "C01a",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P01"
+              ],
+              "action": "strip:0111",
+              "note": "标记4@q1"
+            },
+            {
+              "order": 11,
+              "group": "C01b",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P02"
+              ],
+              "action": "strip:0111",
+              "note": "标记3@q3"
+            },
+            {
+              "order": 12,
+              "group": "C02",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P03",
+                "P04"
+              ],
+              "action": "strip:0111",
+              "note": "标记2@q1 + 标记1@q3"
+            },
+            {
+              "order": 13,
+              "group": "C07",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P17",
+                "P18",
+                "P31"
+              ],
+              "action": "strip:0011",
+              "note": "C07-1：q2q3 普通 + 上方拆 + 标记2@q2 真 + 标记1@q2 假（拆 q2q3）"
+            },
+            {
+              "order": 14,
+              "group": "C07",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P19",
+                "P20",
+                "P32"
+              ],
+              "action": "strip:0110",
+              "note": "C07-2：q1q2 普通 + 上方拆 + 标记1@q2 真 + 标记2@q2 假（拆 q1q2）"
+            },
+            {
+              "order": 15,
+              "group": "C08",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                "P21",
+                "P22",
+                "P35"
+              ],
+              "action": "strip:0110",
+              "note": "C08-1：q1q2 普通 + 上方拆 + 标记2@q1 真 + 标记1@q1 假（拆 q1q2）"
+            },
+            {
+              "order": 16,
+              "group": "C08",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                "P23",
+                "P24",
+                "P36"
+              ],
+              "action": "strip:0011",
+              "note": "C08-2：q2q3 普通 + 上方拆 + 标记1@q3 真 + 标记2@q3 假（拆 q2q3）"
+            },
+            {
+              "order": 17,
+              "group": "C37",
+              "key": {
+                "types": "**T*",
+                "enable": "**1*"
+              },
+              "predicates": [
+                "P41",
+                "P44",
+                {
+                  "at": "L0:q1",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0010",
+              "note": "C37-1：q2 上方已拆 ∧ 标记1&4@q0 ∧ L0q1=P ⇒ 拆 q2"
+            },
+            {
+              "order": 18,
+              "group": "C37",
+              "key": {
+                "types": "**T*",
+                "enable": "**1*"
+              },
+              "predicates": [
+                "P42",
+                "P43",
+                {
+                  "at": "L0:q3",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0010",
+              "note": "C37-2：q2 上方已拆 ∧ 标记2&3@q0 ∧ L0q3=P ⇒ 拆 q2"
+            },
+            {
+              "order": 19,
+              "group": "C36",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                "P41",
+                "P44",
+                {
+                  "at": "L0:q0",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C36-1"
+            },
+            {
+              "order": 20,
+              "group": "C36",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                "P42",
+                "P43",
+                {
+                  "at": "L0:q0",
+                  "value": "pin"
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C36-2"
+            },
+            {
+              "order": 21,
+              "group": "C41",
+              "key": {
+                "types": "**TT",
+                "enable": "**11"
+              },
+              "predicates": [
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q2",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0011",
+              "note": "C41-1：拆 L2q2q3"
+            },
+            {
+              "order": 22,
+              "group": "C41",
+              "key": {
+                "types": "*TT*",
+                "enable": "*11*"
+              },
+              "predicates": [
+                {
+                  "at": "L1:q0",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L1:q2",
+                  "value": "empty"
+                }
+              ],
+              "action": "strip:0110",
+              "note": "C41-2：拆 L2q2q1"
+            }
+          ],
+          "default": "keep"
+        },
+        "L1": {
+          "rules": [
+            {
+              "order": 1,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*.**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 空 + 上方拆（strip q1）"
+            },
+            {
+              "order": 2,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**.*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 空 + 上方拆（strip q2）"
+            },
+            {
+              "order": 3,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***.",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 空 + 上方拆（strip q3）"
+            },
+            {
+              "order": 4,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "*P**",
+                "enable": "*1**"
+              },
+              "action": "strip:0100",
+              "note": "q1 顶针 + 上方拆（strip q1）",
+              "predicates": [
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "crystal",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "crystal",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L4:q0",
+                          "value": "crystal"
+                        },
+                        {
+                          "at": "L4:q3",
+                          "value": "shape"
+                        },
+                        {
+                          "at": "L3:q3",
+                          "value": "empty"
+                        },
+                        {
+                          "any": [
+                            {
+                              "at": "L2:q3",
+                              "value": "shape"
+                            },
+                            {
+                              "at": "L2:q3",
+                              "value": "crystal"
+                            }
+                          ]
+                        },
+                        {
+                          "any": [
+                            {
+                              "at": "L2:q2",
+                              "value": "shape"
+                            },
+                            {
+                              "at": "L2:q2",
+                              "value": "crystal"
+                            }
+                          ]
+                        },
+                        {
+                          "any": [
+                            {
+                              "all": [
+                                {
+                                  "at": "L1:q3",
+                                  "value": "empty"
+                                },
+                                {
+                                  "at": "L1:q2",
+                                  "value": "empty",
+                                  "negate": true
+                                }
+                              ]
+                            },
+                            {
+                              "all": [
+                                {
+                                  "at": "L1:q3",
+                                  "value": "empty",
+                                  "negate": true
+                                },
+                                {
+                                  "at": "L1:q2",
+                                  "value": "empty"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "at": "L1:q0",
+                          "value": "empty",
+                          "negate": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "order": 5,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "**P*",
+                "enable": "**1*"
+              },
+              "action": "strip:0010",
+              "note": "q2 顶针 + 上方拆 + 同层 q1/q3 非晶体 + 下一层 q2 非晶体（strip q2）",
+              "predicates": [
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q1",
+                          "value": "crystal",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q3",
+                          "value": "crystal",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "at": "L0:q2",
+                      "value": "shape"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "order": 6,
+              "group": "C00",
+              "continue": true,
+              "key": {
+                "types": "***P",
+                "enable": "***1"
+              },
+              "action": "strip:0001",
+              "note": "q3 顶针 + 上方拆（strip q3）",
+              "predicates": [
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "crystal",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "crystal",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L4:q0",
+                          "value": "crystal"
+                        },
+                        {
+                          "at": "L4:q1",
+                          "value": "shape"
+                        },
+                        {
+                          "at": "L3:q1",
+                          "value": "empty"
+                        },
+                        {
+                          "any": [
+                            {
+                              "at": "L2:q1",
+                              "value": "shape"
+                            },
+                            {
+                              "at": "L2:q1",
+                              "value": "crystal"
+                            }
+                          ]
+                        },
+                        {
+                          "any": [
+                            {
+                              "at": "L2:q2",
+                              "value": "shape"
+                            },
+                            {
+                              "at": "L2:q2",
+                              "value": "crystal"
+                            }
+                          ]
+                        },
+                        {
+                          "any": [
+                            {
+                              "all": [
+                                {
+                                  "at": "L1:q1",
+                                  "value": "empty"
+                                },
+                                {
+                                  "at": "L1:q2",
+                                  "value": "empty",
+                                  "negate": true
+                                }
+                              ]
+                            },
+                            {
+                              "all": [
+                                {
+                                  "at": "L1:q1",
+                                  "value": "empty",
+                                  "negate": true
+                                },
+                                {
+                                  "at": "L1:q2",
+                                  "value": "empty"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "at": "L1:q0",
+                          "value": "empty",
+                          "negate": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "order": 7,
+              "group": "C04",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                "P08",
+                "P09",
+                "P14",
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "crystal",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "crystal",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "at": "L0:q1",
+                      "value": "shape"
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0100",
+              "note": "q1 普通 + 上方拆 + q0 标记2 假 + q2 标记1 假（strip q1）",
+              "continue": true
+            },
+            {
+              "order": 8,
+              "group": "C04",
+              "key": {
+                "types": "**T*",
+                "enable": "**1*"
+              },
+              "predicates": [
+                "P10",
+                "P11",
+                {
+                  "at": "L2:q1",
+                  "value": "crystal",
+                  "negate": true
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "crystal",
+                  "negate": true
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L0:q2",
+                      "value": "shape"
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q1",
+                          "value": "crystal",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q3",
+                          "value": "crystal",
+                          "negate": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0010",
+              "note": "q2 普通 + 上方拆 + q1 标记2 假 + q3 标记1 假 + q1/q3 非晶体（strip q2）",
+              "continue": true
+            },
+            {
+              "order": 9,
+              "group": "C04",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                "P12",
+                "P13",
+                "P16",
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q0",
+                          "value": "crystal",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "crystal",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "at": "L0:q3",
+                      "value": "shape"
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0001",
+              "note": "q3 普通 + 上方拆 + q2 标记2 假 + q0 标记1 假（strip q3）",
+              "continue": true
+            },
+            {
+              "order": 10,
+              "group": "C01a",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P01"
+              ],
+              "action": "strip:0111",
+              "note": "标记4@q1"
+            },
+            {
+              "order": 11,
+              "group": "C01b",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P02"
+              ],
+              "action": "strip:0111",
+              "note": "标记3@q3"
+            },
+            {
+              "order": 12,
+              "group": "C02",
+              "key": {
+                "types": "*TTT",
+                "enable": "*111"
+              },
+              "predicates": [
+                "P03",
+                "P04"
+              ],
+              "action": "strip:0111",
+              "note": "标记2@q1 + 标记1@q3"
+            }
+          ],
+          "default": "keep"
+        },
+        "L0": {
+          "rules": [
+            {
+              "order": 1,
+              "group": "C15",
+              "key": {
+                "types": "*P**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                {
+                  "any": [
+                    {
+                      "at": "L1:q2",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L3:q2",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L1:q0",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L2:q0",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L3:q0",
+                      "value": "crystal"
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C15-1 L0q1 顶针 + 上方 q0/q2 有晶体 -> strip q1"
+            },
+            {
+              "order": 2,
+              "group": "C15",
+              "key": {
+                "types": "***P",
+                "enable": "***1"
+              },
+              "predicates": [
+                {
+                  "any": [
+                    {
+                      "at": "L1:q2",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L3:q2",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L1:q0",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L2:q0",
+                      "value": "crystal"
+                    },
+                    {
+                      "at": "L3:q0",
+                      "value": "crystal"
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C15-2 L0q3 顶针 + 上方 q0/q2 有晶体 -> strip q3"
+            },
+            {
+              "order": 3,
+              "group": "C15",
+              "key": {
+                "types": "***T",
+                "enable": "***1"
+              },
+              "predicates": [
+                {
+                  "at": "L4:q0",
+                  "value": "crystal"
+                },
+                {
+                  "at": "L4:q1",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q1",
+                  "value": "empty"
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q1",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q1",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q2",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q1",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "empty",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q1",
+                          "value": "empty",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "empty"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0001",
+              "note": "C15-3 L0q3 普通 + q0/q1 链 -> strip q3"
+            },
+            {
+              "order": 4,
+              "group": "C15",
+              "key": {
+                "types": "*T**",
+                "enable": "*1**"
+              },
+              "predicates": [
+                {
+                  "at": "L4:q0",
+                  "value": "crystal"
+                },
+                {
+                  "at": "L4:q3",
+                  "value": "shape"
+                },
+                {
+                  "at": "L3:q3",
+                  "value": "empty"
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q3",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q3",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "at": "L2:q2",
+                      "value": "shape"
+                    },
+                    {
+                      "at": "L2:q2",
+                      "value": "crystal"
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q3",
+                          "value": "empty"
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "empty",
+                          "negate": true
+                        }
+                      ]
+                    },
+                    {
+                      "all": [
+                        {
+                          "at": "L1:q3",
+                          "value": "empty",
+                          "negate": true
+                        },
+                        {
+                          "at": "L1:q2",
+                          "value": "empty"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "action": "strip:0100",
+              "note": "C15-4 L0q1 普通 + q0/q3 链 -> strip q1"
+            }
+          ],
+          "default": "keep"
+        }
+      },
+      "slots": {
+        "S1": null,
+        "S2": null
+      }
+    },
+    "I3": {},
+    "I4": {
+      "note": "抬升表：C05a/C05b 抬 1 层（1to2），C06 抬 2 层（1to3）；C10 用 fillable 判侧邻空位，把 q0 基块抬 0to2 / 0to3；条件只看绝对层结构，C05/C06/C10 按顺序取第一条满足的",
+      "rules": [
+        {
+          "order": 1,
+          "group": "C56",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q1",
+              "value": "pin"
+            },
+            {
+              "at": "L2:q3",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q3",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C56-1"
+        },
+        {
+          "order": 2,
+          "group": "C56",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "pin"
+            },
+            {
+              "at": "L2:q1",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q1",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C56-2"
+        },
+        {
+          "order": 3,
+          "group": "C31m",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L3:q1",
+              "value": "crystal",
+              "negate": true
+            },
+            {
+              "at": "L3:q3",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L3:q3",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "合并 1+2：L0q0 → L3"
+        },
+        {
+          "order": 4,
+          "group": "C19-1",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "any": [
+                {
+                  "at": "L2:q1",
+                  "value": "pin"
+                },
+                {
+                  "at": "L2:q1",
+                  "value": "shape"
+                }
+              ]
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "L0q0 抬两层 + L2q1 抬一层（L2q3 不可填）"
+        },
+        {
+          "order": 5,
+          "group": "C19-2",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "any": [
+                {
+                  "at": "L2:q3",
+                  "value": "pin"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "shape"
+                }
+              ]
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "L0q0 抬两层 + L2q3 抬一层（L2q1 不可填）"
+        },
+        {
+          "order": 6,
+          "group": "C20",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "通用：L0q0 普通、上方两层空 ⇒ 抬两层"
+        },
+        {
+          "order": 7,
+          "group": "C14",
+          "conditions": [
+            {
+              "at": "L0:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q2",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q2",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q2",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C14-1 q1 两块抬 L1->L2"
+        },
+        {
+          "order": 8,
+          "group": "C14",
+          "conditions": [
+            {
+              "at": "L0:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q2",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "crystal",
+              "negate": true
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q2",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q2",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C14-3 q1 两块 L1->L2 + L2q1->L3"
+        },
+        {
+          "order": 9,
+          "group": "C14",
+          "conditions": [
+            {
+              "at": "L0:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q2",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q2",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q2",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C14-6 q3 两块抬 L1->L2"
+        },
+        {
+          "order": 10,
+          "group": "C14",
+          "conditions": [
+            {
+              "at": "L0:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q2",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "crystal",
+              "negate": true
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q2",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q2",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C14-8 q3 两块 L1->L2 + L2q3->L3"
+        },
+        {
+          "order": 11,
+          "group": "C16",
+          "conditions": [
+            {
+              "at": "L1:q2",
+              "value": "shape"
+            },
+            {
+              "any": [
+                {
+                  "at": "L2:q1",
+                  "value": "crystal"
+                },
+                {
+                  "at": "L2:q3",
+                  "value": "crystal"
+                }
+              ]
+            },
+            {
+              "at": "L2:q2",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q2",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C16：L1q2 普通 + L2q1/q3 有晶体 + L2q2 空 ⇒ L1q2 抬到 L2q2"
+        },
+        {
+          "order": 12,
+          "group": "C17-1b",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q1",
+              "value": "pin"
+            },
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              },
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C17-1b"
+        },
+        {
+          "order": 13,
+          "group": "C17-1a",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q1",
+              "value": "pin"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C17-1a"
+        },
+        {
+          "order": 14,
+          "group": "C17-2b",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q3",
+              "value": "pin"
+            },
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              },
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C17-2b"
+        },
+        {
+          "order": 15,
+          "group": "C17-2a",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q3",
+              "value": "pin"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C17-2a"
+        },
+        {
+          "order": 16,
+          "group": "C17-3",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q3",
+              "value": "pin"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L1:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C17-3"
+        },
+        {
+          "order": 17,
+          "group": "C17-4",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q1",
+              "value": "pin"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L1:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C17-4"
+        },
+        {
+          "order": 18,
+          "group": "C17-5",
+          "conditions": [
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "pin"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C17-5"
+        },
+        {
+          "order": 19,
+          "group": "C17-6",
+          "conditions": [
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "pin"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C17-6"
+        },
+        {
+          "order": 20,
+          "group": "C18",
+          "conditions": [
+            {
+              "at": "L0:q2",
+              "value": "shape"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q2",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "L0q2 是普通 ⇒ 抬两层到 L2"
+        },
+        {
+          "order": 21,
+          "group": "C31",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C31-1：L2q1=. ∧ L2q3 非空 ⇒ 抬 L1q1"
+        },
+        {
+          "order": 22,
+          "group": "C31",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C31-2：L2q3=. ∧ L2q1 非空 ⇒ 抬 L1q3"
+        },
+        {
+          "order": 23,
+          "group": "C32",
+          "conditions": [
+            {
+              "at": "L0:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L3:q0",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C32-1"
+        },
+        {
+          "order": 24,
+          "group": "C32",
+          "conditions": [
+            {
+              "at": "L0:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L3:q0",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C32-2"
+        },
+        {
+          "order": 25,
+          "group": "C32",
+          "conditions": [
+            {
+              "at": "L0:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q1",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C32-3"
+        },
+        {
+          "order": 26,
+          "group": "C32",
+          "conditions": [
+            {
+              "at": "L0:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "crystal",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q3",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C32-4"
+        },
+        {
+          "order": 27,
+          "group": "C42",
+          "conditions": [
+            {
+              "at": "L0:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q1",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C42-1"
+        },
+        {
+          "order": 28,
+          "group": "C42",
+          "conditions": [
+            {
+              "at": "L0:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q3",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C42-2"
+        },
+        {
+          "order": 29,
+          "group": "C35",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q1",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q1",
+              "value": "pin"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C35-1"
+        },
+        {
+          "order": 30,
+          "group": "C35",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q3",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q3",
+              "value": "pin"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C35-2"
+        },
+        {
+          "order": 31,
+          "group": "C49",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C49-1"
+        },
+        {
+          "order": 32,
+          "group": "C49",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C49-2"
+        },
+        {
+          "order": 33,
+          "group": "C38",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C38-1"
+        },
+        {
+          "order": 34,
+          "group": "C38",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              }
+            ]
+          },
+          "note": "C38-2"
+        },
+        {
+          "order": 35,
+          "group": "C48",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C48-1"
+        },
+        {
+          "order": 36,
+          "group": "C48",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C48-2"
+        },
+        {
+          "order": 37,
+          "group": "C47",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q1",
+              "value": "pin"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C47-1"
+        },
+        {
+          "order": 38,
+          "group": "C47",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q3",
+              "value": "pin"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C47-2"
+        },
+        {
+          "order": 39,
+          "group": "C46",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L0:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q0",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C46-3"
+        },
+        {
+          "order": 40,
+          "group": "C39",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C39-1（q1 侧空）"
+        },
+        {
+          "order": 41,
+          "group": "C39",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty"
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C39-2（q3 侧空）"
+        },
+        {
+          "order": 42,
+          "group": "C40",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q2",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L0:q3",
+              "value": "empty",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C40-1"
+        },
+        {
+          "order": 43,
+          "group": "C40",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q2",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L0:q1",
+              "value": "empty",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q0",
+                "to": "L3"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C40-2"
+        },
+        {
+          "order": 44,
+          "group": "C43",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L0:q0",
+              "value": "pin"
+            },
+            {
+              "at": "L2:q1",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q3",
+              "value": "empty",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C43-1"
+        },
+        {
+          "order": 45,
+          "group": "C43",
+          "conditions": [
+            {
+              "at": "L3:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L0:q0",
+              "value": "pin"
+            },
+            {
+              "at": "L2:q3",
+              "value": "pin"
+            },
+            {
+              "at": "L1:q3",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L1:q1",
+              "value": "empty",
+              "negate": true
+            },
+            {
+              "at": "L2:q1",
+              "value": "empty",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C43-2"
+        },
+        {
+          "order": 46,
+          "group": "C44",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q1",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q1",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q1",
+              "value": "pin"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q1",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q1",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C44-1"
+        },
+        {
+          "order": 47,
+          "group": "C44",
+          "conditions": [
+            {
+              "at": "L0:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L2:q0",
+              "value": "empty"
+            },
+            {
+              "at": "L3:q3",
+              "value": "empty"
+            },
+            {
+              "at": "L1:q0",
+              "value": "shape"
+            },
+            {
+              "at": "L1:q3",
+              "value": "shape"
+            },
+            {
+              "at": "L2:q3",
+              "value": "pin"
+            },
+            {
+              "at": "L3:q0",
+              "value": "empty",
+              "negate": true
+            }
+          ],
+          "action": {
+            "moves": [
+              {
+                "at": "L1:q0",
+                "to": "L2"
+              },
+              {
+                "at": "L1:q3",
+                "to": "L2"
+              },
+              {
+                "at": "L2:q3",
+                "to": "L3"
+              }
+            ]
+          },
+          "note": "C44-2"
+        }
+      ]
+    },
+    "I5": {}
+  }
+}
