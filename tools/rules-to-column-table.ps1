@@ -93,29 +93,31 @@ foreach ($line in $ruleLines) {
                 $value = [bool]$f.value
 
                 if ($flayer -eq $layer) {
-                    # 同层：进 key.enable
+                    # 同层：进 key.enable（引擎 enable = 上方每层都拆过的 AND）
                     $enableSet[$role] = $(if ($value) { '1' } else { '0' })
                 }
                 elseif ($flayer -gt $layer) {
-                    # 更高层：用 stripped 原子组合（any = 上面某层拆过；all negate = 都没拆）
+                    # 更高层：enable(Y) = AND_{y>Y} stripped(role, y)
+                    #   true  ⇒ all: 每层都 stripped
+                    #   false ⇒ any: 存在一层没 stripped（negate）
                     $atoms = @()
                     for ($y = $flayer + 1; $y -le 4; $y++) {
-                        $atoms += (Atom-Stripped $role $y $value)
+                        $atoms += (Atom-Stripped $role $y $true)
                     }
                     if ($atoms.Count -eq 0) {
-                        if (-not $value) { } # 恒真
-                        else { $bad = $true }
+                        if (-not $value) { $bad = $true } # 恒 true 却要求 false ⇒ 不可表达
                     }
                     elseif ($atoms.Count -eq 1) {
-                        [void]$conditions.Add($atoms[0])
+                        if ($value) { [void]$conditions.Add($atoms[0]) }
+                        else { [void]$conditions.Add((Atom-Stripped $role ($flayer + 1) $false)) }
                     }
                     elseif ($value) {
-                        [void]$conditions.Add([ordered]@{ any = $atoms })
+                        [void]$conditions.Add([ordered]@{ all = $atoms })
                     }
                     else {
                         $neg = @()
                         for ($y = $flayer + 1; $y -le 4; $y++) { $neg += (Atom-Stripped $role $y $false) }
-                        [void]$conditions.Add([ordered]@{ all = $neg })
+                        [void]$conditions.Add([ordered]@{ any = $neg })
                     }
                 }
                 else {

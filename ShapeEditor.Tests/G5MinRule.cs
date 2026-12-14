@@ -778,22 +778,25 @@ internal static class G5MinRule
 
         // 「上方已拆」：只保留规则自身层的那一位（= 引擎 key.enable 能表达的动态事实；
         // 更低层拿的是未来状态，表里写不出来，直接置 0 不参与候选）。
-        int packed = CollectMasks(canonical);
+        int packed = CollectMasks(canonical, out int seen);
 
         for (int role = 0; role < Roles; role++)
         {
             int quadrant = Quadrant(column, role);
-            bool above = false;
+
+            // 与引擎一致：enable 初值 true，只对「实际被评估过的层」逐层 &= 掩码位
+            // （空层、层初始化直接并入 hybrid 的顶层不参与），所以是 AND 不是 OR。
+            bool above = true;
 
             for (int layer = Layers - 1; layer >= 0; layer--)
             {
                 int index = TypeFeatures + SupportFeatures + role * Layers + layer;
 
-                values[index] = rowLayer == layer && above ? 1 : 0;
+                values[index] = layer >= rowLayer && above ? 1 : 0;
 
-                if (((packed >> (layer * 4)) & (1 << quadrant)) != 0)
+                if ((seen & (1 << layer)) != 0)
                 {
-                    above = true;
+                    above = above && ((packed >> (layer * 4)) & (1 << quadrant)) != 0;
                 }
             }
         }
@@ -842,6 +845,9 @@ internal static class G5MinRule
     [ThreadStatic]
     private static int _packedMasks;
 
+    [ThreadStatic]
+    private static int _seenLayers;
+
     private static readonly Action<G5LayerDecision> RecordMask = decision =>
     {
         int layer = decision.Layer;
@@ -851,12 +857,14 @@ internal static class G5MinRule
             return;
         }
 
+        _seenLayers |= 1 << layer;
         _packedMasks |= (decision.Mask & 0xF) << (layer * 4);
     };
 
-    private static int CollectMasks(ShapeDocument document)
+    private static int CollectMasks(ShapeDocument document, out int seen)
     {
         _packedMasks = 0;
+        _seenLayers = 0;
 
         G5Evaluator.Shared.Solve(
             document,
@@ -867,6 +875,7 @@ internal static class G5MinRule
             layerDecision: RecordMask,
             columnTable: _columnTable);
 
+        seen = _seenLayers;
         return _packedMasks;
     }
 
