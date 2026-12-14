@@ -52,6 +52,7 @@ internal static class G5MinRule
         string outDir = "artifacts/g5/rules";
         string conditions = "tables/conditions-columns-folded.json";
         string layerTable = "tables/conditions-r184.json";
+        string onlyGroup = string.Empty;
         int maxNegatives = 2_000_000;
         int maxConditions = 8;
 
@@ -72,6 +73,9 @@ internal static class G5MinRule
                         break;
                     case "--layer-table":
                         layerTable = Next(args, ref i);
+                        break;
+                    case "--group":
+                        onlyGroup = Next(args, ref i);
                         break;
                     case "--max-neg":
                         maxNegatives = ParseInt(Next(args, ref i), maxNegatives);
@@ -145,13 +149,25 @@ internal static class G5MinRule
         long unseparable = 0;
 
         var rules = new List<string>();
+        var featureRows = new List<string>();
         var unseparableRows = new List<string>();
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
+        var sizeMap = LoadGroupSizes(Path.Combine(spansDir, "group-sizes.tsv"));
+
         foreach (Group group in groups)
         {
-            long positives = CountLines(group.Positive);
-            long negatives = CountLines(group.Negative);
+            if (onlyGroup.Length > 0 && !string.Equals(group.Name, onlyGroup, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            long positives = sizeMap.TryGetValue(group.Name, out (long Pos, long Neg) size)
+                ? size.Pos
+                : CountLines(group.Positive);
+            long negatives = sizeMap.TryGetValue(group.Name, out size)
+                ? size.Neg
+                : CountLines(group.Negative);
 
             if (positives == 0 && negatives == 0)
             {
@@ -162,6 +178,7 @@ internal static class G5MinRule
             {
                 constantTrue++;
                 rules.Add(FormatRule(group, 1, "（恒真）本组全部要拆", positives, 0, 0));
+                featureRows.Add(FeatureJson(group, "constant-true", Array.Empty<int>(), Array.Empty<uint>()));
                 continue;
             }
 
@@ -171,7 +188,7 @@ internal static class G5MinRule
                 continue;
             }
 
-            Solve(group, positives, negatives, maxNegatives, maxConditions, rules, unseparableRows, ref separated, ref unseparable);
+            Solve(group, positives, negatives, maxNegatives, maxConditions, rules, featureRows, unseparableRows, ref separated, ref unseparable);
 
             Console.WriteLine(
                 $"  {group.Name}：正 {positives:N0} / 反 {negatives:N0} 处理完，用时 {watch.Elapsed.TotalMinutes:N1} 分钟");
@@ -181,6 +198,9 @@ internal static class G5MinRule
 
         string rulesPath = Path.Combine(outDir, "strip-rules.tsv");
         File.WriteAllLines(rulesPath, Prepend("group\trule\tconditions\tpositives\tnegatives_excluded\tconditions_used\tover_limit", rules), new UTF8Encoding(false));
+
+        string featuresPath = Path.Combine(outDir, "strip-rules.jsonl");
+        File.WriteAllLines(featuresPath, featureRows, new UTF8Encoding(false));
 
         string unseparablePath = Path.Combine(outDir, "unseparable.tsv");
         File.WriteAllLines(unseparablePath, Prepend("group\tshape\treason", unseparableRows), new UTF8Encoding(false));
@@ -203,71 +223,123 @@ internal static class G5MinRule
         int maxNegatives,
         int maxConditions,
         List<string> rules,
+        List<string> featureRows,
         List<string> unseparableRows,
         ref long separated,
         ref long unseparable)
     {
-        // ① 正例上的公共取值：每个特征一条候选条件
-        var allowed = new uint[FeatureCount];
-        Span<int> values = stackalloc int[FeatureCount];
-
+        // 读入本组样本：正例全量、反例按上限采样。最大组正例 7500 万 ≈ 600 MB。
+        var phaseWatch = System.Diagnostics.Stopwatch.StartNew();
+        var positiveList = new List<ulong>();
         foreach (ulong shape in ReadShapes(group.Positive))
         {
-            Extract(shape, group.Column, group.Layer, values);
-
-            for (int f = 0; f < FeatureCount; f++)
-            {
-                allowed[f] |= 1u << values[f];
-            }
+            positiveList.Add(shape);
         }
 
-        // ② 反例上每个特征能排除谁
-        int capacity = maxNegatives;
-        var exclusion = new ulong[FeatureCount][];
-        int words = (capacity + 63) / 64;
+        ulong[] positiveShapes = positiveList.ToArray();
+        positiveList.Clear();
+        Console.WriteLine($"    [{group.Name}] read-pos {positiveShapes.Length:N0} in {phaseWatch.Elapsed.TotalSeconds:N1}s");
 
-        for (int f = 0; f < FeatureCount; f++)
-        {
-            exclusion[f] = new ulong[words];
-        }
-
-        var examples = new List<ulong>(Math.Min(capacity, 1024));
-        int index = 0;
-
+        var negativeList = new List<ulong>();
         foreach (ulong shape in ReadShapes(group.Negative))
         {
-            if (index >= capacity)
+            if (negativeList.Count >= maxNegatives)
             {
                 break;
             }
 
-            Extract(shape, group.Column, group.Layer, values);
-
-            if (examples.Count < 64)
-            {
-                examples.Add(shape);
-            }
-
-            for (int f = 0; f < FeatureCount; f++)
-            {
-                if ((allowed[f] >> values[f] & 1u) == 0)
-                {
-                    exclusion[f][index >> 6] |= 1UL << (index & 63);
-                }
-            }
-
-            index++;
+            negativeList.Add(shape);
         }
 
-        int count = index;
+        ulong[] negativeShapes = negativeList.ToArray();
+        negativeList.Clear();
+        Console.WriteLine($"    [{group.Name}] read-neg {negativeShapes.Length:N0} in {phaseWatch.Elapsed.TotalSeconds:N1}s");
+
+        // ① 正例上的公共取值：每个特征一条候选条件（按线程局部数组汇总后合并）
+        var allowed = new uint[FeatureCount];
+        object gate = new();
+
+        Parallel.For(
+            0,
+            positiveShapes.Length,
+            () => new uint[FeatureCount],
+            (i, _, local) =>
+            {
+                Span<int> values = stackalloc int[FeatureCount];
+                Extract(positiveShapes[i], group.Column, group.Layer, values);
+
+                for (int f = 0; f < FeatureCount; f++)
+                {
+                    local[f] |= 1u << values[f];
+                }
+
+                return local;
+            },
+            local =>
+            {
+                lock (gate)
+                {
+                    for (int f = 0; f < FeatureCount; f++)
+                    {
+                        allowed[f] |= local[f];
+                    }
+                }
+            });
+
+        positiveShapes = Array.Empty<ulong>();
+        Console.WriteLine($"    [{group.Name}] allowed in {phaseWatch.Elapsed.TotalSeconds:N1}s");
+
+        // ② 反例上每个特征能排除谁：先并行求每条反例的特征值，再串行建位图
+        int count = negativeShapes.Length;
 
         if (count == 0)
         {
             return;
         }
 
+        var negativeValues = new byte[count * FeatureCount];
+
+        Parallel.For(
+            0,
+            count,
+            i =>
+            {
+                Span<int> values = stackalloc int[FeatureCount];
+                Extract(negativeShapes[i], group.Column, group.Layer, values);
+                int offset = i * FeatureCount;
+
+                for (int f = 0; f < FeatureCount; f++)
+                {
+                    negativeValues[offset + f] = (byte)values[f];
+                }
+            });
+
+        int words = (count + 63) / 64;
+        Console.WriteLine($"    [{group.Name}] neg-values in {phaseWatch.Elapsed.TotalSeconds:N1}s");
+        var exclusion = new ulong[FeatureCount][];
+
+        for (int f = 0; f < FeatureCount; f++)
+        {
+            exclusion[f] = new ulong[words];
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            int offset = i * FeatureCount;
+
+            for (int f = 0; f < FeatureCount; f++)
+            {
+                if (((allowed[f] >> negativeValues[offset + f]) & 1u) == 0)
+                {
+                    exclusion[f][i >> 6] |= 1UL << (i & 63);
+                }
+            }
+        }
+
+        Console.WriteLine($"    [{group.Name}] exclusion in {phaseWatch.Elapsed.TotalSeconds:N1}s");
+
         // ③ 贪心集合覆盖：每次挑排除最多「未覆盖反例」的特征
-        int fullWords = (count + 63) / 64;
+        int fullWords = words;
         var uncovered = new ulong[fullWords];
 
         for (int word = 0; word < fullWords; word++)
@@ -307,17 +379,23 @@ internal static class G5MinRule
             if (best < 0 || bestGain == 0)
             {
                 // 存在一个反例，它在所有特征上都落在正例取值范围内 ⇒ 不可分对。
-                ulong witness = FindUncovered(uncovered, group.Negative);
-                ulong partner = FindPartner(group.Positive, witness, group.Column, group.Layer);
-                string reason = partner == 0
-                    ? "特征不足：该反例在全部特征上都落在正例取值范围内"
-                    : string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"特征不足：与正例 {partner:x16} 在全部特征上取值相同");
+                int witnessIndex = -1;
+
+                for (int word = 0; word < fullWords && witnessIndex < 0; word++)
+                {
+                    if (uncovered[word] != 0)
+                    {
+                        witnessIndex = word * 64 + BitOperations.TrailingZeroCount(uncovered[word]);
+                    }
+                }
+
+                ulong witness = witnessIndex >= 0 && witnessIndex < negativeShapes.Length
+                    ? negativeShapes[witnessIndex]
+                    : 0UL;
 
                 unseparableRows.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{group.Name}\t{witness:x16}\t{reason}"));
+                    $"{group.Name}\t{witness:x16}\t特征不足：该反例在全部特征上都落在正例取值范围内"));
 
                 unseparable++;
                 return;
@@ -339,7 +417,6 @@ internal static class G5MinRule
 
             if (selected.Count >= maxConditions && remaining > 0)
             {
-                // 条件数超限：仍继续求解（记录下来），但打上标记。
                 break;
             }
         }
@@ -359,6 +436,7 @@ internal static class G5MinRule
 
         separated++;
         rules.Add(FormatRule(group, 1, $"({text})", positives, count, selected.Count));
+        featureRows.Add(FeatureJson(group, "conditions", selected.ToArray(), allowed));
     }
 
     /// <summary>找一个与反例特征值完全相同的正例（不可分对的可读证据）。</summary>
@@ -468,8 +546,87 @@ internal static class G5MinRule
         return string.Join(" 且 ", parts);
     }
 
-    private static string FormatRule(
-        Group group,
+    /// <summary>结构化输出一条规则（一行 JSON），供阶段 E 建表脚本消费。</summary>
+    private static string FeatureJson(Group group, string mode, int[] selected, uint[] allowed)
+    {
+        var builder = new StringBuilder();
+        builder.Append("{\"group\":\"").Append(group.Name)
+            .Append("\",\"column\":").Append(group.Column.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"layer\":").Append(group.Layer.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"type\":").Append(group.Type.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"mode\":\"").Append(mode)
+            .Append("\",\"features\":[");
+
+        for (int i = 0; i < selected.Length; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            int feature = selected[i];
+
+            if (feature < TypeFeatures)
+            {
+                int role = feature / Layers;
+                int layer = feature % Layers;
+
+                builder.Append("{\"kind\":\"type\",\"role\":\"").Append(RoleNames[role])
+                    .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"values\":[");
+
+                bool first = true;
+
+                for (int value = 0; value < 4; value++)
+                {
+                    if (((allowed[feature] >> value) & 1u) == 0)
+                    {
+                        continue;
+                    }
+
+                    if (!first)
+                    {
+                        builder.Append(',');
+                    }
+
+                    first = false;
+                    builder.Append('"').Append(TypeNames[value]).Append('"');
+                }
+
+                builder.Append("]}");
+            }
+            else if (feature < TypeFeatures + SupportFeatures)
+            {
+                int offset = feature - TypeFeatures;
+                int role = offset / (Layers * 4);
+                int rest = offset % (Layers * 4);
+                int layer = rest / 4;
+                int flag = rest % 4;
+
+                builder.Append("{\"kind\":\"support\",\"role\":\"").Append(RoleNames[role])
+                    .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"flag\":\"").Append(FlagNames[flag])
+                    .Append("\",\"value\":").Append((allowed[feature] & 1u) != 0 ? "true" : "false")
+                    .Append('}');
+            }
+            else
+            {
+                int offset = feature - TypeFeatures - SupportFeatures;
+                int role = offset / Layers;
+                int layer = offset % Layers;
+
+                builder.Append("{\"kind\":\"enable\",\"role\":\"").Append(RoleNames[role])
+                    .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"value\":").Append((allowed[feature] & 1u) != 0 ? "true" : "false")
+                    .Append('}');
+            }
+        }
+
+        builder.Append("]}");
+        return builder.ToString();
+    }
+
+    private static string FormatRule(        Group group,
         int rule,
         string conditions,
         long positives,
@@ -518,8 +675,40 @@ internal static class G5MinRule
         }
     }
 
-    private static long CountLines(string path)
+    /// <summary>从阶段 C 的 group-sizes.tsv 取各组的正/反例数，省掉再扫一遍大文件。</summary>
+    private static Dictionary<string, (long Pos, long Neg)> LoadGroupSizes(string path)
     {
+        var map = new Dictionary<string, (long Pos, long Neg)>();
+
+        if (!File.Exists(path))
+        {
+            return map;
+        }
+
+        foreach (string line in File.ReadLines(path, Encoding.UTF8))
+        {
+            if (line.Length == 0 || line.StartsWith("column", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string[] parts = line.Split('\t');
+
+            if (parts.Length < 5)
+            {
+                continue;
+            }
+
+            string key = $"{parts[0]}_{parts[1]}_t{parts[2]}";
+            long.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out long positive);
+            long.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out long negative);
+            map[key] = (positive, negative);
+        }
+
+        return map;
+    }
+
+    private static long CountLines(string path)    {
         if (!File.Exists(path))
         {
             return 0;
@@ -548,6 +737,10 @@ internal static class G5MinRule
     {
         values.Clear();
 
+        // canonical 旋转直接在 ulong 位层面做：最高晶体所在象限旋到 q0（与 G5Normalize 同口径）。
+        ulong canonicalValue = CanonicalizeValue(shape);
+        ShapeDocument canonical = ShapeBridge.ToDocument(canonicalValue, Config);
+
         for (int role = 0; role < Roles; role++)
         {
             int quadrant = Quadrant(column, role);
@@ -555,12 +748,11 @@ internal static class G5MinRule
             for (int layer = 0; layer < Layers; layer++)
             {
                 int index = layer * 4 + quadrant;
-                values[role * Layers + layer] = (int)((shape >> (index * 2)) & 3UL);
+                values[role * Layers + layer] = (int)((canonicalValue >> (index * 2)) & 3UL);
             }
         }
 
-        ShapeDocument document = ShapeBridge.ToDocument(shape, Config);
-        G5SupportFlags[,] supports = G5Precompute.ComputeSupports(document);
+        G5SupportFlags[,] supports = G5Precompute.ComputeSupports(canonical);
 
         for (int role = 0; role < Roles; role++)
         {
@@ -577,8 +769,9 @@ internal static class G5MinRule
             }
         }
 
-        // 「上方已拆」：从顶层往下滚，本层看的是比它更高的层有没有拆过这一列。
-        int packed = CollectMasks(document);
+        // 「上方已拆」：只保留规则自身层的那一位（= 引擎 key.enable 能表达的动态事实；
+        // 更低层拿的是未来状态，表里写不出来，直接置 0 不参与候选）。
+        int packed = CollectMasks(canonical);
 
         for (int role = 0; role < Roles; role++)
         {
@@ -587,7 +780,9 @@ internal static class G5MinRule
 
             for (int layer = Layers - 1; layer >= 0; layer--)
             {
-                values[TypeFeatures + SupportFeatures + role * Layers + layer] = above ? 1 : 0;
+                int index = TypeFeatures + SupportFeatures + role * Layers + layer;
+
+                values[index] = rowLayer == layer && above ? 1 : 0;
 
                 if (((packed >> (layer * 4)) & (1 << quadrant)) != 0)
                 {
@@ -595,6 +790,46 @@ internal static class G5MinRule
                 }
             }
         }
+    }
+
+    /// <summary>把图形旋到 canonical（最高晶体所在象限 → q0）：与 G5Normalize.ToCanonical 等价。</summary>
+    private static ulong CanonicalizeValue(ulong value)
+    {
+        int crystalPart = -1;
+
+        for (int layer = Layers - 1; layer >= 0 && crystalPart < 0; layer--)
+        {
+            for (int part = 0; part < 4; part++)
+            {
+                int index = layer * 4 + part;
+
+                if (((value >> (index * 2)) & 3UL) == 3UL)
+                {
+                    crystalPart = part;
+                    break;
+                }
+            }
+        }
+
+        if (crystalPart <= 0)
+        {
+            return value;
+        }
+
+        int rotation = 4 - crystalPart;
+        ulong result = 0;
+
+        for (int layer = 0; layer < Layers; layer++)
+        {
+            for (int part = 0; part < 4; part++)
+            {
+                int oldIndex = layer * 4 + part;
+                int newIndex = layer * 4 + ((part + rotation) & 3);
+                result |= ((value >> (oldIndex * 2)) & 3UL) << (newIndex * 2);
+            }
+        }
+
+        return result;
     }
 
     [ThreadStatic]

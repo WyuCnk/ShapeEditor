@@ -97,16 +97,24 @@ $EXE --g5 run --file <data> --table column --layer-table tables/conditions-r184.
 - 只裁 **continue=false** 且是组内 base row 的规则
 - 每条规则**最多删 1 个** `would_change=0` 的谓词（避免组内组合）
 
-产物：`out/conditions-columns-pruned1.json`（谓词 557 → **515**，规则数 160 不变）
+产物：`out/conditions-columns-pruned1.json` → 落到 `tables/conditions-columns-pruned.json`
+（谓词 557 → **515**，规则数 160 不变）
 
-复验（进行中/见后文）：
+复验（**全量 × 镜像，通过**）：
 ```powershell
 $EXE --g5 run --file <data> --table column --layer-table tables/conditions-r184.json `
-     --conditions out/conditions-columns-pruned1.json --mode full --fill fast `
+     --conditions tables/conditions-columns-pruned.json --mode full --fill fast `
      --mirror-check --behavior-hash --threads 8 --out out/bh-col-pruned1-full
 ```
 
-> 判据同 T1：`failEither = 0` 且 `behavior.hash` 仍是 `0xA76533375732CB5E`。
+| 项 | 值 |
+|---|---|
+| 处理 | 251,177,410 × 镜像 |
+| failShape / failMirror / failEither | 0 / 0 / **0** |
+| 墙钟 | 1:19:50 |
+| behavior.hash | `0xA76533375732CB5E`（与 T1 基线相同） |
+
+> 判据同 T1：`failEither = 0` 且 `behavior.hash` 仍是 `0xA76533375732CB5E` → **通过**。
 
 ### 2.4 整条规则删除
 
@@ -127,6 +135,21 @@ $EXE --g5 spans --file <data> --conditions tables/conditions-columns-folded.json
 - q2 只记原图并逐条校验镜像一致性；q1 取「拆了 q1 的那一份」，都不拆取 ulong 较小者
 - 附 `group-sizes.tsv`（每组正/反/结论：恒真/恒假/需区分/空）、`mirror-check.tsv`
 - 20 万条烟测：59,186 条/秒，q2 镜像不一致 0，54 个文件齐全
+
+**全量运行**（`out/spans-full`，用 T2 裁剪表 `tables/conditions-columns-pruned.json`）：
+
+| 项 | 值 |
+|---|---|
+| 处理 | 251,177,410 条，58.3 分钟，71,753 条/秒 |
+| 记录总数 | 2,241,199,643（正例 208,350,180 / 反例 2,032,849,463） |
+| 空格子跳过 | 19,397,047 |
+| q2 镜像不一致 | **0** |
+| 产物 | 56 个文件，43.83 GB（54 组 + group-sizes + mirror-check） |
+
+分组结论：24 个「需区分」、3 个「恒假」（q1_L0_t1、q1_L0_t3、q2_L0_t1/t2/t3 中除 q1_L0_t2 外全恒假），无「恒真」组。
+
+> 注：此次全量是用早一版二进制（落盘 raw 值，未 canonical 化）跑的；T4 读入时会统一做一次
+> canonical 化（幂等），不影响特征与标签的对齐。
 
 ## 4. T4 阶段 D：求最小规则（工具已就绪）
 
