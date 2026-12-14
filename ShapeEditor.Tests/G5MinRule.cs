@@ -54,6 +54,7 @@ internal static class G5MinRule
         string layerTable = "tables/conditions-r184.json";
         string onlyGroup = string.Empty;
         int maxNegatives = 2_000_000;
+        int maxPositives = 0;
         int maxConditions = 8;
 
         try
@@ -79,6 +80,9 @@ internal static class G5MinRule
                         break;
                     case "--max-neg":
                         maxNegatives = ParseInt(Next(args, ref i), maxNegatives);
+                        break;
+                    case "--max-pos":
+                        maxPositives = ParseInt(Next(args, ref i), maxPositives);
                         break;
                     case "--max-conditions":
                         maxConditions = ParseInt(Next(args, ref i), maxConditions);
@@ -141,7 +145,7 @@ internal static class G5MinRule
         }
 
         Console.WriteLine($"阶段 D：{groups.Count} 个分组；spans={spansDir}");
-        Console.WriteLine($"  参数 maxNeg={maxNegatives:N0} maxConditions={maxConditions}");
+        Console.WriteLine($"  参数 maxNeg={maxNegatives:N0} maxPos={(maxPositives > 0 ? maxPositives.ToString("N0", CultureInfo.InvariantCulture) : "不限")} maxConditions={maxConditions}");
 
         long constantTrue = 0;
         long constantFalse = 0;
@@ -188,7 +192,7 @@ internal static class G5MinRule
                 continue;
             }
 
-            Solve(group, positives, negatives, maxNegatives, maxConditions, rules, featureRows, unseparableRows, ref separated, ref unseparable);
+            Solve(group, positives, negatives, maxPositives, maxNegatives, maxConditions, rules, featureRows, unseparableRows, ref separated, ref unseparable);
 
             Console.WriteLine(
                 $"  {group.Name}：正 {positives:N0} / 反 {negatives:N0} 处理完，用时 {watch.Elapsed.TotalMinutes:N1} 分钟");
@@ -220,6 +224,7 @@ internal static class G5MinRule
         Group group,
         long positives,
         long negatives,
+        int maxPositives,
         int maxNegatives,
         int maxConditions,
         List<string> rules,
@@ -233,6 +238,11 @@ internal static class G5MinRule
         var positiveList = new List<ulong>();
         foreach (ulong shape in ReadShapes(group.Positive))
         {
+            if (maxPositives > 0 && positiveList.Count >= maxPositives)
+            {
+                break;
+            }
+
             positiveList.Add(shape);
         }
 
@@ -255,33 +265,30 @@ internal static class G5MinRule
         negativeList.Clear();
         Console.WriteLine($"    [{group.Name}] read-neg {negativeShapes.Length:N0} in {phaseWatch.Elapsed.TotalSeconds:N1}s");
 
-        // ① 正例上的公共取值：每个特征一条候选条件（按线程局部数组汇总后合并）
+        // ① 正例上的公共取值：每个特征一条候选条件。
+        // 用简单重载的 Parallel.For（带 localInit 的重载实测只吃到 2.5 核）；
+        // 加锁只在某特征出现「还没见过的取值」时发生，几乎为零。
         var allowed = new uint[FeatureCount];
         object gate = new();
 
         Parallel.For(
             0,
             positiveShapes.Length,
-            () => new uint[FeatureCount],
-            (i, _, local) =>
+            i =>
             {
                 Span<int> values = stackalloc int[FeatureCount];
                 Extract(positiveShapes[i], group.Column, group.Layer, values);
 
                 for (int f = 0; f < FeatureCount; f++)
                 {
-                    local[f] |= 1u << values[f];
-                }
+                    uint bit = 1u << values[f];
 
-                return local;
-            },
-            local =>
-            {
-                lock (gate)
-                {
-                    for (int f = 0; f < FeatureCount; f++)
+                    if ((allowed[f] & bit) == 0)
                     {
-                        allowed[f] |= local[f];
+                        lock (gate)
+                        {
+                            allowed[f] |= bit;
+                        }
                     }
                 }
             });

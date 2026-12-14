@@ -1,0 +1,538 @@
+﻿{
+    "schema":  "g5-column-table/1",
+    "name":  "G5-learned-v1",
+    "source":  "tables/conditions-r184.json",
+    "note":  "阶段 D 由 spans 统计学习的最小规则表（--g5 minrule 产物转换）",
+    "roles":  null,
+    "typeWindowOrder":  null,
+    "semantics":  null,
+    "prefix-semantics":  null,
+    "driver":  null,
+    "tables":  {
+                   "q2":  {
+                              "columns":  [
+                                              "q2"
+                                          ],
+                              "rules":  [
+                                            {
+                                                "id":  "q2.L1.t3.learned",
+                                                "source":  "L1#learned-t3/q2",
+                                                "ruleId":  "L1#learned-t3",
+                                                "branch":  {
+                                                               "index":  1,
+                                                               "count":  1
+                                                           },
+                                                "column":  "q2",
+                                                "columns":  "q2",
+                                                "mirror":  null,
+                                                "layer":  "L1",
+                                                "order":  107,
+                                                "continue":  true,
+                                                "key":  {
+                                                            "types":  {
+                                                                          "self":  "*****",
+                                                                          "nearQ0":  "*****",
+                                                                          "farQ0":  "*****",
+                                                                          "opposite":  "*****"
+                                                                      },
+                                                            "enable":  {
+                                                                           "self":  "0",
+                                                                           "nearQ0":  "*",
+                                                                           "farQ0":  "*",
+                                                                           "opposite":  "*"
+                                                                       }
+                                                        },
+                                                "conditions":  [
+                                                                   {
+                                                                       "at":  {
+                                                                                  "layer":  "L2",
+                                                                                  "role":  "self"
+                                                                              },
+                                                                       "flag":  "right",
+                                                                       "value":  true
+                                                                   },
+                                                                   {
+                                                                       "at":  {
+                                                                                  "layer":  "L2",
+                                                                                  "role":  "self"
+                                                                              },
+                                                                       "flag":  "left",
+                                                                       "value":  true
+                                                                   },
+                                                                   {
+                                                                       "any":  [
+                                                                                   {
+                                                                                       "at":  {
+                                                                                                  "layer":  "L1",
+                                                                                                  "role":  "self"
+                                                                                              },
+                                                                                       "value":  "empty"
+                                                                                   },
+                                                                                   {
+                                                                                       "at":  {
+                                                                                                  "layer":  "L1",
+                                                                                                  "role":  "self"
+                                                                                              },
+                                                                                       "value":  "pin"
+                                                                                   },
+                                                                                   {
+                                                                                       "at":  {
+                                                                                                  "layer":  "L1",
+                                                                                                  "role":  "self"
+                                                                                              },
+                                                                                       "value":  "shape"
+                                                                                   }
+                                                                               ]
+                                                                   },
+                                                                   {
+                                                                       "any":  [
+                                                                                   {
+                                                                                       "at":  {
+                                                                                                  "layer":  "L0",
+                                                                                                  "role":  "self"
+                                                                                              },
+                                                                                       "value":  "pin"
+                                                                                   },
+                                                                                   {
+                                                                                       "at":  {
+                                                                                                  "layer":  "L0",
+                                                                                                  "role":  "self"
+                                                                                              },
+                                                                                       "value":  "shape"
+                                                                                   }
+                                                                               ]
+                                                                   },
+                                                                   {
+                                                                       "at":  {
+                                                                                  "layer":  "L2",
+                                                                                  "role":  "opposite"
+                                                                              },
+                                                                       "flag":  "right",
+                                                                       "value":  true
+                                                                   }
+                                                               ],
+                                                "strip":  "...1.",
+                                                "group":  "learned-t3",
+                                                "note":  "阶段 D 学习规则：q2 L1 类型3"
+                                            },
+                                            {
+                                                "id":  "q2.L3.t1.learned",
+                                                "source":  "L3#learned-t1/q2",
+                                                "ruleId":  "L3#learned-t1",
+                                                "branch":  {
+                                                               "index":  1,
+                                                               "count":  1
+                                                           },
+                                                "column":  "q2",
+                                                "columns":  "q2",
+                                                "mirror":  null,
+                                                "layer":  "L3",
+                                                "order":  108,
+                                                "continue":  true,
+                                                "key":  {
+                                                            "types":  {
+                                                                          "self":  "*****",
+                                                                          "nearQ0":  "*****",
+                                                                          "farQ0":  "*****",
+                                                                          "opposite":  "*****"
+                                                                      },
+                                                            "enable":  {
+                                                                           "self":  "*",
+                                                                           "nearQ0":  "*",
+                                                                           "farQ0":  "*",
+                                                                           "opposite":  "*"
+                                                                       }
+                                                        },
+                                                "conditions":  [
+                                                                   {
+                                                                       "at":  {
+                                                                                  "layer":  "L3",
+                                                                                  "role":  "opposite"
+                                                                              },
+                                                                       "value":  "crystal"
+                                                                   }
+                                                               ],
+                                                "strip":  ".1...",
+                                                "group":  "learned-t1",
+                                                "note":  "阶段 D 学习规则：q2 L3 类型1"
+                                            },
+                                            {
+                                                "id":  "q2.L3.t2.learned",
+                                                "source":  "L3#learned-t2/q2",
+                                                "ruleId":  "L3#learned-t2",
+                                                "branch":  {
+                                                               "index":  1,
+                                                               "count":  1
+                                                           },
+                                                "column":  "q2",
+                                                "columns":  "q2",
+                                                "mirror":  null,
+                                                "layer":  "L3",
+                                                "order":  109,
+                                                "continue":  true,
+                                                "key":  {
+                                                            "types":  {
+                                                                          "self":  "*****",
+                                                                          "nearQ0":  "*****",
+                                                                          "farQ0":  "*****",
+                                                                          "opposite":  "*****"
+                                                                      },
+                                                            "enable":  {
+                                                                           "self":  "*",
+                                                                           "nearQ0":  "*",
+                                                                           "farQ0":  "*",
+                                                                           "opposite":  "*"
+                                                                       }
+                                                        },
+                                                "conditions":  [
+                                                                   {
+                                                                       "at":  {
+                                                                                  "layer":  "L3",
+                                                                                  "role":  "opposite"
+                                                                              },
+                                                                       "value":  "crystal"
+                                                                   }
+                                                               ],
+                                                "strip":  ".1...",
+                                                "group":  "learned-t2",
+                                                "note":  "阶段 D 学习规则：q2 L3 类型2"
+                                            },
+                                            {
+                                                "id":  "q2.L3.t3.learned",
+                                                "source":  "L3#learned-t3/q2",
+                                                "ruleId":  "L3#learned-t3",
+                                                "branch":  {
+                                                               "index":  1,
+                                                               "count":  1
+                                                           },
+                                                "column":  "q2",
+                                                "columns":  "q2",
+                                                "mirror":  null,
+                                                "layer":  "L3",
+                                                "order":  110,
+                                                "continue":  true,
+                                                "key":  {
+                                                            "types":  {
+                                                                          "self":  "*****",
+                                                                          "nearQ0":  "*****",
+                                                                          "farQ0":  "*****",
+                                                                          "opposite":  "*****"
+                                                                      },
+                                                            "enable":  {
+                                                                           "self":  "*",
+                                                                           "nearQ0":  "*",
+                                                                           "farQ0":  "*",
+                                                                           "opposite":  "*"
+                                                                       }
+                                                        },
+                                                "conditions":  [
+                                                                   {
+                                                                       "any":  [
+                                                                                   {
+                                                                                       "at":  {
+                                                                                                  "layer":  "L4",
+                                                                                                  "role":  "self"
+                                                                                              },
+                                                                                       "value":  "empty"
+                                                                                   },
+                                                                                   {
+                                                                                       "at":  {
+                                                                                                  "layer":  "L4",
+                                                                                                  "role":  "self"
+                                                                                              },
+                                                                                       "value":  "pin"
+                                                                                   }
+                                                                               ]
+                                                                   }
+                                                               ],
+                                                "strip":  ".1...",
+                                                "group":  "learned-t3",
+                                                "note":  "阶段 D 学习规则：q2 L3 类型3"
+                                            }
+                                        ]
+                          },
+                   "q13":  {
+                               "columns":  [
+                                               "q1",
+                                               "q3"
+                                           ],
+                               "rules":  [
+                                             {
+                                                 "id":  "q1.L0.t2.learned",
+                                                 "source":  "L0#learned-t2/q1",
+                                                 "ruleId":  "L0#learned-t2",
+                                                 "branch":  {
+                                                                "index":  1,
+                                                                "count":  1
+                                                            },
+                                                 "column":  "q1",
+                                                 "columns":  [
+                                                                 "q1",
+                                                                 "q3"
+                                                             ],
+                                                 "mirror":  "role-swap",
+                                                 "layer":  "L0",
+                                                 "order":  101,
+                                                 "continue":  true,
+                                                 "key":  {
+                                                             "types":  {
+                                                                           "self":  "*****",
+                                                                           "nearQ0":  "*****",
+                                                                           "farQ0":  "*****",
+                                                                           "opposite":  "*****"
+                                                                       },
+                                                             "enable":  {
+                                                                            "self":  "*",
+                                                                            "nearQ0":  "*",
+                                                                            "farQ0":  "*",
+                                                                            "opposite":  "*"
+                                                                        }
+                                                         },
+                                                 "conditions":  [
+                                                                    {
+                                                                        "at":  {
+                                                                                   "layer":  "L4",
+                                                                                   "role":  "nearQ0"
+                                                                               },
+                                                                        "value":  "crystal"
+                                                                    }
+                                                                ],
+                                                 "strip":  "....1",
+                                                 "group":  "learned-t2",
+                                                 "note":  "阶段 D 学习规则：q1 L0 类型2"
+                                             },
+                                             {
+                                                 "id":  "q1.L1.t3.learned",
+                                                 "source":  "L1#learned-t3/q1",
+                                                 "ruleId":  "L1#learned-t3",
+                                                 "branch":  {
+                                                                "index":  1,
+                                                                "count":  1
+                                                            },
+                                                 "column":  "q1",
+                                                 "columns":  [
+                                                                 "q1",
+                                                                 "q3"
+                                                             ],
+                                                 "mirror":  "role-swap",
+                                                 "layer":  "L1",
+                                                 "order":  102,
+                                                 "continue":  true,
+                                                 "key":  {
+                                                             "types":  {
+                                                                           "self":  "*****",
+                                                                           "nearQ0":  "*****",
+                                                                           "farQ0":  "*****",
+                                                                           "opposite":  "*****"
+                                                                       },
+                                                             "enable":  {
+                                                                            "self":  "*",
+                                                                            "nearQ0":  "*",
+                                                                            "farQ0":  "*",
+                                                                            "opposite":  "*"
+                                                                        }
+                                                         },
+                                                 "conditions":  [
+                                                                    {
+                                                                        "at":  {
+                                                                                   "layer":  "L4",
+                                                                                   "role":  "nearQ0"
+                                                                               },
+                                                                        "value":  "crystal"
+                                                                    }
+                                                                ],
+                                                 "strip":  "...1.",
+                                                 "group":  "learned-t3",
+                                                 "note":  "阶段 D 学习规则：q1 L1 类型3"
+                                             },
+                                             {
+                                                 "id":  "q1.L3.t1.learned",
+                                                 "source":  "L3#learned-t1/q1",
+                                                 "ruleId":  "L3#learned-t1",
+                                                 "branch":  {
+                                                                "index":  1,
+                                                                "count":  1
+                                                            },
+                                                 "column":  "q1",
+                                                 "columns":  [
+                                                                 "q1",
+                                                                 "q3"
+                                                             ],
+                                                 "mirror":  "role-swap",
+                                                 "layer":  "L3",
+                                                 "order":  103,
+                                                 "continue":  true,
+                                                 "key":  {
+                                                             "types":  {
+                                                                           "self":  "*****",
+                                                                           "nearQ0":  "*****",
+                                                                           "farQ0":  "*****",
+                                                                           "opposite":  "*****"
+                                                                       },
+                                                             "enable":  {
+                                                                            "self":  "*",
+                                                                            "nearQ0":  "*",
+                                                                            "farQ0":  "*",
+                                                                            "opposite":  "*"
+                                                                        }
+                                                         },
+                                                 "conditions":  [
+                                                                    {
+                                                                        "at":  {
+                                                                                   "layer":  "L3",
+                                                                                   "role":  "nearQ0"
+                                                                               },
+                                                                        "value":  "crystal"
+                                                                    }
+                                                                ],
+                                                 "strip":  ".1...",
+                                                 "group":  "learned-t1",
+                                                 "note":  "阶段 D 学习规则：q1 L3 类型1"
+                                             },
+                                             {
+                                                 "id":  "q1.L4.t1.learned",
+                                                 "source":  "L4#learned-t1/q1",
+                                                 "ruleId":  "L4#learned-t1",
+                                                 "branch":  {
+                                                                "index":  1,
+                                                                "count":  1
+                                                            },
+                                                 "column":  "q1",
+                                                 "columns":  [
+                                                                 "q1",
+                                                                 "q3"
+                                                             ],
+                                                 "mirror":  "role-swap",
+                                                 "layer":  "L4",
+                                                 "order":  104,
+                                                 "continue":  true,
+                                                 "key":  {
+                                                             "types":  {
+                                                                           "self":  "*****",
+                                                                           "nearQ0":  "*****",
+                                                                           "farQ0":  "*****",
+                                                                           "opposite":  "*****"
+                                                                       },
+                                                             "enable":  {
+                                                                            "self":  "*",
+                                                                            "nearQ0":  "*",
+                                                                            "farQ0":  "*",
+                                                                            "opposite":  "*"
+                                                                        }
+                                                         },
+                                                 "conditions":  [
+                                                                    {
+                                                                        "at":  {
+                                                                                   "layer":  "L4",
+                                                                                   "role":  "nearQ0"
+                                                                               },
+                                                                        "value":  "crystal"
+                                                                    }
+                                                                ],
+                                                 "strip":  "1....",
+                                                 "group":  "learned-t1",
+                                                 "note":  "阶段 D 学习规则：q1 L4 类型1"
+                                             },
+                                             {
+                                                 "id":  "q1.L4.t2.learned",
+                                                 "source":  "L4#learned-t2/q1",
+                                                 "ruleId":  "L4#learned-t2",
+                                                 "branch":  {
+                                                                "index":  1,
+                                                                "count":  1
+                                                            },
+                                                 "column":  "q1",
+                                                 "columns":  [
+                                                                 "q1",
+                                                                 "q3"
+                                                             ],
+                                                 "mirror":  "role-swap",
+                                                 "layer":  "L4",
+                                                 "order":  105,
+                                                 "continue":  true,
+                                                 "key":  {
+                                                             "types":  {
+                                                                           "self":  "*****",
+                                                                           "nearQ0":  "*****",
+                                                                           "farQ0":  "*****",
+                                                                           "opposite":  "*****"
+                                                                       },
+                                                             "enable":  {
+                                                                            "self":  "*",
+                                                                            "nearQ0":  "*",
+                                                                            "farQ0":  "*",
+                                                                            "opposite":  "*"
+                                                                        }
+                                                         },
+                                                 "conditions":  [
+                                                                    {
+                                                                        "at":  {
+                                                                                   "layer":  "L4",
+                                                                                   "role":  "nearQ0"
+                                                                               },
+                                                                        "value":  "crystal"
+                                                                    }
+                                                                ],
+                                                 "strip":  "1....",
+                                                 "group":  "learned-t2",
+                                                 "note":  "阶段 D 学习规则：q1 L4 类型2"
+                                             },
+                                             {
+                                                 "id":  "q1.L4.t3.learned",
+                                                 "source":  "L4#learned-t3/q1",
+                                                 "ruleId":  "L4#learned-t3",
+                                                 "branch":  {
+                                                                "index":  1,
+                                                                "count":  1
+                                                            },
+                                                 "column":  "q1",
+                                                 "columns":  [
+                                                                 "q1",
+                                                                 "q3"
+                                                             ],
+                                                 "mirror":  "role-swap",
+                                                 "layer":  "L4",
+                                                 "order":  106,
+                                                 "continue":  true,
+                                                 "key":  {
+                                                             "types":  {
+                                                                           "self":  "*****",
+                                                                           "nearQ0":  "*****",
+                                                                           "farQ0":  "*****",
+                                                                           "opposite":  "*****"
+                                                                       },
+                                                             "enable":  {
+                                                                            "self":  "*",
+                                                                            "nearQ0":  "*",
+                                                                            "farQ0":  "*",
+                                                                            "opposite":  "*"
+                                                                        }
+                                                         },
+                                                 "conditions":  [
+                                                                    {
+                                                                        "any":  [
+                                                                                    {
+                                                                                        "at":  {
+                                                                                                   "layer":  "L4",
+                                                                                                   "role":  "self"
+                                                                                               },
+                                                                                        "value":  "empty"
+                                                                                    },
+                                                                                    {
+                                                                                        "at":  {
+                                                                                                   "layer":  "L4",
+                                                                                                   "role":  "self"
+                                                                                               },
+                                                                                        "value":  "pin"
+                                                                                    }
+                                                                                ]
+                                                                    }
+                                                                ],
+                                                 "strip":  "1....",
+                                                 "group":  "learned-t3",
+                                                 "note":  "阶段 D 学习规则：q1 L4 类型3"
+                                             }
+                                         ]
+                           }
+               }
+}

@@ -151,17 +151,46 @@ $EXE --g5 spans --file <data> --conditions tables/conditions-columns-folded.json
 > 注：此次全量是用早一版二进制（落盘 raw 值，未 canonical 化）跑的；T4 读入时会统一做一次
 > canonical 化（幂等），不影响特征与标签的对齐。
 
-## 4. T4 阶段 D：求最小规则（工具已就绪）
+## 4. T4 阶段 D：求最小规则
 
-新增子命令 `--g5 minrule`（`G5MinRule.cs`，提交 `2943dfd`）：
+新增子命令 `--g5 minrule`（`G5MinRule.cs`，提交 `2943dfd` + `b384bb9` 改进）：
 
-- 特征 120 维：四角色 × 五层类型（20）+ 四角色 × 五层 × 四支撑标记（80）+ 上方已拆位（20）
+- 特征（只保留**表里能表达**的）：四角色 × 五层类型（20）+ 四角色 × 五层 × 四支撑标记（80）
+  + 四角色 × 本行层「上方已拆」（4，进 `key.enable`；更低层是未来状态，不参与）
 - 候选条件 = 特征在正例上的公共取值；贪心集合覆盖排除反例；不可分记 `unseparable.tsv`
-- 200k 切片：需区分 8 组中 7 组求出规则，1 组判「特征不足」
+- 读入时在 ulong 位层面 canonical 化（旧版 spans 落的是 raw 值）；正例/反例特征并行提取
+- 采样上限：`--max-pos N`（默认不限）、`--max-neg N`（默认 2,000,000）
 
-## 5. T5 阶段 E
+**全量 spans 上的运行（采样：maxPos=500,000 / maxNeg=200,000）**，14.3 分钟：
 
-待 T2/T3/T4 完成后执行。
+| 项 | 值 |
+|---|---|
+| 分组 | 27（24 需区分 + 3 恒假） |
+| 恒假 | 5（q1_L0_t1、q1_L0_t3、q2_L0_t1/t2/t3） |
+| 需区分且求出规则 | **10** |
+| 不可分（特征不足） | **12** |
+| 产物 | `out/rules-full/strip-rules.tsv`、`strip-rules.jsonl`、`unseparable.tsv` |
+
+求出的规则（节选）：`q1_L4_t1 = nearQ0@L4∈{crystal}`、`q2_L3_t1 = opposite@L3∈{crystal}`、
+`q1_L4_t3 = self@L4∈{empty|pin}`、`q2_L1_t3` 6 个条件。
+
+不可分的 12 组全部落在 L1/L2 层（q1_L1_t1、q1_L1_t2、q1_L2_t1/t2/t3、q1_L3_t2/t3、
+q2_L1_t1/t2、q2_L2_t1/t2/t3 中除 q2_L1_t3 外），原因统一是
+「该反例在全部特征上都落在正例取值范围内」——**当前 104 维特征不足以区分**；
+按文档应补特征（例如其他列的拆状态、同层先后顺序等表内可表达的动态事实）后重跑 C/D。
+
+> 采样正例（前 50 万）会让允许取值集合偏窄，规则可能过严；这只能作为草稿。
+
+## 5. T5 阶段 E：替换 + 集成回归（未通过，草稿已备）
+
+- 建表脚本 `tools/rules-to-column-table.ps1`：`strip-rules.jsonl` → 列条件表 JSON
+  （q1 组进 q13 表 `columns:["q1","q3"]` + `mirror:"role-swap"`；q2 组进 q2 表；
+  全 `continue=true`；enable 特征进 `key.enable`）
+- 草稿表：`out/conditions-learned.json`（q2 4 条 + q13 6 条规则）
+- 历史集 144,227 条复验：`behavior.hash = 0xE807FDB19A612B15`，
+  **≠ 基线 `0xEEF434F6E500E566`** ⇒ 未通过（原因：12 组无规则 + 采样正例致规则过严）
+
+三前端（Web/Maui/Wpf）一致性与文档更新：未做（被 T4 特征不足挡住）。
 
 ## 6. 复现脚本
 
@@ -169,4 +198,5 @@ $EXE --g5 spans --file <data> --conditions tables/conditions-columns-folded.json
 tools/prune-column-table.ps1     按 column-stats 裁剪（含 continue / base row 判断）
 tools/prune-safety-test.ps1      逐规则在历史集上实测安全
 tools/prune-greedy.ps1           逐条增量验证（历史集）
+tools/rules-to-column-table.ps1  T4 jsonl → 列条件表 JSON
 ```
