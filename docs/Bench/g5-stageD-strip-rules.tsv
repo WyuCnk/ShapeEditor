@@ -1,11 +1,17 @@
 group	rule	conditions	positives	negatives_excluded	conditions_used	over_limit
-q1_L0_t2	1	(nearQ0@L4∈{crystal})	16277	200000	1	否
-q1_L1_t3	1	(nearQ0@L4∈{crystal})	10032	200000	1	否
-q1_L3_t1	1	(nearQ0@L3∈{crystal})	13333192	200000	1	否
-q1_L4_t1	1	(nearQ0@L4∈{crystal})	20024420	200000	1	否
-q1_L4_t2	1	(nearQ0@L4∈{crystal})	2468913	200000	1	否
-q1_L4_t3	1	(self@L4∈{empty|pin})	1383791	129091	1	否
-q2_L1_t3	1	(self@L1上方=未拆 且 self@L2.right=真 且 self@L2.left=真 且 self@L1∈{empty|pin|shape} 且 self@L0∈{pin|shape} 且 opposite@L2.right=真)	4453	200000	6	否
-q2_L3_t1	1	(opposite@L3∈{crystal})	54099471	200000	1	否
-q2_L3_t2	1	(opposite@L3∈{crystal})	74902051	200000	1	否
-q2_L3_t3	1	(self@L4∈{empty|pin})	17816035	200000	1	否
+q1_L0_t1	1	(self@L4∈{pin})	1665	200000	1	否
+q1_L0_t2	1	(nearQ0@L4∈{crystal})	13770	200000	1	否
+q1_L1_t1	1	(L1被评估=是 且 self@L1上方=已拆)	666739	200000	2	否
+q1_L1_t2	1	(nearQ0@L4∈{crystal})	32782	200000	1	否
+q1_L1_t3	1	(nearQ0@L4∈{crystal})	10268	200000	1	否
+q1_L2_t2	1	(L2被评估=是)	1465399	200000	1	否
+q1_L2_t3	1	(L2被评估=是 且 self@L2上方=已拆)	118853	200000	2	否
+q1_L3_t1	1	(nearQ0@L3∈{crystal})	13957712	200000	1	否
+q1_L3_t2	1	(L3被评估=是)	4837462	200000	1	否
+q1_L3_t3	1	(L3被评估=是)	144530	200000	1	否
+q1_L4_t1	1	(nearQ0@L4∈{crystal})	20563162	200000	1	否
+q1_L4_t2	1	(nearQ0@L3∈{pin|shape|crystal})	3239723	200000	1	否
+q1_L4_t3	1	（恒真）本组全部要拆	77147	0	0	否
+q2_L2_t1	1	(L2被评估=是)	8276744	200000	1	否
+q2_L3_t1	1	(opposite@L3∈{crystal})	44616943	200000	1	否
+q2_L3_t2	1	(L3被评估=是)	7513899	200000	1	否

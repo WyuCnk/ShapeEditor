@@ -29,8 +29,9 @@ internal static class G5MinRule
     private const int TypeFeatures = Roles * Layers;
     private const int SupportFeatures = Roles * Layers * 4;
     private const int EnableFeatures = Roles * Layers;
+    private const int SeenFeatures = Layers;
 
-    private const int FeatureCount = TypeFeatures + SupportFeatures + EnableFeatures;
+    private const int FeatureCount = TypeFeatures + SupportFeatures + EnableFeatures + SeenFeatures;
 
     private static readonly ShapeConfig Config = new(5, 4);
 
@@ -53,6 +54,7 @@ internal static class G5MinRule
         string conditions = "tables/conditions-columns-folded.json";
         string layerTable = "tables/conditions-r184.json";
         string onlyGroup = string.Empty;
+        string diagHex = string.Empty;
         int maxNegatives = 2_000_000;
         int maxPositives = 0;
         int maxConditions = 8;
@@ -86,6 +88,9 @@ internal static class G5MinRule
                         break;
                     case "--max-conditions":
                         maxConditions = ParseInt(Next(args, ref i), maxConditions);
+                        break;
+                    case "--diag":
+                        diagHex = Next(args, ref i);
                         break;
                     default:
                         Console.WriteLine("minrule 未知参数：" + args[i]);
@@ -156,6 +161,24 @@ internal static class G5MinRule
         var featureRows = new List<string>();
         var unseparableRows = new List<string>();
         var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        if (diagHex.Length > 0)
+        {
+            ulong diagValue = Convert.ToUInt64(diagHex, 16);
+            var diagValues = new int[FeatureCount];
+
+            foreach (string probe in new[] { "q1_L1_t1", "q1_L2_t2", "q1_L2_t3", "q1_L3_t2", "q1_L3_t3", "q2_L2_t1", "q2_L3_t2" })
+            {
+                int pc = probe[1] - '0';
+                int pl = probe[4] - '0';
+
+                Extract(diagValue, pc, pl, diagValues);
+                Console.WriteLine($"  diag {probe}: seen=[{string.Join(",", diagValues[120..125])}] enable-self<L={diagValues[100 + 0 * 5 + 0]}.. {diagValues[100 + 0 * 5 + 1]},{diagValues[100 + 0 * 5 + 2]},{diagValues[100 + 0 * 5 + 3]},{diagValues[100 + 0 * 5 + 4]}]");
+            }
+
+            exitCode = 0;
+            return true;
+        }
 
         var sizeMap = LoadGroupSizes(Path.Combine(spansDir, "group-sizes.tsv"));
 
@@ -535,18 +558,25 @@ internal static class G5MinRule
                 int rest = offset % (Layers * 4);
                 int layer = rest / 4;
                 int flag = rest % 4;
-                string value = (allowed[feature] & 1u) != 0 ? "真" : "假";
+                string value = (allowed[feature] & 2u) != 0 ? "真" : "假";
 
                 parts.Add($"{RoleNames[role]}@L{layer}.{FlagNames[flag]}={value}");
             }
-            else
+            else if (feature < TypeFeatures + SupportFeatures + EnableFeatures)
             {
                 int offset = feature - TypeFeatures - SupportFeatures;
                 int role = offset / Layers;
                 int layer = offset % Layers;
-                string value = (allowed[feature] & 1u) != 0 ? "已拆" : "未拆";
+                string value = (allowed[feature] & 2u) != 0 ? "已拆" : "未拆";
 
                 parts.Add($"{RoleNames[role]}@L{layer}上方={value}");
+            }
+            else
+            {
+                int layer = feature - TypeFeatures - SupportFeatures - EnableFeatures;
+                string value = (allowed[feature] & 2u) != 0 ? "是" : "否";
+
+                parts.Add($"L{layer}被评估={value}");
             }
         }
 
@@ -613,10 +643,10 @@ internal static class G5MinRule
                 builder.Append("{\"kind\":\"support\",\"role\":\"").Append(RoleNames[role])
                     .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
                     .Append(",\"flag\":\"").Append(FlagNames[flag])
-                    .Append("\",\"value\":").Append((allowed[feature] & 1u) != 0 ? "true" : "false")
+                    .Append("\",\"value\":").Append((allowed[feature] & 2u) != 0 ? "true" : "false")
                     .Append('}');
             }
-            else
+            else if (feature < TypeFeatures + SupportFeatures + EnableFeatures)
             {
                 int offset = feature - TypeFeatures - SupportFeatures;
                 int role = offset / Layers;
@@ -624,7 +654,15 @@ internal static class G5MinRule
 
                 builder.Append("{\"kind\":\"enable\",\"role\":\"").Append(RoleNames[role])
                     .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
-                    .Append(",\"value\":").Append((allowed[feature] & 1u) != 0 ? "true" : "false")
+                    .Append(",\"value\":").Append((allowed[feature] & 2u) != 0 ? "true" : "false")
+                    .Append('}');
+            }
+            else
+            {
+                int layer = feature - TypeFeatures - SupportFeatures - EnableFeatures;
+
+                builder.Append("{\"kind\":\"seen\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"value\":").Append((allowed[feature] & 2u) != 0 ? "true" : "false")
                     .Append('}');
             }
         }
@@ -799,6 +837,13 @@ internal static class G5MinRule
                     above = above && ((packed >> (layer * 4)) & (1 << quadrant)) != 0;
                 }
             }
+        }
+
+        // 该层是否真的被评估过（I2 在层初始化就 AC 的图形不进逐层循环，所有标签为 0）。
+        for (int layer = 0; layer < Layers; layer++)
+        {
+            values[TypeFeatures + SupportFeatures + EnableFeatures + layer] =
+                layer >= rowLayer && (seen & (1 << layer)) != 0 ? 1 : 0;
         }
     }
 

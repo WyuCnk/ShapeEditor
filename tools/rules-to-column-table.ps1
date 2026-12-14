@@ -87,6 +87,18 @@ foreach ($line in $ruleLines) {
                 $flayer = [int]$f.layer
                 [void]$conditions.Add((Atom-Support $role $flayer ([string]$f.flag) ([bool]$f.value)))
             }
+            elseif ($kind -eq 'seen') {
+                # seen：本层是否被评估过。规则自身层 = 恒真（能求值就说明被评估过）；
+                # 其他层（更高层）无法用表条件表达 ⇒ 该规则不可直接表达。
+                $flayer = [int]$f.layer
+
+                if ($flayer -eq $layer) {
+                    if (-not [bool]$f.value) { $bad = $true }
+                }
+                else {
+                    $bad = $true
+                }
+            }
             elseif ($kind -eq 'enable') {
                 $role = [string]$f.role
                 $flayer = [int]$f.layer

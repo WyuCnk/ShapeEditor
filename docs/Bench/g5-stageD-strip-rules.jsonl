@@ -1,0 +1,16 @@
+{"group":"q1_L0_t1","column":1,"layer":0,"type":1,"mode":"conditions","features":[{"kind":"type","role":"self","layer":4,"values":["pin"]}]}
+{"group":"q1_L0_t2","column":1,"layer":0,"type":2,"mode":"conditions","features":[{"kind":"type","role":"nearQ0","layer":4,"values":["crystal"]}]}
+{"group":"q1_L1_t1","column":1,"layer":1,"type":1,"mode":"conditions","features":[{"kind":"seen","layer":1,"value":true},{"kind":"enable","role":"self","layer":1,"value":true}]}
+{"group":"q1_L1_t2","column":1,"layer":1,"type":2,"mode":"conditions","features":[{"kind":"type","role":"nearQ0","layer":4,"values":["crystal"]}]}
+{"group":"q1_L1_t3","column":1,"layer":1,"type":3,"mode":"conditions","features":[{"kind":"type","role":"nearQ0","layer":4,"values":["crystal"]}]}
+{"group":"q1_L2_t2","column":1,"layer":2,"type":2,"mode":"conditions","features":[{"kind":"seen","layer":2,"value":true}]}
+{"group":"q1_L2_t3","column":1,"layer":2,"type":3,"mode":"conditions","features":[{"kind":"seen","layer":2,"value":true},{"kind":"enable","role":"self","layer":2,"value":true}]}
+{"group":"q1_L3_t1","column":1,"layer":3,"type":1,"mode":"conditions","features":[{"kind":"type","role":"nearQ0","layer":3,"values":["crystal"]}]}
+{"group":"q1_L3_t2","column":1,"layer":3,"type":2,"mode":"conditions","features":[{"kind":"seen","layer":3,"value":true}]}
+{"group":"q1_L3_t3","column":1,"layer":3,"type":3,"mode":"conditions","features":[{"kind":"seen","layer":3,"value":true}]}
+{"group":"q1_L4_t1","column":1,"layer":4,"type":1,"mode":"conditions","features":[{"kind":"type","role":"nearQ0","layer":4,"values":["crystal"]}]}
+{"group":"q1_L4_t2","column":1,"layer":4,"type":2,"mode":"conditions","features":[{"kind":"type","role":"nearQ0","layer":3,"values":["pin","shape","crystal"]}]}
+{"group":"q1_L4_t3","column":1,"layer":4,"type":3,"mode":"constant-true","features":[]}
+{"group":"q2_L2_t1","column":2,"layer":2,"type":1,"mode":"conditions","features":[{"kind":"seen","layer":2,"value":true}]}
+{"group":"q2_L3_t1","column":2,"layer":3,"type":1,"mode":"conditions","features":[{"kind":"type","role":"opposite","layer":3,"values":["crystal"]}]}
+{"group":"q2_L3_t2","column":2,"layer":3,"type":2,"mode":"conditions","features":[{"kind":"seen","layer":3,"value":true}]}
