@@ -227,10 +227,15 @@ internal static class G5Spans
                         int slot = offset * HitsPerRecord;
 
                         ShapeDocument document = ShapeBridge.ToDocument(value, config);
-                        ShapeDocument mirrored = G5Normalize.Mirror(document);
+
+                        // 判定全程在 canonical（最高晶体旋到 q0）上做，落盘也必须存 canonical 值，
+                        // 否则训练时按位取的特征与 I2 的决策对不上。
+                        ShapeDocument canonical = G5Normalize.ToCanonical(document, out _);
+                        ShapeDocument mirrored = G5Normalize.Mirror(canonical);
+                        ulong canonicalValue = ShapeBridge.ToValue(canonical, config);
                         ulong mirrorValue = ShapeBridge.ToValue(mirrored, config);
 
-                        int originalMasks = CollectMasks(document, set, columnTable);
+                        int originalMasks = CollectMasks(canonical, set, columnTable);
                         int mirrorMasks = CollectMasks(mirrored, set, columnTable);
 
                         byte mismatch = 0;
@@ -252,7 +257,7 @@ internal static class G5Spans
 
                         for (int layer = 0; layer < Q1Layers; layer++)
                         {
-                            CellType type = document[layer, 1].Type;
+                            CellType type = canonical[layer, 1].Type;
 
                             if (type == CellType.Empty)
                             {
@@ -267,7 +272,7 @@ internal static class G5Spans
 
                             if (strippedOriginal)
                             {
-                                shape = value;
+                                shape = canonicalValue;
                                 label = 1;
                             }
                             else if (strippedMirror)
@@ -277,7 +282,7 @@ internal static class G5Spans
                             }
                             else
                             {
-                                shape = Math.Min(value, mirrorValue);
+                                shape = Math.Min(canonicalValue, mirrorValue);
                                 label = 0;
                             }
 
@@ -294,7 +299,7 @@ internal static class G5Spans
 
                         for (int layer = 0; layer < Q2Layers; layer++)
                         {
-                            CellType type = document[layer, 2].Type;
+                            CellType type = canonical[layer, 2].Type;
 
                             if (type == CellType.Empty)
                             {
@@ -308,7 +313,7 @@ internal static class G5Spans
                                 Type = TypeCode(type),
                                 Label = (byte)(Stripped(originalMasks, layer, 0b0100) ? 1 : 0),
                                 Valid = 1,
-                                Shape = value,
+                                Shape = canonicalValue,
                             };
                         }
                     });
