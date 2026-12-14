@@ -308,10 +308,16 @@ internal static class G5MinRule
             {
                 // 存在一个反例，它在所有特征上都落在正例取值范围内 ⇒ 不可分对。
                 ulong witness = FindUncovered(uncovered, group.Negative);
+                ulong partner = FindPartner(group.Positive, witness, group.Column, group.Layer);
+                string reason = partner == 0
+                    ? "特征不足：该反例在全部特征上都落在正例取值范围内"
+                    : string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"特征不足：与正例 {partner:x16} 在全部特征上取值相同");
 
                 unseparableRows.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{group.Name}\t{witness:x16}\t特征不足：该反例在所有特征上都与正例取值重叠"));
+                    $"{group.Name}\t{witness:x16}\t{reason}"));
 
                 unseparable++;
                 return;
@@ -355,8 +361,39 @@ internal static class G5MinRule
         rules.Add(FormatRule(group, 1, $"({text})", positives, count, selected.Count));
     }
 
-    private static ulong FindUncovered(ulong[] uncovered, string path)
+    /// <summary>找一个与反例特征值完全相同的正例（不可分对的可读证据）。</summary>
+    private static ulong FindPartner(string positivePath, ulong witness, int column, int rowLayer)
     {
+        Span<int> witnessValues = stackalloc int[FeatureCount];
+        Extract(witness, column, rowLayer, witnessValues);
+
+        Span<int> values = stackalloc int[FeatureCount];
+
+        foreach (ulong shape in ReadShapes(positivePath))
+        {
+            Extract(shape, column, rowLayer, values);
+
+            bool same = true;
+
+            for (int f = 0; f < FeatureCount; f++)
+            {
+                if (values[f] != witnessValues[f])
+                {
+                    same = false;
+                    break;
+                }
+            }
+
+            if (same)
+            {
+                return shape;
+            }
+        }
+
+        return 0;
+    }
+
+    private static ulong FindUncovered(ulong[] uncovered, string path)    {
         for (int word = 0; word < uncovered.Length; word++)
         {
             ulong value = uncovered[word];
