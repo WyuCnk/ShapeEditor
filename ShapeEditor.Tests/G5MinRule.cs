@@ -258,15 +258,27 @@ internal static class G5MinRule
     {
         // 读入本组样本：正例全量、反例按上限采样。最大组正例 7500 万 ≈ 600 MB。
         var phaseWatch = System.Diagnostics.Stopwatch.StartNew();
+        var random = new Random(12345);
         var positiveList = new List<ulong>();
+        int positiveIndex = 0;
+
         foreach (ulong shape in ReadShapes(group.Positive))
         {
-            if (maxPositives > 0 && positiveList.Count >= maxPositives)
+            if (maxPositives <= 0 || positiveList.Count < maxPositives)
             {
-                break;
+                positiveList.Add(shape);
+            }
+            else
+            {
+                int choice = random.Next(positiveIndex + 1);
+
+                if (choice < maxPositives)
+                {
+                    positiveList[choice] = shape;
+                }
             }
 
-            positiveList.Add(shape);
+            positiveIndex++;
         }
 
         ulong[] positiveShapes = positiveList.ToArray();
@@ -274,14 +286,25 @@ internal static class G5MinRule
         Console.WriteLine($"    [{group.Name}] read-pos {positiveShapes.Length:N0} in {phaseWatch.Elapsed.TotalSeconds:N1}s");
 
         var negativeList = new List<ulong>();
+        int negativeIndex = 0;
+
         foreach (ulong shape in ReadShapes(group.Negative))
         {
-            if (negativeList.Count >= maxNegatives)
+            if (maxNegatives <= 0 || negativeList.Count < maxNegatives)
             {
-                break;
+                negativeList.Add(shape);
+            }
+            else
+            {
+                int choice = random.Next(negativeIndex + 1);
+
+                if (choice < maxNegatives)
+                {
+                    negativeList[choice] = shape;
+                }
             }
 
-            negativeList.Add(shape);
+            negativeIndex++;
         }
 
         ulong[] negativeShapes = negativeList.ToArray();
