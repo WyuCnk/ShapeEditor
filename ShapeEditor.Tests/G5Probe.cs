@@ -80,6 +80,11 @@ internal static class G5Probe
             return G5PhysProbe.TryRun(args, 2, out exitCode);
         }
 
+        if (command == "spans")
+        {
+            return G5Spans.TryRun(args, 2, out exitCode);
+        }
+
         if (command != "run")
         {
             Console.WriteLine($"未知的 G5 子命令：{command}");
