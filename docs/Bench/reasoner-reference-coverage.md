@@ -9,6 +9,9 @@
 
 1. 克隆他们的仓库：`https://github.com/MengLeiFudge/shapezPathAnalyzer`
    到 `F:\Code\ShapezEditor\refs\shapezPathAnalyzer`（只读，未修改其内容）。
+   2026-12-15 他们推送后已拉到最新 `6a2bd2b`。
+   **该克隆与 Rust 工具链都在仓库外（`F:\Code\ShapezEditor\refs\`），
+   不在 ShapeEditor 的 git 仓库里**；ShapeEditor 仓库不跟踪 `refs/`，不会混入提交。
 2. 他们的参考实现是 Rust（`shapez2_tmam/synthesis/_specialized_zero_scan.rs` +
    `_specialized_tail.rs` + `_specialized_guard/pin_image/pin_physics.rs`）与
    Python（`shapez2_tmam/synthesis/*`）。
@@ -58,6 +61,47 @@
 - 原图与镜像的分类计数**完全相同**，`mirror_mismatch = 0`（251,177,410 对全部一致）；
 - 日志 `logs/reasoner-cover-scan-mirror.log`。因此「镜像侧」也已覆盖，没有不对称。
 
+### 2.2 OPT_TAIL-v2 网表本身的验证（他们 2026-12-15 推送 `6a2bd2b` 后）
+
+他们推送后，仓库里出现了 `shapez2_tmam/circuits/opt_tail_scan.py`（按普查轨道核对
+OPT_TAIL-v2 网表选支）、`opt_tail_v2.py` / `opt_tail_v2.json`（`version=fused_v2`、
+`module=M8_SingleMux`、`gates=2051`，sha256 `96ff3884…`）。
+
+**做法**：把我们的 251,177,410 条数据集转成他们 `opt_tail_scan` 的轨道格式
+（低位 40 位 = 四列各 10 位，字节 5 放 tag，全部标 1 = positive），用他们 `Batch`
+位并行核跑全量；每条记录按他们的 scan 一样检查 **4 个旋转 × 2 个方向（含镜像）**
+共 8 个朝向。
+
+**结果**（`logs/reasoner-optv2-full-scan.log`，`refs/optv2-full.json`）：
+
+```json
+{"records":251177410,
+ "plain":60561024,"M8":1941107944,"I3":7106024,"I4":605312,"I5":38976,
+ "rejected":0,"miss":0,"orientations":2009419280,"class_sum":2009419280}
+```
+
+- `orientations = 8 × 251,177,410 = 2,009,419,280`，`class_sum = orientations`：
+  每个朝向都被且只被一个分支接受；**`rejected = 0`，`miss = 0`**；
+- 计数除以 8 后与我们的基线迭代分布对照：
+
+| v2 分支 | 每条记录（D4） | 我们的 G5 全量 |
+|---|---:|---:|
+| plain（无晶体） | 7,570,128 | simple 7,570,128 ✅ |
+| M8（AC 闭包） | 242,638,493 | I2 242,638,493 ✅ |
+| route.I3 | 888,253 | I3 888,265（差 12） |
+| route.I4 | 75,664 | I4 75,652（差 12） |
+| I5 | 4,872 | I5 4,872 ✅ |
+
+  12 条差异只是 v2 网表把 12 个图形分到 I4、我们引擎分到 I3，**两边都通过验证**，
+  不影响「全量可解」；
+- 另外用他们自己的 `python -m shapez2_tmam.circuits.opt_tail_scan tracks-1m.bin`
+  跑了 1M 条（带 `Auditor` 六槽回放抽查）：`sample_errors=0`，
+  `positive_plain/M8/I3/I4` 的抽样回放都是 `WAIT` 且 branch 与分类一致；
+- **结论**：`OPT_TAIL-v2` 网表在我们的 **全量 251,177,410 条 × 4 旋转 × 2 方向（镜像）**
+  上全部通过（0 miss / 0 rejected），覆盖成立。
+- 耗时：全量 8 朝向 251M 条用他们 `Batch` 位并行核约 **9.2 分钟**（单进程 Python）；
+  轨道转换文件 1.87 GB。
+
 
 ## 3. 附：全宇集普查也与文档一致
 
@@ -76,20 +120,16 @@
 
 ## 4. 口径与边界（重要）
 
-- 本次验证的是**他们的参考实现**（Rust census：五层前缀闭包 + 有界尾部搜索），
-  **不是**最终优化后的 `OPT_TAIL-v2` 规则表/门级网表。
-  优化器与 `opt_tail_minimal_netlist.json` 的生成代码**不在这个公开仓库里**
-  （仓库里搜不到 `r182` / `OPT_JOINT` / `OPT_TAIL` / `fused_v2` 字样）；公开仓库只有
-  synthesis、circuits、formal（Lean 证明）、reports 等。
-  因此：
-  - `OPT_TAIL-v2` 表本身在他们文档里只对**尾针全量** 1,902,621 C4 与
-    **AC 抽样** 1,238,623 做过零漏解验证；
-  - 但这次说明：他们的**参考算法**（闭包 + 尾针搜索）在 4q5l 的这 251M 上
-    是全覆盖的。
-- 若还要验证 `OPT_TAIL-v2`/`OPT_JOINT` 的**表/网表**本身（而不是参考实现），
-  需要另找他们的优化器代码，或像之前那样把表重新抄进我们的引擎跑全量；
-  这就是之前 `report-to-reasoner-optjoint.md` 的工作线（当时 3M 切片 7,690 条失败，
-  他们回复的原因是我们引擎的 `enable &= peeled` 与他们的 `open = peeled` 差异）。
+- 本次先后验证了：
+  1. 他们的**参考实现**（Rust census：五层前缀闭包 + 有界尾部搜索，§2、§2.1）；
+  2. 他们后来推送的 **`OPT_TAIL-v2` 网表**本身（`opt_tail_scan.py` + `opt_tail_v2.json`，
+     `fused_v2` / `M8_SingleMux` / 2051 门，§2.2）。
+- 注意：v2 网表验证是**按我们数据集**（251,177,410 条 D4 × 8 朝向）做的；
+  他们文档里对 v2 的正式核验是“按普查轨道（尾针 1,902,621 C4）验证选支 +
+  抽查六槽回放”，没有把 AC 全集逐条跑过网表（这次我们补上了）。
+- 若要验证 `OPT_JOINT`（方案一）表本身，仍需像之前那样把表重新抄进我们的引擎跑全量；
+  这是 `report-to-reasoner-optjoint.md` 的工作线（当时 3M 切片 7,690 条失败，
+  他们回复根因是我们引擎 `enable &= peeled` 与他们的 `open = peeled` 的差异）。
 
 ## 5. 复现
 
