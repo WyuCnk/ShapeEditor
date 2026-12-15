@@ -2,42 +2,38 @@ using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Text;
-using ShapeEditor.Core.Analysis.Tmam.G5;
-using ShapeEditor.Core.Bitwise;
 using ShapeEditor.Core.Config;
 using ShapeEditor.Core.Models;
 
 namespace ShapeEditor.Tests;
 
 /// <summary>
-/// TMAM-G5 阶段 D：求最小区分规则（<c>--g5 minrule</c>）。
+/// 拆 hybrid 的最小规则求解（<c>--g5 minrule</c>）。
 ///
-/// <para>输入是阶段 C 的 54 个分组 TSV（<c>--g5 spans</c> 的产物）。每个 (列, 层, 类型) 分组里，
-/// 正例 = 要拆，反例 = 不拆。按 <c>docs/tmam-g5-min-rule-ilp.md</c>：</para>
-/// <list type="bullet">
-///   <item>反例数 0 ⇒ 恒真，写成常数；正例数 0 ⇒ 恒假，该组不需要规则。</item>
-///   <item>两类都有 ⇒ 候选条件只能是「特征在正例上的公共取值」，求最小集合覆盖。</item>
-///   <item>覆盖不出来 ⇒ 记为「不可分对」，打印代表图形与缺的特征。</item>
-/// </list>
+/// <para>数据来自 <c>--g5 spans</c>。分组 = (列, 层, 类型)，列只有 q1 折叠组与 q2。</para>
 ///
-/// <para>特征：四种角色 × 五层的类型（20 个）+ 四种角色在本行层的四个支撑标记（16 个）。</para>
+/// <para><b>筛选（不是特征）</b>：spans 已按 hit iteration ∈ {I2,I3,I4} 过滤、只落被评估过的层；
+/// 本列 enable=1（记录行 enable nibble 的 self 位）在训练时再滤一次。</para>
+///
+/// <para><b>特征（87 维）</b>：类型 20（四角色 × L0..L4）、支撑 64（四角色 × L1..L4 × 4 flag，
+/// 直接取记录行里引擎实际用的 64 位）、同层其他象限 enable 3。</para>
+///
+/// <para><b>模型</b>：每组学一个<b>有序规则列表</b>（优先级链，命中第一条即返回）：
+/// 每条规则是若干原子（feature = value）的交集；未命中任何规则 ⇒ 不拆。
+/// 每条规则在整组数据上必须是纯正例（不碰任何反例），用 RIPPER 风格顺序覆盖贪心求得。</para>
 /// </summary>
 internal static class G5MinRule
 {
     private const int Layers = 5;
     private const int Roles = 4;
-    private const int TypeFeatures = Roles * Layers;
-    private const int SupportFeatures = Roles * Layers * 4;
-    private const int EnableFeatures = Roles * Layers;
-    private const int SeenFeatures = Layers;
 
-    private const int FeatureCount = TypeFeatures + SupportFeatures + EnableFeatures + SeenFeatures;
+    private const int TypeFeatures = Roles * Layers;          // 20
+    private const int SupportLayers = 4;                       // L1..L4
+    private const int SupportFeatures = Roles * SupportLayers * 4; // 64
+    private const int EnableFeatures = Roles - 1;              // 3（非 self）
+    private const int FeatureCount = TypeFeatures + SupportFeatures + EnableFeatures; // 87
 
-    private static readonly ShapeConfig Config = new(5, 4);
-
-    private static G5ConditionSet _set = G5ConditionSet.Parse("{}");
-
-    private static G5ColumnTableSet? _columnTable;
+    private const int AtomCount = TypeFeatures * 4 + SupportFeatures * 2 + EnableFeatures * 2; // 214
 
     private static readonly string[] RoleNames = { "self", "nearQ0", "farQ0", "opposite" };
 
@@ -51,13 +47,8 @@ internal static class G5MinRule
 
         string spansDir = "artifacts/g5/spans";
         string outDir = "artifacts/g5/rules";
-        string conditions = "tables/conditions-columns-folded.json";
-        string layerTable = "tables/conditions-r184.json";
         string onlyGroup = string.Empty;
-        string diagHex = string.Empty;
-        int maxNegatives = 2_000_000;
-        int maxPositives = 0;
-        int maxConditions = 8;
+        int maxAtoms = 24;
 
         try
         {
@@ -71,26 +62,11 @@ internal static class G5MinRule
                     case "--out":
                         outDir = Next(args, ref i);
                         break;
-                    case "--conditions":
-                        conditions = Next(args, ref i);
-                        break;
-                    case "--layer-table":
-                        layerTable = Next(args, ref i);
-                        break;
                     case "--group":
                         onlyGroup = Next(args, ref i);
                         break;
-                    case "--max-neg":
-                        maxNegatives = ParseInt(Next(args, ref i), maxNegatives);
-                        break;
-                    case "--max-pos":
-                        maxPositives = ParseInt(Next(args, ref i), maxPositives);
-                        break;
-                    case "--max-conditions":
-                        maxConditions = ParseInt(Next(args, ref i), maxConditions);
-                        break;
-                    case "--diag":
-                        diagHex = Next(args, ref i);
+                    case "--max-atoms":
+                        maxAtoms = ParseInt(Next(args, ref i), maxAtoms);
                         break;
                     default:
                         Console.WriteLine("minrule 未知参数：" + args[i]);
@@ -111,12 +87,6 @@ internal static class G5MinRule
         spansDir = Resolve(spansDir);
         outDir = Resolve(outDir);
 
-        // 训练特征里的「上方已拆」位要靠引擎现算，所以这里要装同一套表。
-        _set = G5ConditionSet.Load(Resolve(layerTable));
-        _columnTable = G5ColumnTableSet.Parse(
-            File.ReadAllText(Resolve(conditions), Encoding.UTF8),
-            G5ColumnEvalMode.Direct);
-
         if (!Directory.Exists(spansDir))
         {
             Console.WriteLine("找不到阶段 C 产物目录：" + spansDir);
@@ -130,11 +100,12 @@ internal static class G5MinRule
 
         for (int col = 1; col <= 3; col++)
         {
-            int layerCount = col == 1 ? 5 : 4;
+            int firstLayer = col == 2 ? 1 : 0;
+            int layerCount = col == 2 ? 4 : 5;
 
-            for (int layer = 0; layer < layerCount; layer++)
+            for (int layer = firstLayer; layer < firstLayer + layerCount; layer++)
             {
-                for (int type = 1; type <= 3; type++)
+                for (int type = 0; type <= 3; type++)
                 {
                     string positive = Path.Combine(spansDir, $"q{col}_L{layer}_t{type}_pos.tsv");
                     string negative = Path.Combine(spansDir, $"q{col}_L{layer}_t{type}_neg.tsv");
@@ -149,38 +120,21 @@ internal static class G5MinRule
             }
         }
 
-        Console.WriteLine($"阶段 D：{groups.Count} 个分组；spans={spansDir}");
-        Console.WriteLine($"  参数 maxNeg={maxNegatives:N0} maxPos={(maxPositives > 0 ? maxPositives.ToString("N0", CultureInfo.InvariantCulture) : "不限")} maxConditions={maxConditions}");
+        Console.WriteLine($"拆 hybrid 最小规则（有序规则列表）：{groups.Count} 个分组（q1/q2/q3，不折叠）；spans={spansDir}");
+        Console.WriteLine($"  特征 {FeatureCount} 维；原子 {AtomCount} 个；每组一条优先级链（命中第一条即返回）");
+        Console.WriteLine($"  筛选：本列 enable=1；maxAtoms={maxAtoms}");
+
+        var ruleLines = new List<string>();
+        var tsvLines = new List<string>();
+        var unseparableLines = new List<string>();
+        var summaryLines = new List<string>();
 
         long constantTrue = 0;
         long constantFalse = 0;
-        long separated = 0;
+        long withRules = 0;
         long unseparable = 0;
 
-        var rules = new List<string>();
-        var featureRows = new List<string>();
-        var unseparableRows = new List<string>();
         var watch = System.Diagnostics.Stopwatch.StartNew();
-
-        if (diagHex.Length > 0)
-        {
-            ulong diagValue = Convert.ToUInt64(diagHex, 16);
-            var diagValues = new int[FeatureCount];
-
-            foreach (string probe in new[] { "q1_L1_t1", "q1_L2_t2", "q1_L2_t3", "q1_L3_t2", "q1_L3_t3", "q2_L2_t1", "q2_L3_t2" })
-            {
-                int pc = probe[1] - '0';
-                int pl = probe[4] - '0';
-
-                Extract(diagValue, pc, pl, diagValues);
-                Console.WriteLine($"  diag {probe}: seen=[{string.Join(",", diagValues[120..125])}] enable-self<L={diagValues[100 + 0 * 5 + 0]}.. {diagValues[100 + 0 * 5 + 1]},{diagValues[100 + 0 * 5 + 2]},{diagValues[100 + 0 * 5 + 3]},{diagValues[100 + 0 * 5 + 4]}]");
-            }
-
-            exitCode = 0;
-            return true;
-        }
-
-        var sizeMap = LoadGroupSizes(Path.Combine(spansDir, "group-sizes.tsv"));
 
         foreach (Group group in groups)
         {
@@ -189,442 +143,472 @@ internal static class G5MinRule
                 continue;
             }
 
-            long positives = sizeMap.TryGetValue(group.Name, out (long Pos, long Neg) size)
-                ? size.Pos
-                : CountLines(group.Positive);
-            long negatives = sizeMap.TryGetValue(group.Name, out size)
-                ? size.Neg
-                : CountLines(group.Negative);
+            SolveGroup(
+                group,
+                maxAtoms,
+                ruleLines,
+                tsvLines,
+                unseparableLines,
+                summaryLines,
+                ref constantTrue,
+                ref constantFalse,
+                ref withRules,
+                ref unseparable);
 
-            if (positives == 0 && negatives == 0)
-            {
-                continue;
-            }
-
-            if (negatives == 0)
-            {
-                constantTrue++;
-                rules.Add(FormatRule(group, 1, "（恒真）本组全部要拆", positives, 0, 0));
-                featureRows.Add(FeatureJson(group, "constant-true", Array.Empty<int>(), Array.Empty<uint>()));
-                continue;
-            }
-
-            if (positives == 0)
-            {
-                constantFalse++;
-                continue;
-            }
-
-            Solve(group, positives, negatives, maxPositives, maxNegatives, maxConditions, rules, featureRows, unseparableRows, ref separated, ref unseparable);
-
-            Console.WriteLine(
-                $"  {group.Name}：正 {positives:N0} / 反 {negatives:N0} 处理完，用时 {watch.Elapsed.TotalMinutes:N1} 分钟");
+            Console.WriteLine($"  {group.Name}：用时 {watch.Elapsed.TotalMinutes:N1} 分钟");
         }
 
         watch.Stop();
 
-        string rulesPath = Path.Combine(outDir, "strip-rules.tsv");
-        File.WriteAllLines(rulesPath, Prepend("group\trule\tconditions\tpositives\tnegatives_excluded\tconditions_used\tover_limit", rules), new UTF8Encoding(false));
+        string jsonlPath = Path.Combine(outDir, "strip-rules.jsonl");
+        File.WriteAllLines(jsonlPath, ruleLines, new UTF8Encoding(false));
 
-        string featuresPath = Path.Combine(outDir, "strip-rules.jsonl");
-        File.WriteAllLines(featuresPath, featureRows, new UTF8Encoding(false));
+        string tsvPath = Path.Combine(outDir, "strip-rules.tsv");
+        File.WriteAllLines(
+            tsvPath,
+            Prepend("group\trule\tatoms\tnew_positives\tconditions", tsvLines),
+            new UTF8Encoding(false));
 
         string unseparablePath = Path.Combine(outDir, "unseparable.tsv");
-        File.WriteAllLines(unseparablePath, Prepend("group\tshape\treason", unseparableRows), new UTF8Encoding(false));
+        File.WriteAllLines(
+            unseparablePath,
+            Prepend("group\tshape\treason", unseparableLines),
+            new UTF8Encoding(false));
+
+        string summaryPath = Path.Combine(outDir, "group-summary.tsv");
+        File.WriteAllLines(
+            summaryPath,
+            Prepend("group\tpositives\tnegatives\tconclusion\trules", summaryLines),
+            new UTF8Encoding(false));
 
         Console.WriteLine();
         Console.WriteLine("== 阶段 D 结果 ==");
-        Console.WriteLine($"  分组 {groups.Count}；恒真 {constantTrue}；恒假 {constantFalse}；需区分且求出规则 {separated}；不可分 {unseparable}");
-        Console.WriteLine($"  用时 {watch.Elapsed.TotalMinutes:N1} 分钟");
-        Console.WriteLine($"  规则表 {rulesPath}");
+        Console.WriteLine($"  恒真 {constantTrue}；恒假 {constantFalse}；需区分且求出规则 {withRules}；不可分 {unseparable}");
+        Console.WriteLine($"  用时 {watch.Elapsed.TotalMinutes:N1} 分钟；规则 {ruleLines.Count} 条");
+        Console.WriteLine($"  规则表 {jsonlPath}");
         Console.WriteLine($"  不可分表 {unseparablePath}");
 
         exitCode = unseparable == 0 ? 0 : 2;
         return true;
     }
 
-    private static void Solve(
+    private static void SolveGroup(
         Group group,
-        long positives,
-        long negatives,
-        int maxPositives,
-        int maxNegatives,
-        int maxConditions,
-        List<string> rules,
-        List<string> featureRows,
-        List<string> unseparableRows,
-        ref long separated,
+        int maxAtoms,
+        List<string> ruleLines,
+        List<string> tsvLines,
+        List<string> unseparableLines,
+        List<string> summaryLines,
+        ref long constantTrue,
+        ref long constantFalse,
+        ref long withRules,
         ref long unseparable)
     {
-        // 读入本组样本：正例全量、反例按上限采样。最大组正例 7500 万 ≈ 600 MB。
-        var phaseWatch = System.Diagnostics.Stopwatch.StartNew();
-        var random = new Random(12345);
-        var positiveList = new List<ulong>();
-        int positiveIndex = 0;
+        int selfQuadrant = group.Column;
 
-        foreach (ulong shape in ReadShapes(group.Positive))
+        var shapes = new List<ulong>();
+        var supports = new List<ulong>();
+        var enables = new List<byte>();
+
+        int positives = ReadFile(group.Positive, selfQuadrant, shapes, supports, enables);
+        int negStart = shapes.Count;
+
+        int negatives = ReadFile(group.Negative, selfQuadrant, shapes, supports, enables);
+
+        if (positives == 0 && negatives == 0)
         {
-            if (maxPositives <= 0 || positiveList.Count < maxPositives)
-            {
-                positiveList.Add(shape);
-            }
-            else
-            {
-                int choice = random.Next(positiveIndex + 1);
-
-                if (choice < maxPositives)
-                {
-                    positiveList[choice] = shape;
-                }
-            }
-
-            positiveIndex++;
+            summaryLines.Add($"{group.Name}\t0\t0\t空\t0");
+            return;
         }
 
-        ulong[] positiveShapes = positiveList.ToArray();
-        positiveList.Clear();
-        Console.WriteLine($"    [{group.Name}] read-pos {positiveShapes.Length:N0} in {phaseWatch.Elapsed.TotalSeconds:N1}s");
-
-        var negativeList = new List<ulong>();
-        int negativeIndex = 0;
-
-        foreach (ulong shape in ReadShapes(group.Negative))
+        if (positives == 0)
         {
-            if (maxNegatives <= 0 || negativeList.Count < maxNegatives)
-            {
-                negativeList.Add(shape);
-            }
-            else
-            {
-                int choice = random.Next(negativeIndex + 1);
-
-                if (choice < maxNegatives)
-                {
-                    negativeList[choice] = shape;
-                }
-            }
-
-            negativeIndex++;
+            constantFalse++;
+            summaryLines.Add($"{group.Name}\t0\t{negatives}\t恒假\t0");
+            return;
         }
 
-        ulong[] negativeShapes = negativeList.ToArray();
-        negativeList.Clear();
-        Console.WriteLine($"    [{group.Name}] read-neg {negativeShapes.Length:N0} in {phaseWatch.Elapsed.TotalSeconds:N1}s");
+        if (negatives == 0)
+        {
+            constantTrue++;
+            summaryLines.Add($"{group.Name}\t{positives}\t0\t恒真\t1");
+            EmitRule(group, 1, Array.Empty<(int, int)>(), positives, ruleLines, tsvLines);
+            return;
+        }
 
-        // ① 正例上的公共取值：每个特征一条候选条件。
-        // 用简单重载的 Parallel.For（带 localInit 的重载实测只吃到 2.5 核）；
-        // 加锁只在某特征出现「还没见过的取值」时发生，几乎为零。
-        var allowed = new uint[FeatureCount];
-        object gate = new();
+        int n = positives + negatives;
+        int words = (n + 63) / 64;
+        int posWords = (positives + 63) / 64;
 
-        Parallel.For(
-            0,
-            positiveShapes.Length,
-            i =>
+        // 位置区间：正例 [0, positives)，反例 [positives, n)
+        var posMask = new ulong[words];
+
+        for (int w = 0; w < posWords; w++)
+        {
+            posMask[w] = ulong.MaxValue;
+        }
+
+        if (posWords > 0 && (positives & 63) != 0)
+        {
+            posMask[posWords - 1] &= (1UL << (positives & 63)) - 1;
+        }
+
+        var lastMask = n == 0 ? 0UL : (n & 63) == 0 ? ulong.MaxValue : (1UL << (n & 63)) - 1;
+
+        // ① 原子位集：feature = value
+        var atomBits = new ulong[AtomCount][];
+
+        for (int a = 0; a < AtomCount; a++)
+        {
+            atomBits[a] = new ulong[words];
+        }
+
+        const int BuildChunk = 1 << 16;
+
+        Parallel.For(0, (n + BuildChunk - 1) / BuildChunk, chunkIndex =>
+        {
+            int begin = chunkIndex * BuildChunk;
+            int end = Math.Min(n, begin + BuildChunk);
+
+            Span<int> values = stackalloc int[FeatureCount];
+
+            for (int i = begin; i < end; i++)
             {
-                Span<int> values = stackalloc int[FeatureCount];
-                Extract(positiveShapes[i], group.Column, group.Layer, values);
+                Extract(shapes[i], enables[i], supports[i], group.Column, group.Layer, values);
+
+                int word = i >> 6;
+                ulong bit = 1UL << (i & 63);
 
                 for (int f = 0; f < FeatureCount; f++)
                 {
-                    uint bit = 1u << values[f];
+                    atomBits[AtomOffset(f) + values[f]][word] |= bit;
+                }
+            }
+        });
 
-                    if ((allowed[f] & bit) == 0)
+        // ② 顺序覆盖：反复求「纯正例的合取规则」，覆盖完剩余正例
+        var remaining = new ulong[words];
+
+        for (int w = 0; w < posWords; w++)
+        {
+            remaining[w] = ulong.MaxValue;
+        }
+
+        if (posWords > 0 && (positives & 63) != 0)
+        {
+            remaining[posWords - 1] &= (1UL << (positives & 63)) - 1;
+        }
+
+        long remainingCount = positives;
+        int ruleIndex = 0;
+        bool failed = false;
+
+        while (remainingCount > 0 && !failed)
+        {
+            var covered = new ulong[words];
+
+            for (int w = 0; w < words; w++)
+            {
+                covered[w] = w == words - 1 ? lastMask : ulong.MaxValue;
+            }
+
+            var atoms = new List<(int Feature, int Value)>();
+            var usedFeature = new bool[FeatureCount];
+            long coveredNeg = negatives;
+            bool grown = false;
+
+            while (coveredNeg > 0)
+            {
+                if (atoms.Count >= maxAtoms)
+                {
+                    break;
+                }
+
+                int bestFeature = -1;
+                int bestValue = -1;
+                double bestGain = double.NegativeInfinity;
+
+                long coveredPos = 0;
+                long coveredRem = 0;
+
+                for (int w = 0; w < words; w++)
+                {
+                    if (covered[w] == 0)
                     {
-                        lock (gate)
+                        continue;
+                    }
+
+                    coveredPos += BitOperations.PopCount(covered[w] & posMask[w]);
+                    coveredRem += BitOperations.PopCount(covered[w] & remaining[w]);
+                }
+
+                for (int f = 0; f < FeatureCount; f++)
+                {
+                    if (usedFeature[f])
+                    {
+                        continue;
+                    }
+
+                    int domain = FeatureDomain(f);
+
+                    for (int v = 0; v < domain; v++)
+                    {
+                        ulong[] atom = atomBits[AtomOffset(f) + v];
+
+                        long candPos = 0;
+                        long candTotal = 0;
+                        long candRem = 0;
+
+                        for (int w = 0; w < words; w++)
                         {
-                            allowed[f] |= bit;
+                            ulong c = covered[w] & atom[w];
+
+                            if (c == 0)
+                            {
+                                continue;
+                            }
+
+                            candTotal += BitOperations.PopCount(c);
+                            candPos += BitOperations.PopCount(c & posMask[w]);
+                            candRem += BitOperations.PopCount(c & remaining[w]);
+                        }
+
+                        if (candRem == 0)
+                        {
+                            continue;
+                        }
+
+                        long candNeg = candTotal - candPos;
+
+                        double p = candRem;
+                        double ng = candNeg;
+                        double r = coveredRem;
+                        double curNeg = coveredNeg;
+
+                        double gain = p * (Math.Log2((p) / (p + ng)) - Math.Log2(r / (r + curNeg)));
+
+                        if (gain > bestGain + 1e-12 ||
+                            (Math.Abs(gain - bestGain) <= 1e-12 && (bestFeature < 0 ||
+                                f < bestFeature ||
+                                (f == bestFeature && v < bestValue))))
+                        {
+                            bestGain = gain;
+                            bestFeature = f;
+                            bestValue = v;
                         }
                     }
                 }
-            });
 
-        positiveShapes = Array.Empty<ulong>();
-        Console.WriteLine($"    [{group.Name}] allowed in {phaseWatch.Elapsed.TotalSeconds:N1}s");
-
-        // ② 反例上每个特征能排除谁：先并行求每条反例的特征值，再串行建位图
-        int count = negativeShapes.Length;
-
-        if (count == 0)
-        {
-            return;
-        }
-
-        var negativeValues = new byte[count * FeatureCount];
-
-        Parallel.For(
-            0,
-            count,
-            i =>
-            {
-                Span<int> values = stackalloc int[FeatureCount];
-                Extract(negativeShapes[i], group.Column, group.Layer, values);
-                int offset = i * FeatureCount;
-
-                for (int f = 0; f < FeatureCount; f++)
+                if (bestFeature < 0)
                 {
-                    negativeValues[offset + f] = (byte)values[f];
-                }
-            });
-
-        int words = (count + 63) / 64;
-        Console.WriteLine($"    [{group.Name}] neg-values in {phaseWatch.Elapsed.TotalSeconds:N1}s");
-        var exclusion = new ulong[FeatureCount][];
-
-        for (int f = 0; f < FeatureCount; f++)
-        {
-            exclusion[f] = new ulong[words];
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            int offset = i * FeatureCount;
-
-            for (int f = 0; f < FeatureCount; f++)
-            {
-                if (((allowed[f] >> negativeValues[offset + f]) & 1u) == 0)
-                {
-                    exclusion[f][i >> 6] |= 1UL << (i & 63);
-                }
-            }
-        }
-
-        Console.WriteLine($"    [{group.Name}] exclusion in {phaseWatch.Elapsed.TotalSeconds:N1}s");
-
-        // ③ 贪心集合覆盖：每次挑排除最多「未覆盖反例」的特征
-        int fullWords = words;
-        var uncovered = new ulong[fullWords];
-
-        for (int word = 0; word < fullWords; word++)
-        {
-            uncovered[word] = ulong.MaxValue;
-        }
-
-        if ((count & 63) != 0)
-        {
-            uncovered[fullWords - 1] &= (1UL << (count & 63)) - 1;
-        }
-
-        var selected = new List<int>();
-        var remaining = count;
-
-        while (remaining > 0)
-        {
-            int best = -1;
-            long bestGain = 0;
-
-            for (int f = 0; f < FeatureCount; f++)
-            {
-                long gain = 0;
-
-                for (int word = 0; word < fullWords; word++)
-                {
-                    gain += BitOperations.PopCount(exclusion[f][word] & uncovered[word]);
+                    break;
                 }
 
-                if (gain > bestGain)
+                ulong[] chosen = atomBits[AtomOffset(bestFeature) + bestValue];
+
+                for (int w = 0; w < words; w++)
                 {
-                    bestGain = gain;
-                    best = f;
+                    covered[w] &= chosen[w];
                 }
+
+                usedFeature[bestFeature] = true;
+                atoms.Add((bestFeature, bestValue));
+
+                long total = 0;
+
+                for (int w = 0; w < words; w++)
+                {
+                    total += BitOperations.PopCount(covered[w]);
+                }
+
+                coveredNeg = total - CountPositive(covered, posMask, words);
+                grown = true;
             }
 
-            if (best < 0 || bestGain == 0)
+            if (!grown)
             {
-                // 存在一个反例，它在所有特征上都落在正例取值范围内 ⇒ 不可分对。
-                int witnessIndex = -1;
+                // 没有原子可用 ⇒ 特征不足
+                int witness = FindNegative(covered, positives, words);
+                unseparableLines.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{group.Name}\t{(witness >= 0 ? shapes[witness] : 0UL):x16}\t特征不足：无法构造纯正例合取"));
+                unseparable++;
+                failed = true;
+                break;
+            }
 
-                for (int word = 0; word < fullWords && witnessIndex < 0; word++)
+            if (coveredNeg > 0)
+            {
+                int witness = FindNegative(covered, positives, words);
+                unseparableLines.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{group.Name}\t{(witness >= 0 ? shapes[witness] : 0UL):x16}\t条件数超限（{atoms.Count}）仍未排除全部反例"));
+                unseparable++;
+                failed = true;
+                break;
+            }
+
+            // ③ 后向剪枝：去掉某个原子后规则仍纯正例 ⇒ 删掉它
+            for (int index = atoms.Count - 1; index >= 0; index--)
+            {
+                long pos = 0;
+                long neg = 0;
+
+                for (int w = 0; w < words; w++)
                 {
-                    if (uncovered[word] != 0)
+                    ulong c = w == words - 1 ? lastMask : ulong.MaxValue;
+
+                    for (int j = 0; j < atoms.Count; j++)
                     {
-                        witnessIndex = word * 64 + BitOperations.TrailingZeroCount(uncovered[word]);
+                        if (j == index)
+                        {
+                            continue;
+                        }
+
+                        c &= atomBits[AtomOffset(atoms[j].Feature) + atoms[j].Value][w];
+
+                        if (c == 0)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (c == 0)
+                    {
+                        continue;
+                    }
+
+                    long all = BitOperations.PopCount(c);
+                    long p = BitOperations.PopCount(c & posMask[w]);
+                    pos += p;
+                    neg += all - p;
+                }
+
+                if (neg == 0 && pos > 0)
+                {
+                    atoms.RemoveAt(index);
+                }
+            }
+
+            // ④ 用最终规则覆盖正例
+            long rulePositives = 0;
+
+            for (int w = 0; w < words; w++)
+            {
+                ulong c = w == words - 1 ? lastMask : ulong.MaxValue;
+
+                foreach ((int feature, int value) in atoms)
+                {
+                    c &= atomBits[AtomOffset(feature) + value][w];
+
+                    if (c == 0)
+                    {
+                        break;
                     }
                 }
 
-                ulong witness = witnessIndex >= 0 && witnessIndex < negativeShapes.Length
-                    ? negativeShapes[witnessIndex]
-                    : 0UL;
+                rulePositives += BitOperations.PopCount(c & posMask[w]);
 
-                unseparableRows.Add(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{group.Name}\t{witness:x16}\t特征不足：该反例在全部特征上都落在正例取值范围内"));
-
-                unseparable++;
-                return;
-            }
-
-            selected.Add(best);
-
-            for (int word = 0; word < fullWords; word++)
-            {
-                uncovered[word] &= ~exclusion[best][word];
-            }
-
-            remaining = 0;
-
-            for (int word = 0; word < fullWords; word++)
-            {
-                remaining += BitOperations.PopCount(uncovered[word]);
-            }
-
-            if (selected.Count >= maxConditions && remaining > 0)
-            {
-                break;
-            }
-        }
-
-        bool overLimit = remaining > 0;
-        string text = Describe(selected, allowed);
-
-        if (overLimit)
-        {
-            unseparableRows.Add(string.Create(
-                CultureInfo.InvariantCulture,
-                $"{group.Name}\t-\t条件数超限：{selected.Count} 个条件仍未排除全部反例（剩余 {remaining:N0}）"));
-
-            unseparable++;
-            return;
-        }
-
-        separated++;
-        rules.Add(FormatRule(group, 1, $"({text})", positives, count, selected.Count));
-        featureRows.Add(FeatureJson(group, "conditions", selected.ToArray(), allowed));
-    }
-
-    /// <summary>找一个与反例特征值完全相同的正例（不可分对的可读证据）。</summary>
-    private static ulong FindPartner(string positivePath, ulong witness, int column, int rowLayer)
-    {
-        Span<int> witnessValues = stackalloc int[FeatureCount];
-        Extract(witness, column, rowLayer, witnessValues);
-
-        Span<int> values = stackalloc int[FeatureCount];
-
-        foreach (ulong shape in ReadShapes(positivePath))
-        {
-            Extract(shape, column, rowLayer, values);
-
-            bool same = true;
-
-            for (int f = 0; f < FeatureCount; f++)
-            {
-                if (values[f] != witnessValues[f])
+                if (c != 0)
                 {
-                    same = false;
-                    break;
+                    remaining[w] &= ~c;
                 }
             }
 
-            if (same)
+            long remainingAfter = 0;
+
+            for (int w = 0; w < words; w++)
             {
-                return shape;
+                remainingAfter += BitOperations.PopCount(remaining[w]);
             }
+
+            ruleIndex++;
+            EmitRule(group, ruleIndex, atoms, rulePositives, ruleLines, tsvLines);
+
+            if (remainingAfter >= remainingCount)
+            {
+                // 没有进展（理论上不该发生）
+                unseparableLines.Add($"{group.Name}\t-\t顺序覆盖无进展");
+                unseparable++;
+                failed = true;
+                break;
+            }
+
+            remainingCount = remainingAfter;
         }
 
-        return 0;
+        if (failed)
+        {
+            summaryLines.Add($"{group.Name}\t{positives}\t{negatives}\t不可分\t{ruleIndex}");
+            return;
+        }
+
+        withRules++;
+        summaryLines.Add($"{group.Name}\t{positives}\t{negatives}\t需区分\t{ruleIndex}");
     }
 
-    private static ulong FindUncovered(ulong[] uncovered, string path)    {
-        for (int word = 0; word < uncovered.Length; word++)
-        {
-            ulong value = uncovered[word];
+    private static long CountPositive(ulong[] bits, ulong[] posMask, int words)
+    {
+        long count = 0;
 
-            if (value == 0)
+        for (int w = 0; w < words; w++)
+        {
+            count += BitOperations.PopCount(bits[w] & posMask[w]);
+        }
+
+        return count;
+    }
+
+    private static int FindNegative(ulong[] covered, int positives, int words)
+    {
+        for (int w = 0; w < words; w++)
+        {
+            ulong value = covered[w];
+
+            if (w == 0 && positives < 64)
+            {
+                value &= ~((1UL << positives) - 1);
+            }
+            else if (w < (positives + 63) / 64)
             {
                 continue;
             }
 
-            int offset = BitOperations.TrailingZeroCount(value);
-            int target = word * 64 + offset;
-            int seen = 0;
-
-            foreach (ulong shape in ReadShapes(path))
+            if (value != 0)
             {
-                if (seen++ == target)
-                {
-                    return shape;
-                }
-            }
-
-            return 0;
-        }
-
-        return 0;
-    }
-
-    private static string Describe(List<int> selected, uint[] allowed)
-    {
-        var parts = new List<string>(selected.Count);
-
-        foreach (int feature in selected)
-        {
-            if (feature < TypeFeatures)
-            {
-                int role = feature / Layers;
-                int layer = feature % Layers;
-                var names = new List<string>();
-
-                for (int value = 0; value < 4; value++)
-                {
-                    if ((allowed[feature] >> value & 1u) != 0)
-                    {
-                        names.Add(TypeNames[value]);
-                    }
-                }
-
-                parts.Add($"{RoleNames[role]}@L{layer}∈{{{string.Join('|', names)}}}");
-            }
-            else if (feature < TypeFeatures + SupportFeatures)
-            {
-                int offset = feature - TypeFeatures;
-                int role = offset / (Layers * 4);
-                int rest = offset % (Layers * 4);
-                int layer = rest / 4;
-                int flag = rest % 4;
-                string value = (allowed[feature] & 2u) != 0 ? "真" : "假";
-
-                parts.Add($"{RoleNames[role]}@L{layer}.{FlagNames[flag]}={value}");
-            }
-            else if (feature < TypeFeatures + SupportFeatures + EnableFeatures)
-            {
-                int offset = feature - TypeFeatures - SupportFeatures;
-                int role = offset / Layers;
-                int layer = offset % Layers;
-                string value = (allowed[feature] & 2u) != 0 ? "已拆" : "未拆";
-
-                parts.Add($"{RoleNames[role]}@L{layer}上方={value}");
-            }
-            else
-            {
-                int layer = feature - TypeFeatures - SupportFeatures - EnableFeatures;
-                string value = (allowed[feature] & 2u) != 0 ? "是" : "否";
-
-                parts.Add($"L{layer}被评估={value}");
+                int bit = w * 64 + BitOperations.TrailingZeroCount(value);
+                return bit >= positives ? bit : -1;
             }
         }
 
-        return string.Join(" 且 ", parts);
+        return -1;
     }
 
-    /// <summary>结构化输出一条规则（一行 JSON），供阶段 E 建表脚本消费。</summary>
-    private static string FeatureJson(Group group, string mode, int[] selected, uint[] allowed)
+    private static void EmitRule(
+        Group group,
+        int ruleIndex,
+        IReadOnlyList<(int Feature, int Value)> atoms,
+        long positives,
+        List<string> ruleLines,
+        List<string> tsvLines)
     {
         var builder = new StringBuilder();
         builder.Append("{\"group\":\"").Append(group.Name)
             .Append("\",\"column\":").Append(group.Column.ToString(CultureInfo.InvariantCulture))
             .Append(",\"layer\":").Append(group.Layer.ToString(CultureInfo.InvariantCulture))
             .Append(",\"type\":").Append(group.Type.ToString(CultureInfo.InvariantCulture))
-            .Append(",\"mode\":\"").Append(mode)
-            .Append("\",\"features\":[");
+            .Append(",\"rule\":").Append(ruleIndex.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"atoms\":[");
 
-        for (int i = 0; i < selected.Length; i++)
+        for (int i = 0; i < atoms.Count; i++)
         {
             if (i > 0)
             {
                 builder.Append(',');
             }
 
-            int feature = selected[i];
+            int feature = atoms[i].Feature;
+            int value = atoms[i].Value;
 
             if (feature < TypeFeatures)
             {
@@ -633,77 +617,252 @@ internal static class G5MinRule
 
                 builder.Append("{\"kind\":\"type\",\"role\":\"").Append(RoleNames[role])
                     .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
-                    .Append(",\"values\":[");
-
-                bool first = true;
-
-                for (int value = 0; value < 4; value++)
-                {
-                    if (((allowed[feature] >> value) & 1u) == 0)
-                    {
-                        continue;
-                    }
-
-                    if (!first)
-                    {
-                        builder.Append(',');
-                    }
-
-                    first = false;
-                    builder.Append('"').Append(TypeNames[value]).Append('"');
-                }
-
-                builder.Append("]}");
+                    .Append(",\"value\":\"").Append(TypeNames[value]).Append("\"}");
             }
             else if (feature < TypeFeatures + SupportFeatures)
             {
                 int offset = feature - TypeFeatures;
-                int role = offset / (Layers * 4);
-                int rest = offset % (Layers * 4);
-                int layer = rest / 4;
+                int role = offset / (SupportLayers * 4);
+                int rest = offset % (SupportLayers * 4);
+                int layer = rest / 4 + 1;
                 int flag = rest % 4;
 
                 builder.Append("{\"kind\":\"support\",\"role\":\"").Append(RoleNames[role])
                     .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
                     .Append(",\"flag\":\"").Append(FlagNames[flag])
-                    .Append("\",\"value\":").Append((allowed[feature] & 2u) != 0 ? "true" : "false")
-                    .Append('}');
-            }
-            else if (feature < TypeFeatures + SupportFeatures + EnableFeatures)
-            {
-                int offset = feature - TypeFeatures - SupportFeatures;
-                int role = offset / Layers;
-                int layer = offset % Layers;
-
-                builder.Append("{\"kind\":\"enable\",\"role\":\"").Append(RoleNames[role])
-                    .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
-                    .Append(",\"value\":").Append((allowed[feature] & 2u) != 0 ? "true" : "false")
+                    .Append("\",\"value\":").Append(value == 1 ? "true" : "false")
                     .Append('}');
             }
             else
             {
-                int layer = feature - TypeFeatures - SupportFeatures - EnableFeatures;
+                int role = feature - TypeFeatures - SupportFeatures + 1;
 
-                builder.Append("{\"kind\":\"seen\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
-                    .Append(",\"value\":").Append((allowed[feature] & 2u) != 0 ? "true" : "false")
+                builder.Append("{\"kind\":\"enable\",\"role\":\"").Append(RoleNames[role])
+                    .Append("\",\"layer\":").Append(group.Layer.ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"value\":").Append(value == 1 ? "true" : "false")
                     .Append('}');
             }
         }
 
         builder.Append("]}");
-        return builder.ToString();
+        ruleLines.Add(builder.ToString());
+
+        tsvLines.Add(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{group.Name}\t{ruleIndex}\t{atoms.Count}\t{positives}\t{Describe(group, atoms)}"));
     }
 
-    private static string FormatRule(        Group group,
-        int rule,
-        string conditions,
-        long positives,
-        long excluded,
-        int used)
+    private static string Describe(Group group, IReadOnlyList<(int Feature, int Value)> atoms)
     {
-        return string.Create(
+        var parts = new List<string>(atoms.Count)
+        {
+            $"self@L{group.Layer}.type={TypeNames[group.Type]}",
+        };
+
+        foreach ((int feature, int value) in atoms)
+        {
+            parts.Add(DescribeAtom(feature, value));
+        }
+
+        return string.Join(" 且 ", parts);
+    }
+
+    private static string DescribeAtom(int feature, int value)
+    {
+        if (feature < TypeFeatures)
+        {
+            return $"{RoleNames[feature / Layers]}@L{feature % Layers}.type={TypeNames[value]}";
+        }
+
+        if (feature < TypeFeatures + SupportFeatures)
+        {
+            int offset = feature - TypeFeatures;
+            int role = offset / (SupportLayers * 4);
+            int rest = offset % (SupportLayers * 4);
+            return $"{RoleNames[role]}@L{rest / 4 + 1}.{FlagNames[rest % 4]}={(value == 1 ? "真" : "假")}";
+        }
+
+        int enableRole = feature - TypeFeatures - SupportFeatures + 1;
+        return $"{RoleNames[enableRole]}@本层上方={(value == 1 ? "已拆" : "未拆")}";
+    }
+
+    private static int ReadFile(
+        string path,
+        int selfQuadrant,
+        List<ulong> shapes,
+        List<ulong> supports,
+        List<byte> enables)
+    {
+        int count = 0;
+
+        if (!File.Exists(path))
+        {
+            return 0;
+        }
+
+        foreach (string line in File.ReadLines(path, Encoding.UTF8))
+        {
+            if (!TryParseRecord(line, out ulong shape, out byte enable, out ulong supportBits))
+            {
+                continue;
+            }
+
+            if (((enable >> selfQuadrant) & 1) == 0)
+            {
+                continue;
+            }
+
+            shapes.Add(shape);
+            enables.Add(enable);
+            supports.Add(supportBits);
+            count++;
+        }
+
+        return count;
+    }
+
+    private static bool TryParseRecord(
+        string line,
+        out ulong shape,
+        out byte enable,
+        out ulong supports)
+    {
+        shape = 0;
+        enable = 0;
+        supports = 0;
+
+        // shape \t label \t type \t enable(hex) \t supports(hex16)
+        int tab1 = line.IndexOf('\t');
+
+        if (tab1 <= 0)
+        {
+            return false;
+        }
+
+        int tab2 = line.IndexOf('\t', tab1 + 1);
+
+        if (tab2 < 0)
+        {
+            return false;
+        }
+
+        int tab3 = line.IndexOf('\t', tab2 + 1);
+
+        if (tab3 < 0)
+        {
+            return false;
+        }
+
+        int tab4 = line.IndexOf('\t', tab3 + 1);
+
+        if (tab4 < 0 || tab4 + 1 >= line.Length)
+        {
+            return false;
+        }
+
+        if (!ulong.TryParse(
+            line.AsSpan(0, tab1),
+            NumberStyles.HexNumber,
             CultureInfo.InvariantCulture,
-            $"{group.Name}\t{rule}\t{conditions}\t{positives}\t{excluded}\t{used}\t{(used > 6 ? "是" : "否")}");
+            out shape))
+        {
+            return false;
+        }
+
+        if (!byte.TryParse(
+            line.AsSpan(tab3 + 1, tab4 - tab3 - 1),
+            NumberStyles.HexNumber,
+            CultureInfo.InvariantCulture,
+            out enable))
+        {
+            return false;
+        }
+
+        if (!ulong.TryParse(
+            line.AsSpan(tab4 + 1).Trim(),
+            NumberStyles.HexNumber,
+            CultureInfo.InvariantCulture,
+            out supports))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>取一条记录的 87 维特征值（shape 已是 canonical 方向）。</summary>
+    private static void Extract(
+        ulong shape,
+        byte enableNibble,
+        ulong supportBits,
+        int column,
+        int rowLayer,
+        Span<int> values)
+    {
+        values.Clear();
+
+        for (int role = 0; role < Roles; role++)
+        {
+            int quadrant = Quadrant(column, role);
+
+            for (int layer = 0; layer < Layers; layer++)
+            {
+                int index = layer * 4 + quadrant;
+                values[role * Layers + layer] = (int)((shape >> (index * 2)) & 3UL);
+            }
+        }
+
+        for (int role = 0; role < Roles; role++)
+        {
+            int quadrant = Quadrant(column, role);
+
+            for (int layer = 1; layer <= 4; layer++)
+            {
+                int baseIndex = TypeFeatures + role * (SupportLayers * 4) + (layer - 1) * 4;
+                int sourceBase = quadrant * 16 + (layer - 1) * 4;
+
+                for (int flag = 0; flag < 4; flag++)
+                {
+                    values[baseIndex + flag] = (int)((supportBits >> (sourceBase + flag)) & 1UL);
+                }
+            }
+        }
+
+        for (int role = 1; role < Roles; role++)
+        {
+            int quadrant = Quadrant(column, role);
+            values[TypeFeatures + SupportFeatures + (role - 1)] = (enableNibble >> quadrant) & 1;
+        }
+    }
+
+    private static int FeatureDomain(int feature)
+    {
+        return feature < TypeFeatures ? 4 : 2;
+    }
+
+    private static int AtomOffset(int feature)
+    {
+        if (feature < TypeFeatures)
+        {
+            return feature * 4;
+        }
+
+        if (feature < TypeFeatures + SupportFeatures)
+        {
+            return TypeFeatures * 4 + (feature - TypeFeatures) * 2;
+        }
+
+        return TypeFeatures * 4 + SupportFeatures * 2 + (feature - TypeFeatures - SupportFeatures) * 2;
+    }
+
+    private static int Quadrant(int column, int role)
+    {
+        return column switch
+        {
+            1 => role switch { 0 => 1, 1 => 0, 2 => 2, _ => 3 },
+            2 => role switch { 0 => 2, 1 => 1, 2 => 3, _ => 0 },
+            _ => role switch { 0 => 3, 1 => 0, 2 => 2, _ => 1 },
+        };
     }
 
     private static IEnumerable<string> Prepend(string header, IEnumerable<string> rows)
@@ -714,248 +873,6 @@ internal static class G5MinRule
         {
             yield return row;
         }
-    }
-
-    private static IEnumerable<ulong> ReadShapes(string path)
-    {
-        if (!File.Exists(path))
-        {
-            yield break;
-        }
-
-        foreach (string line in File.ReadLines(path, Encoding.UTF8))
-        {
-            int tab = line.IndexOf('\t');
-
-            if (tab <= 0)
-            {
-                continue;
-            }
-
-            if (ulong.TryParse(
-                line.AsSpan(0, tab),
-                NumberStyles.HexNumber,
-                CultureInfo.InvariantCulture,
-                out ulong shape))
-            {
-                yield return shape;
-            }
-        }
-    }
-
-    /// <summary>从阶段 C 的 group-sizes.tsv 取各组的正/反例数，省掉再扫一遍大文件。</summary>
-    private static Dictionary<string, (long Pos, long Neg)> LoadGroupSizes(string path)
-    {
-        var map = new Dictionary<string, (long Pos, long Neg)>();
-
-        if (!File.Exists(path))
-        {
-            return map;
-        }
-
-        foreach (string line in File.ReadLines(path, Encoding.UTF8))
-        {
-            if (line.Length == 0 || line.StartsWith("column", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            string[] parts = line.Split('\t');
-
-            if (parts.Length < 5)
-            {
-                continue;
-            }
-
-            string key = $"{parts[0]}_{parts[1]}_t{parts[2]}";
-            long.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out long positive);
-            long.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out long negative);
-            map[key] = (positive, negative);
-        }
-
-        return map;
-    }
-
-    private static long CountLines(string path)    {
-        if (!File.Exists(path))
-        {
-            return 0;
-        }
-
-        long count = 0;
-
-        using var reader = new StreamReader(path, Encoding.UTF8);
-
-        while (reader.ReadLine() is { } line)
-        {
-            if (line.Length > 0)
-            {
-                count++;
-            }
-        }
-
-        return count;
-    }
-
-    /// <summary>
-    /// 取一个图形的特征值：四种角色 × 五层的类型（0..3）+ 四种角色在本行层的四个支撑标记（0/1）。
-    /// 图形已按 canonical 落盘（阶段 C 保证），这里直接按位取。
-    /// </summary>
-    private static void Extract(ulong shape, int column, int rowLayer, Span<int> values)
-    {
-        values.Clear();
-
-        // canonical 旋转直接在 ulong 位层面做：最高晶体所在象限旋到 q0（与 G5Normalize 同口径）。
-        ulong canonicalValue = CanonicalizeValue(shape);
-        ShapeDocument canonical = ShapeBridge.ToDocument(canonicalValue, Config);
-
-        for (int role = 0; role < Roles; role++)
-        {
-            int quadrant = Quadrant(column, role);
-
-            for (int layer = 0; layer < Layers; layer++)
-            {
-                int index = layer * 4 + quadrant;
-                values[role * Layers + layer] = (int)((canonicalValue >> (index * 2)) & 3UL);
-            }
-        }
-
-        G5SupportFlags[,] supports = G5Precompute.ComputeSupports(canonical);
-
-        for (int role = 0; role < Roles; role++)
-        {
-            int quadrant = Quadrant(column, role);
-
-            for (int layer = 0; layer < Layers; layer++)
-            {
-                G5SupportFlags flags = supports[layer, quadrant];
-
-                for (int flag = 0; flag < 4; flag++)
-                {
-                    values[TypeFeatures + role * Layers * 4 + layer * 4 + flag] = flags[flag] ? 1 : 0;
-                }
-            }
-        }
-
-        // 「上方已拆」：只保留规则自身层的那一位（= 引擎 key.enable 能表达的动态事实；
-        // 更低层拿的是未来状态，表里写不出来，直接置 0 不参与候选）。
-        int packed = CollectMasks(canonical, out int seen);
-
-        for (int role = 0; role < Roles; role++)
-        {
-            int quadrant = Quadrant(column, role);
-
-            // 与引擎一致：enable 初值 true，只对「实际被评估过的层」逐层 &= 掩码位
-            // （空层、层初始化直接并入 hybrid 的顶层不参与），所以是 AND 不是 OR。
-            bool above = true;
-
-            for (int layer = Layers - 1; layer >= 0; layer--)
-            {
-                int index = TypeFeatures + SupportFeatures + role * Layers + layer;
-
-                values[index] = layer >= rowLayer && above ? 1 : 0;
-
-                if ((seen & (1 << layer)) != 0)
-                {
-                    above = above && ((packed >> (layer * 4)) & (1 << quadrant)) != 0;
-                }
-            }
-        }
-
-        // 该层是否真的被评估过（I2 在层初始化就 AC 的图形不进逐层循环，所有标签为 0）。
-        for (int layer = 0; layer < Layers; layer++)
-        {
-            values[TypeFeatures + SupportFeatures + EnableFeatures + layer] =
-                layer >= rowLayer && (seen & (1 << layer)) != 0 ? 1 : 0;
-        }
-    }
-
-    /// <summary>把图形旋到 canonical（最高晶体所在象限 → q0）：与 G5Normalize.ToCanonical 等价。</summary>
-    private static ulong CanonicalizeValue(ulong value)
-    {
-        int crystalPart = -1;
-
-        for (int layer = Layers - 1; layer >= 0 && crystalPart < 0; layer--)
-        {
-            for (int part = 0; part < 4; part++)
-            {
-                int index = layer * 4 + part;
-
-                if (((value >> (index * 2)) & 3UL) == 3UL)
-                {
-                    crystalPart = part;
-                    break;
-                }
-            }
-        }
-
-        if (crystalPart <= 0)
-        {
-            return value;
-        }
-
-        int rotation = 4 - crystalPart;
-        ulong result = 0;
-
-        for (int layer = 0; layer < Layers; layer++)
-        {
-            for (int part = 0; part < 4; part++)
-            {
-                int oldIndex = layer * 4 + part;
-                int newIndex = layer * 4 + ((part + rotation) & 3);
-                result |= ((value >> (oldIndex * 2)) & 3UL) << (newIndex * 2);
-            }
-        }
-
-        return result;
-    }
-
-    [ThreadStatic]
-    private static int _packedMasks;
-
-    [ThreadStatic]
-    private static int _seenLayers;
-
-    private static readonly Action<G5LayerDecision> RecordMask = decision =>
-    {
-        int layer = decision.Layer;
-
-        if (layer < 0 || layer >= 5)
-        {
-            return;
-        }
-
-        _seenLayers |= 1 << layer;
-        _packedMasks |= (decision.Mask & 0xF) << (layer * 4);
-    };
-
-    private static int CollectMasks(ShapeDocument document, out int seen)
-    {
-        _packedMasks = 0;
-        _seenLayers = 0;
-
-        G5Evaluator.Shared.Solve(
-            document,
-            _set,
-            halves: null,
-            diagnostics: false,
-            G5FillMode.Fast,
-            layerDecision: RecordMask,
-            columnTable: _columnTable);
-
-        seen = _seenLayers;
-        return _packedMasks;
-    }
-
-    /// <summary>角色 → 绝对象限（与列条件表 schema 的 roles.map 一致）。</summary>
-    private static int Quadrant(int column, int role)
-    {
-        return column switch
-        {
-            1 => role switch { 0 => 1, 1 => 0, 2 => 2, _ => 3 },
-            2 => role switch { 0 => 2, 1 => 1, 2 => 3, _ => 0 },
-            _ => role switch { 0 => 3, 1 => 0, 2 => 2, _ => 1 },
-        };
     }
 
     private static string Next(string[] args, ref int i)
@@ -979,7 +896,7 @@ internal static class G5MinRule
     {
         Console.WriteLine(
             "用法：ShapeEditor.Tests --g5 minrule --spans <阶段C目录> --out <目录> " +
-            "[--max-neg N] [--max-conditions N]");
+            "[--max-atoms N] [--group q1_L4_t1]");
     }
 
     private static string Resolve(string path)

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Bitwise;
 using ShapeEditor.Core.Config;
@@ -11,26 +12,37 @@ using ShapeEditor.Core.Storage;
 namespace ShapeEditor.Tests;
 
 /// <summary>
-/// TMAM-G5 阶段 C：全量遍历 + 按 (列, 层, 类型) 分类落盘（<c>--g5 spans</c>）。
+/// TMAM-G5 拆 hybrid 的训练数据落盘（<c>--g5 spans</c>）。
 ///
-/// <para>按 <c>docs/tmam-g5-traversal-plan.md</c> 修订版：<b>只存图形本身</b>，
-/// 邻列 / 对角 / 支撑标记留到训练时现取。</para>
-///
-/// <para>镜像压缩：</para>
+/// <para>口径（按 2026-12-15 讨论定稿）：</para>
 /// <list type="bullet">
-///   <item>q2 只记原图，并顺带校验「原图 q2 决策 == 镜像 q2 决策」，不等写进 mirror-check.tsv。</item>
-///   <item>q1 取「拆了 q1 的那一份」（原图优先，否则镜像；都不拆取 ulong 较小的那个），
-///         等价于把 q1/q3 合并成一列。</item>
+///   <item>只采集 hit iteration ∈ {I2, I3, I4} 的图形（I0 simple / I5 特殊集不采）。</item>
+///   <item>只落盘「该层真的被评估过」的记录（layerDecision 被调用过的层）。</item>
+///   <item>逐列采集（不做 q1/q3 折叠）：q1、q2、q3 各自一组；实测表的 q1/q3 规则并非 role-swap 对称。</item>
+///   <item>层范围：q1/q3 L0..L4；q2 L1..L4（q2 的 L0 没有规则）。</item>
+///   <item>类型包含空格子（0=empty / 1=shape / 2=pin / 3=crystal）。</item>
+///   <item>每行带「该层四个象限的 enable 位」：bit q = 评估该层时该象限上方已拆（引擎语义：AND，且只计被评估层）。</item>
+///   <item>每行带「该层决策时引擎实际用的支撑标记 64 位」：在初始 swapOnly 上算，含 L4 后 L3q0 定向重算的覆盖。</item>
 /// </list>
 ///
-/// <para>每个 (列, 层, 类型, 标签) 一个 TSV：<c>shape&lt;TAB&gt;label&lt;TAB&gt;type</c>，
-/// shape 16 位十六进制，label 1 = 要拆 / 0 = 不拆，type 1 普通 / 2 针 / 3 晶体。</para>
+/// <para>每个 (列, 层, 类型, 标签) 一个 TSV：
+/// <c>shape&lt;TAB&gt;label&lt;TAB&gt;type&lt;TAB&gt;enable&lt;TAB&gt;supports</c>；shape 16 位十六进制，
+/// label 1 = 要拆 / 0 = 不拆，type = 位的 2bit 编码（0 空 / 1 针 / 2 普通 / 3 晶体），
+/// enable 1 位十六进制（bit q = 象限 q 的 enable），supports 16 位十六进制（bit q*16+(layer-1)*4+flag）。</para>
 /// </summary>
 internal static class G5Spans
 {
     private const int Q1Layers = 5;
+
+    /// <summary>q2 只记 L1..L4（q2 的 L0 没有规则）。</summary>
+    private const int Q2FirstLayer = 1;
+
     private const int Q2Layers = 4;
-    private const int HitsPerRecord = Q1Layers + Q2Layers;
+
+    private const int Q3Layers = 5;
+
+    /// <summary>两侧（原图 + 镜像）×（q1 5 + q2 4 + q3 5）。</summary>
+    private const int HitsPerRecord = 2 * (Q1Layers + Q2Layers + Q3Layers);
 
     /// <summary>一条待落盘记录。</summary>
     private struct SpanHit
@@ -39,8 +51,10 @@ internal static class G5Spans
         public byte Layer;
         public byte Type;
         public byte Label;
+        public byte Enable;
         public byte Valid;
         public ulong Shape;
+        public ulong Supports;
     }
 
     public static bool TryRun(string[] args, int start, out int exitCode)
@@ -48,13 +62,14 @@ internal static class G5Spans
         exitCode = 0;
 
         string file = string.Empty;
-        string conditions = "tables/conditions-columns-folded.json";
+        string conditions = "tables/conditions-columns-pruned.json";
         string layerTable = string.Empty;
         string outDir = "artifacts/g5/spans";
         int threads = 0;
         long limit = 0;
         long skip = 0;
         bool q2Check = true;
+        bool allIterations = false;
 
         try
         {
@@ -85,6 +100,9 @@ internal static class G5Spans
                         break;
                     case "--no-q2-check":
                         q2Check = false;
+                        break;
+                    case "--all-iterations":
+                        allIterations = true;
                         break;
                     default:
                         Console.WriteLine("spans 未知参数：" + args[i]);
@@ -151,6 +169,17 @@ internal static class G5Spans
 
         G5ConditionSet set = G5ConditionSet.Load(resolvedLayerTable);
 
+        // 半边白名单：数据目录里的 halves.bin（与 G5Probe 的正式运行一致）。
+        string halvesPath = Path.Combine(
+            Path.GetDirectoryName(file) ?? string.Empty,
+            "halves.bin");
+        HalfWhitelist? halves = File.Exists(halvesPath) ? HalfWhitelist.Load(halvesPath) : null;
+
+        if (halves is null)
+        {
+            Console.WriteLine($"警告：找不到半边白名单 {halvesPath}，I3/I4 的 AC 判据会退化为旧判据。");
+        }
+
         Directory.CreateDirectory(outDir);
 
         int degree = Math.Clamp(
@@ -171,10 +200,53 @@ internal static class G5Spans
 
         long total = limit > 0 ? Math.Min(limit, stream.RemainingCount) : stream.RemainingCount;
 
-        Console.WriteLine($"阶段 C 遍历：{file}");
+        string debugShape = Environment.GetEnvironmentVariable("G5SPANS_DEBUG") ?? string.Empty;
+        string debugIteration = Environment.GetEnvironmentVariable("G5SPANS_DEBUG_ITER") ?? string.Empty;
+
+        if (debugShape.Length > 0)
+        {
+            ulong debugValue = ulong.Parse(debugShape, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            ShapeDocument debugDocument = ShapeBridge.ToDocument(debugValue, config);
+            ShapeDocument debugCanonical = G5Normalize.ToCanonical(debugDocument, out int debugRotation);
+            int debugMasks = 0;
+            int debugSeen = 0;
+            G5Verdict debugVerdict = G5Evaluator.Shared.Solve(
+                debugCanonical,
+                set,
+                halves: halves,
+                diagnostics: true,
+                G5FillMode.Fast,
+                layerDecision: decision =>
+                {
+                    Console.WriteLine($"    decision L{decision.Layer} mask=0b{Convert.ToString(decision.Mask, 2).PadLeft(4, '0')}");
+                    debugSeen |= 1 << decision.Layer;
+                    debugMasks |= (decision.Mask & 0xF) << (decision.Layer * 4);
+                },
+                columnTable: columnTable);
+
+            Console.WriteLine($"DEBUG shape={debugValue:x16} rotation={debugRotation} hitIteration={debugVerdict.HitIteration} outcome={debugVerdict.Outcome}");
+            Console.WriteLine($"  seen=0b{Convert.ToString(debugSeen, 2).PadLeft(5, '0')} masks=0b{Convert.ToString(debugMasks, 2).PadLeft(20, '0')}");
+
+            for (int layer = 0; layer < 5; layer++)
+            {
+                Console.WriteLine($"  L{layer}: q0={debugCanonical[layer,0].Type} q1={debugCanonical[layer,1].Type} q2={debugCanonical[layer,2].Type} q3={debugCanonical[layer,3].Type}");
+            }
+
+            Console.WriteLine("  trace:");
+            foreach (G5IterationResult iteration in debugVerdict.Iterations)
+            {
+                foreach (G5TraceStep step in iteration.Trace ?? Array.Empty<G5TraceStep>())
+                {
+                    Console.WriteLine($"    [{iteration.Iteration}] {step.Title} :: {step.Detail}");
+                }
+            }
+        }
+
+        Console.WriteLine($"拆 hybrid 训练数据落盘：{file}");
         Console.WriteLine($"  数据 {config.Layer}x{config.Part}，{total:N0} 条");
         Console.WriteLine($"  列条件表 {conditions}");
         Console.WriteLine($"  层表（denyRules / default） {resolvedLayerTable}");
+        Console.WriteLine($"  迭代过滤 {(allIterations ? "关（全部）" : "I2/I3/I4")}；列 q1/q3 L0..L4、q2 L1..L4（不折叠）；类型含 empty");
         Console.WriteLine($"  线程 {degree}；产物目录 {outDir}");
 
         var writers = new GroupWriters(outDir);
@@ -182,7 +254,8 @@ internal static class G5Spans
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
         long processed = 0;
-        long emptyCells = 0;
+        long emptySlots = 0;
+        long skippedByIteration = 0;
         long q2Mismatch = 0;
         long nextProgress = 10_000_000;
 
@@ -226,95 +299,110 @@ internal static class G5Spans
                         ulong value = batch[offset];
                         int slot = offset * HitsPerRecord;
 
+                        // hits 数组跨批复用：先把本槽位 9 个格子清零，避免残留上一批的记录。
+                        for (int k = 0; k < HitsPerRecord; k++)
+                        {
+                            hits[slot + k] = default;
+                        }
+
                         ShapeDocument document = ShapeBridge.ToDocument(value, config);
 
-                        // 判定全程在 canonical（最高晶体旋到 q0）上做，落盘也必须存 canonical 值，
-                        // 否则训练时按位取的特征与 I2 的决策对不上。
+                        // 判定全程在 canonical（最高晶体旋到 q0）上做；落盘存 canonical 值。
                         ShapeDocument canonical = G5Normalize.ToCanonical(document, out _);
                         ShapeDocument mirrored = G5Normalize.Mirror(canonical);
                         ulong canonicalValue = ShapeBridge.ToValue(canonical, config);
                         ulong mirrorValue = ShapeBridge.ToValue(mirrored, config);
 
-                        int originalMasks = CollectMasks(canonical, set, columnTable);
-                        int mirrorMasks = CollectMasks(mirrored, set, columnTable);
+                        int originalMasks = CollectMasks(
+                            canonical, set, halves, columnTable, out int originalSeen, out G5Iteration? originalHit);
 
-                        byte mismatch = 0;
-
-                        for (int layer = 0; layer < Q2Layers; layer++)
+                        if (debugIteration.Length > 0 &&
+                            originalHit is not null &&
+                            string.Equals(originalHit.ToString(), debugIteration, StringComparison.OrdinalIgnoreCase) &&
+                            Interlocked.Increment(ref _debugCount) <= 3)
                         {
-                            bool left = Stripped(originalMasks, layer, 0b0100);
-                            bool right = Stripped(mirrorMasks, layer, 0b0100);
-
-                            if (left != right)
+                            lock (Console.Out)
                             {
-                                mismatch |= (byte)(1 << layer);
+                                Console.WriteLine(
+                                    $"DEBUG-ITER shape={canonicalValue:x16} hit={originalHit} seen=0b{Convert.ToString(originalSeen, 2).PadLeft(5, '0')} masks=0b{Convert.ToString(originalMasks, 2).PadLeft(20, '0')}");
+
+                                for (int layer = 0; layer < 5; layer++)
+                                {
+                                    Console.WriteLine(
+                                        $"  L{layer}: q0={canonical[layer,0].Type} q1={canonical[layer,1].Type} q2={canonical[layer,2].Type} q3={canonical[layer,3].Type}");
+                                }
                             }
                         }
 
-                        mismatchFlags[offset] = mismatch;
+                        // 只采集 hit iteration ∈ {I2, I3, I4} 的图形（I0 simple / I5 特殊集不采）。
+                        if (!allIterations && !IsTrainIteration(originalHit))
+                        {
+                            return;
+                        }
+
+                        int originalEnable = ComputeEnableMasks(originalMasks, originalSeen);
+
+                        // 支撑标记（引擎口径：在 swapOnly 上算，L4 之后对 L3q0 有定向重算）
+                        SupportState originalSupport = ComputeSupportState(
+                            canonical, originalMasks, originalSeen, config);
+
+                        // 镜像侧：同一图形也按镜像跑一遍、单独落盘（数据集含镜像/镜像不在集内都要覆盖）。
+                        int mirrorMasks = CollectMasks(
+                            mirrored, set, halves, columnTable, out int mirrorSeen, out G5Iteration? mirrorHit);
+
+                        int mirrorEnable = ComputeEnableMasks(mirrorMasks, mirrorSeen);
+                        SupportState mirrorSupport = ComputeSupportState(
+                            mirrored, mirrorMasks, mirrorSeen, config);
+
+                        mismatchFlags[offset] = 0;
 
                         int cursor = slot;
 
-                        for (int layer = 0; layer < Q1Layers; layer++)
+                        // 两侧 × 逐列逐层落盘：q1/q3 都是 L0..L4；q2 是 L1..L4。
+                        // 不做 q1/q3 折叠：实际表里 q1 与 q3 的规则并不互为 role-swap
+                        //（折叠训练在 500k 切片上造成 902 条行为不一致）。
+                        for (int side = 0; side < 2; side++)
                         {
-                            CellType type = canonical[layer, 1].Type;
-
-                            if (type == CellType.Empty)
+                            if (side == 1 && !allIterations && !IsTrainIteration(mirrorHit))
                             {
                                 continue;
                             }
 
-                            bool strippedOriginal = Stripped(originalMasks, layer, 0b0010);
-                            bool strippedMirror = Stripped(mirrorMasks, layer, 0b0010);
+                            ShapeDocument view = side == 0 ? canonical : mirrored;
+                            ulong viewValue = side == 0 ? canonicalValue : mirrorValue;
+                            int viewMasks = side == 0 ? originalMasks : mirrorMasks;
+                            int viewSeen = side == 0 ? originalSeen : mirrorSeen;
+                            int viewEnable = side == 0 ? originalEnable : mirrorEnable;
+                            SupportState viewSupport = side == 0 ? originalSupport : mirrorSupport;
 
-                            ulong shape;
-                            byte label;
-
-                            if (strippedOriginal)
+                            for (int col = 1; col <= 3; col++)
                             {
-                                shape = canonicalValue;
-                                label = 1;
+                                int firstLayer = col == 2 ? Q2FirstLayer : 0;
+                                int layerCount = col == 2 ? Q2Layers : Q1Layers;
+                                int bit = 1 << col;
+
+                                for (int layer = firstLayer; layer < firstLayer + layerCount; layer++)
+                                {
+                                    if ((viewSeen & (1 << layer)) == 0)
+                                    {
+                                        continue;
+                                    }
+
+                                    CellType type = view[layer, col].Type;
+
+                                    hits[cursor++] = new SpanHit
+                                    {
+                                        Col = (byte)col,
+                                        Layer = (byte)layer,
+                                        Type = TypeCode(type),
+                                        Label = (byte)(((viewMasks >> (layer * 4)) & bit) != 0 ? 1 : 0),
+                                        Enable = (byte)((viewEnable >> (layer * 4)) & 0xF),
+                                        Valid = 1,
+                                        Shape = viewValue,
+                                        Supports = viewSupport.For(layer),
+                                    };
+                                }
                             }
-                            else if (strippedMirror)
-                            {
-                                shape = mirrorValue;
-                                label = 1;
-                            }
-                            else
-                            {
-                                shape = Math.Min(canonicalValue, mirrorValue);
-                                label = 0;
-                            }
-
-                            hits[cursor++] = new SpanHit
-                            {
-                                Col = 1,
-                                Layer = (byte)layer,
-                                Type = TypeCode(type),
-                                Label = label,
-                                Valid = 1,
-                                Shape = shape,
-                            };
-                        }
-
-                        for (int layer = 0; layer < Q2Layers; layer++)
-                        {
-                            CellType type = canonical[layer, 2].Type;
-
-                            if (type == CellType.Empty)
-                            {
-                                continue;
-                            }
-
-                            hits[cursor++] = new SpanHit
-                            {
-                                Col = 2,
-                                Layer = (byte)layer,
-                                Type = TypeCode(type),
-                                Label = (byte)(Stripped(originalMasks, layer, 0b0100) ? 1 : 0),
-                                Valid = 1,
-                                Shape = canonicalValue,
-                            };
                         }
                     });
 
@@ -329,7 +417,7 @@ internal static class G5Spans
 
                         if (hit.Valid == 0)
                         {
-                            emptyCells++;
+                            emptySlots++;
                             continue;
                         }
 
@@ -390,7 +478,7 @@ internal static class G5Spans
         Console.WriteLine();
         Console.WriteLine("== 阶段 C 结果 ==");
         Console.WriteLine($"  处理 {processed:N0} 条；用时 {watch.Elapsed.TotalMinutes:N1} 分钟；{processed / watch.Elapsed.TotalSeconds:N0} 条/秒");
-        Console.WriteLine($"  空格子跳过 {emptyCells:N0} 个");
+        Console.WriteLine($"  空槽位（未评估层 / 过滤掉的图形 / 空格子）{emptySlots:N0} 个");
         Console.WriteLine($"  q2 镜像不一致 {q2Mismatch:N0} 条（明细见 mirror-check.tsv，最多前 200 条）");
         Console.WriteLine($"  产物目录 {outDir}");
 
@@ -414,14 +502,23 @@ internal static class G5Spans
     {
         Console.WriteLine(
             "用法：ShapeEditor.Tests --g5 spans --file <bin> [--conditions <列json>] " +
-            "[--layer-table <层json>] [--out <dir>] [--threads N] [--limit N] [--skip N] [--no-q2-check]");
+            "[--layer-table <层json>] [--out <dir>] [--threads N] [--limit N] [--skip N] " +
+            "[--no-q2-check] [--all-iterations]");
     }
 
-    /// <summary>I2 每层实际拆掉的 4 位掩码，按层打包成 int（层 L 占第 4L 位起）。</summary>
+    private static bool IsTrainIteration(G5Iteration? hit)
+    {
+        return hit is G5Iteration.I2 or G5Iteration.I3 or G5Iteration.I4;
+    }
+
     [ThreadStatic]
     private static int _packedMasks;
 
-    /// <summary>静态委托，避免每条图形分配一次闭包。</summary>
+    private static int _debugCount;
+
+    [ThreadStatic]
+    private static int _seenLayers;
+
     private static readonly Action<G5LayerDecision> RecordMask = decision =>
     {
         int layer = decision.Layer;
@@ -431,40 +528,247 @@ internal static class G5Spans
             return;
         }
 
+        _seenLayers |= 1 << layer;
         _packedMasks |= (decision.Mask & 0xF) << (layer * 4);
     };
 
-    /// <summary>跑一遍求解，返回每层拆掉掩码的打包结果。</summary>
+    /// <summary>跑一遍求解，返回每层拆掉掩码的打包结果 + 被评估层掩码 + hit iteration。</summary>
     private static int CollectMasks(
         ShapeDocument document,
         G5ConditionSet set,
-        G5ColumnTableSet columnTable)
+        HalfWhitelist? halves,
+        G5ColumnTableSet columnTable,
+        out int seen,
+        out G5Iteration? hitIteration)
     {
         _packedMasks = 0;
+        _seenLayers = 0;
 
-        G5Evaluator.Shared.Solve(
+        G5Verdict verdict = G5Evaluator.Shared.Solve(
             document,
             set,
-            halves: null,
+            halves: halves,
             diagnostics: false,
             G5FillMode.Fast,
             layerDecision: RecordMask,
             columnTable: columnTable);
 
+        seen = _seenLayers;
+        hitIteration = verdict.HitIteration;
         return _packedMasks;
     }
 
-    private static bool Stripped(int packed, int layer, int quadrantBit)
+    /// <summary>
+    /// 该侧每一层「四个象限的 enable」打包（层 L 占第 4L 位起）。
+    /// 与引擎一致：初值 true，只对「被评估过的层」逐层 &= 掩码位（AND）。
+    /// </summary>
+    private static int ComputeEnableMasks(int packed, int seen)
     {
-        return ((packed >> (layer * 4)) & quadrantBit) != 0;
+        int result = 0;
+
+        for (int quadrant = 0; quadrant < 4; quadrant++)
+        {
+            bool above = true;
+
+            for (int layer = 4; layer >= 0; layer--)
+            {
+                if (above)
+                {
+                    result |= 1 << (layer * 4 + quadrant);
+                }
+
+                if ((seen & (1 << layer)) != 0)
+                {
+                    above = above && ((packed >> (layer * 4)) & (1 << quadrant)) != 0;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>类型编码，与位的 2-bit 编码一致：00 empty / 01 pin / 10 shape / 11 crystal。</summary>
+    /// <summary>一侧的支撑标记状态：基态（初始 swapOnly）与 L4 后定向重算后的覆盖态。</summary>
+    private readonly struct SupportState
+    {
+        public SupportState(ulong baseBits, ulong overrideBits, bool triggered)
+        {
+            Base = baseBits;
+            Overridden = overrideBits;
+            Triggered = triggered;
+        }
+
+        public ulong Base { get; }
+
+        public ulong Overridden { get; }
+
+        public bool Triggered { get; }
+
+        /// <summary>该层决策时引擎实际用的支撑位：L4 之后的层用覆盖态，L4 本身用基态。</summary>
+        public ulong For(int layer)
+        {
+            return Triggered && layer < 4 ? Overridden : Base;
+        }
+    }
+
+    /// <summary>
+    /// 复刻引擎的支撑标记口径：在初始 swapOnly（层初始化清掉顶部无晶体层）上算一次；
+    /// 若 L4 被评估过且满足定向重算条件，则 L3q0 的四个标记换成当前 swapOnly 重算的结果。
+    /// 位布局：bit(q*16 + (layer-1)*4 + flag)，q 0..3，layer 1..4，flag 0..3（left/right/diagLeft/diagRight）。
+    /// </summary>
+    private static SupportState ComputeSupportState(
+        ShapeDocument canonical,
+        int masks,
+        int seen,
+        ShapeConfig config)
+    {
+        int layers = canonical.LayerCount;
+        int parts = canonical.PartCount;
+
+        int top = -1;
+
+        for (int layer = layers - 1; layer >= 0; layer--)
+        {
+            if (!canonical.IsLayerEmpty(layer))
+            {
+                top = layer;
+                break;
+            }
+        }
+
+        var hybridLayer = new bool[layers];
+        bool hasHybrid = false;
+
+        for (int layer = top; layer >= 0; layer--)
+        {
+            if (canonical.IsLayerEmpty(layer) || LayerHasCrystal(canonical, layer))
+            {
+                break;
+            }
+
+            hybridLayer[layer] = true;
+            hasHybrid = true;
+        }
+
+        ulong value = ShapeBridge.ToValue(canonical, config);
+        ulong swapOnlyValue = value;
+
+        if (hasHybrid)
+        {
+            for (int layer = 0; layer < layers; layer++)
+            {
+                if (hybridLayer[layer])
+                {
+                    swapOnlyValue &= ~(0xFFUL << (layer * 8)); // 4 象限 × 2 bit
+                }
+            }
+        }
+
+        ShapeDocument swapOnly = ShapeBridge.ToDocument(swapOnlyValue, config);
+        G5SupportFlags[,] supports = G5Precompute.ComputeSupports(swapOnly);
+        ulong baseBits = PackSupports(supports, layers);
+
+        ulong overrideBits = baseBits;
+        bool triggered = false;
+        int topLayer = layers - 1;
+
+        // 引擎只对「L4 被评估过」的情形做定向重算；且它用 current = 当前 swapOnly 重算后取 [3,0]。
+        if (topLayer >= 3 && (seen & (1 << topLayer)) != 0)
+        {
+            ulong currentValue = swapOnlyValue;
+
+            for (int quadrant = 0; quadrant < parts; quadrant++)
+            {
+                if (((masks >> (topLayer * 4)) & (1 << quadrant)) == 0)
+                {
+                    continue;
+                }
+
+                if (swapOnly[topLayer, quadrant].Type == CellType.Empty)
+                {
+                    continue;
+                }
+
+                currentValue &= ~(3UL << (topLayer * 8 + quadrant * 2));
+            }
+
+            ShapeDocument current = ShapeBridge.ToDocument(currentValue, config);
+
+            if (current[3, 0].Type == CellType.Crystal &&
+                current[2, 0].Type == CellType.Empty &&
+                !supports[3, 0].Left && !supports[3, 0].Right)
+            {
+                G5SupportFlags[,] fresh = G5Precompute.ComputeSupports(current);
+                overrideBits = ReplaceQuadrant(overrideBits, 0, 3, fresh[3, 0]);
+                triggered = true;
+            }
+        }
+
+        return new SupportState(baseBits, overrideBits, triggered);
+    }
+
+    private static bool LayerHasCrystal(ShapeDocument document, int layer)
+    {
+        for (int part = 0; part < document.PartCount; part++)
+        {
+            if (document[layer, part].Type == CellType.Crystal)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static ulong PackSupports(G5SupportFlags[,] supports, int layers)
+    {
+        ulong bits = 0;
+
+        for (int quadrant = 0; quadrant < 4; quadrant++)
+        {
+            int maxLayer = Math.Min(layers - 1, 4);
+
+            for (int layer = 1; layer <= maxLayer; layer++)
+            {
+                G5SupportFlags flags = supports[layer, quadrant];
+                int baseIndex = quadrant * 16 + (layer - 1) * 4;
+
+                for (int flag = 0; flag < 4; flag++)
+                {
+                    if (flags[flag])
+                    {
+                        bits |= 1UL << (baseIndex + flag);
+                    }
+                }
+            }
+        }
+
+        return bits;
+    }
+
+    private static ulong ReplaceQuadrant(ulong bits, int quadrant, int layer, G5SupportFlags flags)
+    {
+        int baseIndex = quadrant * 16 + (layer - 1) * 4;
+        bits &= ~(0xFUL << baseIndex);
+
+        for (int flag = 0; flag < 4; flag++)
+        {
+            if (flags[flag])
+            {
+                bits |= 1UL << (baseIndex + flag);
+            }
+        }
+
+        return bits;
     }
 
     private static byte TypeCode(CellType type)
     {
         return type switch
         {
-            CellType.Shape => 1,
-            CellType.Pin => 2,
+            CellType.Empty => 0,
+            CellType.Pin => 1,
+            CellType.Shape => 2,
             CellType.Crystal => 3,
             _ => 0,
         };
@@ -505,7 +809,7 @@ internal static class G5Spans
         }
     }
 
-    /// <summary>54 个组的缓冲写入器（按需打开）+ 三计数。</summary>
+    /// <summary>分组缓冲写入器（按需打开）+ 计数。</summary>
     private sealed class GroupWriters : IDisposable
     {
         private readonly string _directory;
@@ -540,6 +844,10 @@ internal static class G5Spans
             writer.Write(hit.Label);
             writer.Write('\t');
             writer.Write(hit.Type);
+            writer.Write('\t');
+            writer.Write(hit.Enable.ToString("x1", CultureInfo.InvariantCulture));
+            writer.Write('\t');
+            writer.Write(hit.Supports.ToString("x16", CultureInfo.InvariantCulture));
             writer.Write('\n');
 
             _counts.TryGetValue(key, out long count);
@@ -551,18 +859,18 @@ internal static class G5Spans
             using var writer = new StreamWriter(path, append: false, new UTF8Encoding(false));
             writer.WriteLine("column\tlayer\ttype\tpositive\tnegative\tconclusion");
 
-            for (int col = 1; col <= 2; col++)
+            for (int col = 1; col <= 3; col++)
             {
-                int layers = col == 1 ? Q1Layers : Q2Layers;
+                int firstLayer = col == 2 ? Q2FirstLayer : 0;
+                int layerCount = col == 2 ? Q2Layers : Q1Layers;
 
-                for (int layer = 0; layer < layers; layer++)
+                for (int layer = firstLayer; layer < firstLayer + layerCount; layer++)
                 {
-                    for (int type = 1; type <= 3; type++)
+                    for (int type = 0; type <= 3; type++)
                     {
                         long positive = Count(col, layer, type, 1);
                         long negative = Count(col, layer, type, 0);
 
-                        // 空组也要有文件（文档要求 54 = 9 × 3 × 2），否则下游要处理缺文件。
                         EnsureFile(col, layer, type, 1);
                         EnsureFile(col, layer, type, 0);
 
