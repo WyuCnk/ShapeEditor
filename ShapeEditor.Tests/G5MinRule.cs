@@ -49,6 +49,7 @@ internal static class G5MinRule
         string outDir = "artifacts/g5/rules";
         string onlyGroup = string.Empty;
         int maxAtoms = 24;
+        bool compress = true;
 
         try
         {
@@ -67,6 +68,9 @@ internal static class G5MinRule
                         break;
                     case "--max-atoms":
                         maxAtoms = ParseInt(Next(args, ref i), maxAtoms);
+                        break;
+                    case "--no-compress":
+                        compress = false;
                         break;
                     default:
                         Console.WriteLine("minrule 未知参数：" + args[i]);
@@ -146,6 +150,7 @@ internal static class G5MinRule
             SolveGroup(
                 group,
                 maxAtoms,
+                compress,
                 ruleLines,
                 tsvLines,
                 unseparableLines,
@@ -195,6 +200,7 @@ internal static class G5MinRule
     private static void SolveGroup(
         Group group,
         int maxAtoms,
+        bool compress,
         List<string> ruleLines,
         List<string> tsvLines,
         List<string> unseparableLines,
@@ -232,7 +238,7 @@ internal static class G5MinRule
         {
             constantTrue++;
             summaryLines.Add($"{group.Name}\t{positives}\t0\t恒真\t1");
-            EmitRule(group, 1, Array.Empty<(int, int)>(), positives, ruleLines, tsvLines);
+            EmitRule(group, 1, Array.Empty<(int, uint)>(), positives, ruleLines, tsvLines);
             return;
         }
 
@@ -302,6 +308,7 @@ internal static class G5MinRule
         long remainingCount = positives;
         int ruleIndex = 0;
         bool failed = false;
+        var learnedMasks = new List<uint[]>();
 
         while (remainingCount > 0 && !failed)
         {
@@ -523,7 +530,7 @@ internal static class G5MinRule
             }
 
             ruleIndex++;
-            EmitRule(group, ruleIndex, atoms, rulePositives, ruleLines, tsvLines);
+            learnedMasks.Add(MasksOf(atoms));
 
             if (remainingAfter >= remainingCount)
             {
@@ -543,8 +550,398 @@ internal static class G5MinRule
             return;
         }
 
+        // ⑤ 压缩：删除被其它规则并集覆盖的规则 / 合并只在一个特征上不同的规则 /
+        //    对规则做「去掉约束」的泛化。全部在组内做，且保证不碰反例、不丢正例。
+        var finalMasks = learnedMasks;
+
+        if (compress && learnedMasks.Count > 1)
+        {
+            finalMasks = CompressRules(
+                learnedMasks,
+                atomBits,
+                posMask,
+                words,
+                lastMask,
+                out long mergedCount,
+                out long generalizedCount,
+                out long droppedCount);
+
+            if (mergedCount + generalizedCount + droppedCount > 0)
+            {
+                Console.WriteLine(
+                    $"    {group.Name}：{learnedMasks.Count} → {finalMasks.Count} 条" +
+                    $"（合并 {mergedCount}；泛化 {generalizedCount}；删冗余 {droppedCount}）");
+            }
+        }
+
+        int emitted = 0;
+        long totalCovered = 0;
+        var unionCoverage = new ulong[words];
+
+        foreach (uint[] masks in finalMasks)
+        {
+            ulong[] coverage = CoverageOf(masks, atomBits, words, lastMask);
+
+            long rulePositives = 0;
+
+            for (int w = 0; w < words; w++)
+            {
+                rulePositives += BitOperations.PopCount(coverage[w] & posMask[w]);
+                unionCoverage[w] |= coverage[w];
+            }
+
+            if (rulePositives == 0)
+            {
+                // 压缩后变成不覆盖任何正例的死规则（纯但不命中样例）：丢掉
+                continue;
+            }
+
+            emitted++;
+            totalCovered += rulePositives;
+            EmitRule(group, emitted, ConstraintList(masks), rulePositives, ruleLines, tsvLines);
+        }
+
+        // 自检：压缩后所有正例仍被规则覆盖
+        long coveredPositives = 0;
+
+        for (int w = 0; w < words; w++)
+        {
+            coveredPositives += BitOperations.PopCount(unionCoverage[w] & posMask[w]);
+        }
+
+        if (coveredPositives != positives)
+        {
+            Console.WriteLine(
+                $"    ！{group.Name}：压缩后正例覆盖 {coveredPositives} / {positives}，已回退未压缩规则");
+            Console.WriteLine("    回退原因：合并/泛化可能改变了覆盖集合");
+            // 回退：重新按未压缩的规则输出（去掉刚写入的行）
+            ruleLines.RemoveRange(ruleLines.Count - emitted, emitted);
+            tsvLines.RemoveRange(tsvLines.Count - emitted, emitted);
+            emitted = 0;
+
+            foreach (uint[] masks in learnedMasks)
+            {
+                ulong[] coverage = CoverageOf(masks, atomBits, words, lastMask);
+                long rulePositives = 0;
+
+                for (int w = 0; w < words; w++)
+                {
+                    rulePositives += BitOperations.PopCount(coverage[w] & posMask[w]);
+                }
+
+                emitted++;
+                EmitRule(group, emitted, ConstraintList(masks), rulePositives, ruleLines, tsvLines);
+            }
+        }
+
         withRules++;
-        summaryLines.Add($"{group.Name}\t{positives}\t{negatives}\t需区分\t{ruleIndex}");
+        summaryLines.Add($"{group.Name}\t{positives}\t{negatives}\t需区分\t{emitted}");
+    }
+
+    // ---------- 规则压缩：位集工具 ----------
+
+    private static int FullMask(int feature)
+    {
+        return (1 << FeatureDomain(feature)) - 1;
+    }
+
+    private static uint[] MasksOf(List<(int Feature, int Value)> atoms)
+    {
+        var masks = new uint[FeatureCount];
+
+        for (int f = 0; f < FeatureCount; f++)
+        {
+            masks[f] = (uint)FullMask(f);
+        }
+
+        foreach ((int feature, int value) in atoms)
+        {
+            masks[feature] = 1u << value;
+        }
+
+        return masks;
+    }
+
+    private static List<(int Feature, uint Mask)> ConstraintList(uint[] masks)
+    {
+        var result = new List<(int, uint)>();
+
+        for (int f = 0; f < FeatureCount; f++)
+        {
+            if (masks[f] != (uint)FullMask(f))
+            {
+                result.Add((f, masks[f]));
+            }
+        }
+
+        return result;
+    }
+
+    private static ulong[] CoverageOf(uint[] masks, ulong[][] atomBits, int words, ulong lastMask)
+    {
+        var coverage = new ulong[words];
+
+        for (int w = 0; w < words; w++)
+        {
+            ulong c = w == words - 1 ? lastMask : ulong.MaxValue;
+
+            for (int f = 0; f < FeatureCount && c != 0; f++)
+            {
+                uint mask = masks[f];
+
+                if (mask == (uint)FullMask(f))
+                {
+                    continue;
+                }
+
+                int domain = FeatureDomain(f);
+                ulong bits = 0;
+
+                for (int v = 0; v < domain; v++)
+                {
+                    if ((mask & (1u << v)) != 0)
+                    {
+                        bits |= atomBits[AtomOffset(f) + v][w];
+                    }
+                }
+
+                c &= bits;
+            }
+
+            coverage[w] = c;
+        }
+
+        return coverage;
+    }
+
+    private static bool IsPure(
+        uint[] masks,
+        ulong[][] atomBits,
+        ulong[] posMask,
+        int words,
+        ulong lastMask)
+    {
+        for (int w = 0; w < words; w++)
+        {
+            ulong c = w == words - 1 ? lastMask : ulong.MaxValue;
+
+            for (int f = 0; f < FeatureCount && c != 0; f++)
+            {
+                uint mask = masks[f];
+
+                if (mask == (uint)FullMask(f))
+                {
+                    continue;
+                }
+
+                int domain = FeatureDomain(f);
+                ulong bits = 0;
+
+                for (int v = 0; v < domain; v++)
+                {
+                    if ((mask & (1u << v)) != 0)
+                    {
+                        bits |= atomBits[AtomOffset(f) + v][w];
+                    }
+                }
+
+                c &= bits;
+            }
+
+            if ((c & ~posMask[w]) != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 压缩一组有序规则（并集语义，规则顺序无关）：
+    /// (a) 删掉被其它规则并集覆盖的冗余规则；
+    /// (b) 合并只在 1 个特征上不同的两条规则（该特征取值的并集），要求仍纯正例；
+    /// (c) 删掉规则中可去掉仍纯正例的约束（泛化）。
+    /// 输出仍是若干纯正例合取，覆盖全部正例（不丢正例）。
+    /// </summary>
+    private static List<uint[]> CompressRules(
+        List<uint[]> rules,
+        ulong[][] atomBits,
+        ulong[] posMask,
+        int words,
+        ulong lastMask,
+        out long mergedCount,
+        out long generalizedCount,
+        out long droppedCount)
+    {
+        mergedCount = 0;
+        generalizedCount = 0;
+        droppedCount = 0;
+
+        var list = new List<uint[]>(rules.Count);
+
+        foreach (uint[] rule in rules)
+        {
+            list.Add((uint[])rule.Clone());
+        }
+
+        bool changed = true;
+        int guard = 0;
+
+        while (changed && guard < 128 && list.Count > 0)
+        {
+            changed = false;
+            guard++;
+
+            // (a) 删冗余（逐条删；冗余规则的覆盖一定被其余并集包含，删了不改变并集）
+            var coverages = new List<ulong[]>(list.Count);
+
+            foreach (uint[] masks in list)
+            {
+                coverages.Add(CoverageOf(masks, atomBits, words, lastMask));
+            }
+
+            bool dropped = true;
+
+            while (dropped)
+            {
+                dropped = false;
+
+                int count = list.Count;
+
+                // 前后缀 OR，用来快速求「除 i 之外的并集」
+                var prefix = new ulong[count][];
+                var suffix = new ulong[count][];
+
+                ulong[] running = new ulong[words];
+
+                for (int i = 0; i < count; i++)
+                {
+                    prefix[i] = (ulong[])running.Clone();
+
+                    for (int w = 0; w < words; w++)
+                    {
+                        running[w] |= coverages[i][w];
+                    }
+                }
+
+                Array.Clear(running, 0, words);
+
+                for (int i = count - 1; i >= 0; i--)
+                {
+                    suffix[i] = (ulong[])running.Clone();
+
+                    for (int w = 0; w < words; w++)
+                    {
+                        running[w] |= coverages[i][w];
+                    }
+                }
+
+                for (int i = 0; i < count && !dropped; i++)
+                {
+                    bool redundant = true;
+
+                    for (int w = 0; w < words; w++)
+                    {
+                        if ((coverages[i][w] & ~(prefix[i][w] | suffix[i][w])) != 0)
+                        {
+                            redundant = false;
+                            break;
+                        }
+                    }
+
+                    if (redundant)
+                    {
+                        list.RemoveAt(i);
+                        coverages.RemoveAt(i);
+                        droppedCount++;
+                        dropped = true;
+                        changed = true;
+                    }
+                }
+            }
+
+            // (b) 合并：只在 1 个特征上不同（含「一方没有该约束」）→ 该特征取并集
+            bool merged = true;
+
+            while (merged)
+            {
+                merged = false;
+
+                for (int i = 0; i < list.Count && !merged; i++)
+                {
+                    for (int j = i + 1; j < list.Count && !merged; j++)
+                    {
+                        int diffs = 0;
+
+                        for (int f = 0; f < FeatureCount; f++)
+                        {
+                            if (list[i][f] != list[j][f])
+                            {
+                                diffs++;
+
+                                if (diffs > 2)
+                                {
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (diffs == 0 || diffs > 2)
+                        {
+                            continue;
+                        }
+
+                        var candidate = new uint[FeatureCount];
+
+                        for (int f = 0; f < FeatureCount; f++)
+                        {
+                            candidate[f] = list[i][f] | list[j][f];
+                        }
+
+                        if (!IsPure(candidate, atomBits, posMask, words, lastMask))
+                        {
+                            continue;
+                        }
+
+                        list[i] = candidate;
+                        list.RemoveAt(j);
+                        mergedCount++;
+                        merged = true;
+                        changed = true;
+                    }
+                }
+            }
+
+            // (c) 泛化：去掉某条约束后仍纯正例 ⇒ 去掉
+            for (int i = 0; i < list.Count; i++)
+            {
+                for (int f = 0; f < FeatureCount; f++)
+                {
+                    uint full = (uint)FullMask(f);
+
+                    if (list[i][f] == full)
+                    {
+                        continue;
+                    }
+
+                    uint saved = list[i][f];
+                    list[i][f] = full;
+
+                    if (IsPure(list[i], atomBits, posMask, words, lastMask))
+                    {
+                        generalizedCount++;
+                        changed = true;
+                    }
+                    else
+                    {
+                        list[i][f] = saved;
+                    }
+                }
+            }
+        }
+
+        return list;
     }
 
     private static long CountPositive(ulong[] bits, ulong[] posMask, int words)
@@ -587,7 +984,7 @@ internal static class G5MinRule
     private static void EmitRule(
         Group group,
         int ruleIndex,
-        IReadOnlyList<(int Feature, int Value)> atoms,
+        IReadOnlyList<(int Feature, uint Mask)> constraints,
         long positives,
         List<string> ruleLines,
         List<string> tsvLines)
@@ -600,15 +997,15 @@ internal static class G5MinRule
             .Append(",\"rule\":").Append(ruleIndex.ToString(CultureInfo.InvariantCulture))
             .Append(",\"atoms\":[");
 
-        for (int i = 0; i < atoms.Count; i++)
+        for (int i = 0; i < constraints.Count; i++)
         {
             if (i > 0)
             {
                 builder.Append(',');
             }
 
-            int feature = atoms[i].Feature;
-            int value = atoms[i].Value;
+            int feature = constraints[i].Feature;
+            uint mask = constraints[i].Mask;
 
             if (feature < TypeFeatures)
             {
@@ -616,8 +1013,36 @@ internal static class G5MinRule
                 int layer = feature % Layers;
 
                 builder.Append("{\"kind\":\"type\",\"role\":\"").Append(RoleNames[role])
-                    .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
-                    .Append(",\"value\":\"").Append(TypeNames[value]).Append("\"}");
+                    .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture));
+
+                if (BitOperations.PopCount(mask) == 1)
+                {
+                    builder.Append(",\"value\":\"").Append(TypeNames[BitOperations.TrailingZeroCount(mask)]).Append("\"}");
+                }
+                else
+                {
+                    builder.Append(",\"values\":[");
+
+                    bool first = true;
+
+                    for (int v = 0; v < 4; v++)
+                    {
+                        if ((mask & (1u << v)) == 0)
+                        {
+                            continue;
+                        }
+
+                        if (!first)
+                        {
+                            builder.Append(',');
+                        }
+
+                        first = false;
+                        builder.Append('"').Append(TypeNames[v]).Append('"');
+                    }
+
+                    builder.Append("]}");
+                }
             }
             else if (feature < TypeFeatures + SupportFeatures)
             {
@@ -626,6 +1051,7 @@ internal static class G5MinRule
                 int rest = offset % (SupportLayers * 4);
                 int layer = rest / 4 + 1;
                 int flag = rest % 4;
+                int value = BitOperations.TrailingZeroCount(mask);
 
                 builder.Append("{\"kind\":\"support\",\"role\":\"").Append(RoleNames[role])
                     .Append("\",\"layer\":").Append(layer.ToString(CultureInfo.InvariantCulture))
@@ -636,6 +1062,7 @@ internal static class G5MinRule
             else
             {
                 int role = feature - TypeFeatures - SupportFeatures + 1;
+                int value = BitOperations.TrailingZeroCount(mask);
 
                 builder.Append("{\"kind\":\"enable\",\"role\":\"").Append(RoleNames[role])
                     .Append("\",\"layer\":").Append(group.Layer.ToString(CultureInfo.InvariantCulture))
@@ -649,30 +1076,49 @@ internal static class G5MinRule
 
         tsvLines.Add(string.Create(
             CultureInfo.InvariantCulture,
-            $"{group.Name}\t{ruleIndex}\t{atoms.Count}\t{positives}\t{Describe(group, atoms)}"));
+            $"{group.Name}\t{ruleIndex}\t{constraints.Count}\t{positives}\t{Describe(group, constraints)}"));
     }
 
-    private static string Describe(Group group, IReadOnlyList<(int Feature, int Value)> atoms)
+    private static string Describe(Group group, IReadOnlyList<(int Feature, uint Mask)> constraints)
     {
-        var parts = new List<string>(atoms.Count)
+        var parts = new List<string>(constraints.Count)
         {
             $"self@L{group.Layer}.type={TypeNames[group.Type]}",
         };
 
-        foreach ((int feature, int value) in atoms)
+        foreach ((int feature, uint mask) in constraints)
         {
-            parts.Add(DescribeAtom(feature, value));
+            parts.Add(DescribeAtom(feature, mask));
         }
 
         return string.Join(" 且 ", parts);
     }
 
-    private static string DescribeAtom(int feature, int value)
+    private static string DescribeAtom(int feature, uint mask)
     {
         if (feature < TypeFeatures)
         {
-            return $"{RoleNames[feature / Layers]}@L{feature % Layers}.type={TypeNames[value]}";
+            string name = $"{RoleNames[feature / Layers]}@L{feature % Layers}.type";
+
+            if (BitOperations.PopCount(mask) == 1)
+            {
+                return $"{name}={TypeNames[BitOperations.TrailingZeroCount(mask)]}";
+            }
+
+            var values = new List<string>();
+
+            for (int v = 0; v < 4; v++)
+            {
+                if ((mask & (1u << v)) != 0)
+                {
+                    values.Add(TypeNames[v]);
+                }
+            }
+
+            return $"{name}∈{{{string.Join(",", values)}}}";
         }
+
+        int value = BitOperations.TrailingZeroCount(mask);
 
         if (feature < TypeFeatures + SupportFeatures)
         {

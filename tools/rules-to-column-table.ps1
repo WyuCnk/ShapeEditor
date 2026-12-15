@@ -74,7 +74,20 @@ foreach ($line in $ruleLines) {
         if ($kind -eq 'type') {
             $role = [string]$a.role
             $flayer = [int]$a.layer
-            [void]$conditions.Add((Atom-Type $role $flayer ([string]$a.value)))
+            if ($a.PSObject.Properties.Name -contains 'values') {
+                $vals = @($a.values)
+                if ($vals.Count -le 1) {
+                    [void]$conditions.Add((Atom-Type $role $flayer ([string]$vals[0])))
+                }
+                else {
+                    $any = New-Object System.Collections.ArrayList
+                    foreach ($vn in $vals) { [void]$any.Add((Atom-Type $role $flayer ([string]$vn))) }
+                    [void]$conditions.Add([ordered]@{ any = @($any.ToArray()) })
+                }
+            }
+            else {
+                [void]$conditions.Add((Atom-Type $role $flayer ([string]$a.value)))
+            }
         }
         elseif ($kind -eq 'support') {
             $role = [string]$a.role
