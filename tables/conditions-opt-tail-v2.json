@@ -1,0 +1,3367 @@
+{
+ "name": "G5-OPT-TAIL-v2",
+ "baseVersion": "tmam-g5-v2",
+ "note": "OPT_TAIL-v2 rule table transcribed from r182-optimized-for-author.md (OPT_TAIL §5 + v2 §6 tweaks); mirror templates expanded; + L3 #2 relay rule for our engine enable &= peeled semantics",
+ "predicates": {
+  "S001": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q0",
+    "flag": "right",
+    "value": "false"
+   },
+   "note": "标记2@q0"
+  },
+  "S002": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q0",
+    "flag": "left",
+    "value": "false"
+   },
+   "note": "标记1@q0"
+  },
+  "S003": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q1",
+    "flag": "diagRight",
+    "value": "true"
+   },
+   "note": "标记4@q1"
+  },
+  "S004": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q3",
+    "flag": "diagLeft",
+    "value": "true"
+   },
+   "note": "标记3@q3"
+  },
+  "S005": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q1",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q1"
+  },
+  "S006": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q3",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q3"
+  },
+  "S007": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q2",
+    "flag": "left",
+    "value": "false"
+   },
+   "note": "标记1@q2"
+  },
+  "S008": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q2",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q2"
+  },
+  "S009": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q2",
+    "flag": "right",
+    "value": "false"
+   },
+   "note": "标记2@q2"
+  },
+  "S010": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q2",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q2"
+  },
+  "S011": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q0",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q0"
+  },
+  "S012": {
+   "kind": "support",
+   "args": {
+    "at": "L4:q0",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q0"
+  },
+  "S013": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q0",
+    "flag": "right",
+    "value": "false"
+   },
+   "note": "标记2@q0"
+  },
+  "S014": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q0",
+    "flag": "left",
+    "value": "false"
+   },
+   "note": "标记1@q0"
+  },
+  "S015": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q2",
+    "flag": "left",
+    "value": "false"
+   },
+   "note": "标记1@q2"
+  },
+  "S016": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q2",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q2"
+  },
+  "S017": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q2",
+    "flag": "right",
+    "value": "false"
+   },
+   "note": "标记2@q2"
+  },
+  "S018": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q2",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q2"
+  },
+  "S019": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q1",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q1"
+  },
+  "S020": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q3",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q3"
+  },
+  "S021": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q0",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q0"
+  },
+  "S022": {
+   "kind": "support",
+   "args": {
+    "at": "L3:q0",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q0"
+  },
+  "S023": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "right",
+    "value": "false"
+   },
+   "note": "标记2@q0"
+  },
+  "S024": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "left",
+    "value": "false"
+   },
+   "note": "标记1@q0"
+  },
+  "S025": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q1",
+    "flag": "right",
+    "value": "false"
+   },
+   "note": "标记2@q1"
+  },
+  "S026": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q3",
+    "flag": "left",
+    "value": "false"
+   },
+   "note": "标记1@q3"
+  },
+  "S027": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q3",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q3"
+  },
+  "S028": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q1",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q1"
+  },
+  "S029": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "diagRight",
+    "value": "false"
+   },
+   "note": "标记4@q0"
+  },
+  "S030": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q1",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q1"
+  },
+  "S031": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "diagLeft",
+    "value": "false"
+   },
+   "note": "标记3@q0"
+  },
+  "S032": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q3",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q3"
+  },
+  "S033": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "left",
+    "value": "true"
+   },
+   "note": "标记1@q0"
+  },
+  "S034": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "diagRight",
+    "value": "true"
+   },
+   "note": "标记4@q0"
+  },
+  "S035": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "right",
+    "value": "true"
+   },
+   "note": "标记2@q0"
+  },
+  "S036": {
+   "kind": "support",
+   "args": {
+    "at": "L2:q0",
+    "flag": "diagLeft",
+    "value": "true"
+   },
+   "note": "标记3@q0"
+  },
+  "S037": {
+   "kind": "support",
+   "args": {
+    "at": "L1:q0",
+    "flag": "right",
+    "value": "false"
+   },
+   "note": "标记2@q0"
+  },
+  "S038": {
+   "kind": "support",
+   "args": {
+    "at": "L1:q0",
+    "flag": "left",
+    "value": "false"
+   },
+   "note": "标记1@q0"
+  }
+ },
+ "iteration": {
+  "I0": {
+   "note": "简单图形（无晶体）"
+  },
+  "I1": {
+   "note": "初始可交换"
+  },
+  "I2": {
+   "note": "OPT_TAIL-v2 I2 strip table (76 rows -> expanded)",
+   "layers": {
+    "L4": {
+     "rules": [
+      {
+       "order": 1,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*.**",
+        "enable": "****"
+       },
+       "conditions": [],
+       "action": "strip:0100",
+       "note": "`#1` / `#3` C00"
+      },
+      {
+       "order": 2,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***.",
+        "enable": "****"
+       },
+       "conditions": [],
+       "action": "strip:0001",
+       "note": "`#1` / `#3` C00 (mirror)"
+      },
+      {
+       "order": 3,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [],
+       "action": "strip:0010",
+       "note": "`#2`（自对称） C00"
+      },
+      {
+       "order": 4,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*P**",
+        "enable": "****"
+       },
+       "conditions": [],
+       "action": "strip:0100",
+       "note": "`#4` / `#6` C00"
+      },
+      {
+       "order": 5,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***P",
+        "enable": "****"
+       },
+       "conditions": [],
+       "action": "strip:0001",
+       "note": "`#4` / `#6` C00 (mirror)"
+      },
+      {
+       "order": 6,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L3:q1",
+         "value": "empty",
+         "negate": true
+        },
+        "S001"
+       ],
+       "action": "strip:0100",
+       "note": "`#7` / `#9` C04"
+      },
+      {
+       "order": 7,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L3:q3",
+         "value": "empty",
+         "negate": true
+        },
+        "S002"
+       ],
+       "action": "strip:0001",
+       "note": "`#7` / `#9` C04 (mirror)"
+      },
+      {
+       "order": 8,
+       "group": "C01a",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S003"
+       ],
+       "action": "strip:0111",
+       "note": "`#10` / `#11` C01a"
+      },
+      {
+       "order": 9,
+       "group": "C01a",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S004"
+       ],
+       "action": "strip:0111",
+       "note": "`#10` / `#11` C01a (mirror)"
+      },
+      {
+       "order": 10,
+       "group": "C02",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S005",
+        "S006"
+       ],
+       "action": "strip:0111",
+       "note": "`#12`（自对称） C02"
+      },
+      {
+       "order": 11,
+       "group": "C07",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S007",
+        "S008"
+       ],
+       "action": "strip:0011",
+       "note": "`#13` / `#14` C07"
+      },
+      {
+       "order": 12,
+       "group": "C07",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S009",
+        "S010"
+       ],
+       "action": "strip:0110",
+       "note": "`#13` / `#14` C07 (mirror)"
+      },
+      {
+       "order": 13,
+       "group": "C58",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q0",
+         "value": "shape"
+        },
+        {
+         "at": "L3:q1",
+         "value": "pin"
+        },
+        "S006"
+       ],
+       "action": "strip:0011",
+       "note": "`#15` / `#16` C58"
+      },
+      {
+       "order": 14,
+       "group": "C58",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q0",
+         "value": "shape"
+        },
+        {
+         "at": "L3:q3",
+         "value": "pin"
+        },
+        "S005"
+       ],
+       "action": "strip:0110",
+       "note": "`#15` / `#16` C58 (mirror)"
+      },
+      {
+       "order": 15,
+       "group": "C57",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L1:q2",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q3",
+         "value": "empty",
+         "negate": true
+        },
+        "S006"
+       ],
+       "action": "strip:0011",
+       "note": "`#17` / `#18` C57"
+      },
+      {
+       "order": 16,
+       "group": "C57",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L1:q2",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q1",
+         "value": "empty",
+         "negate": true
+        },
+        "S005"
+       ],
+       "action": "strip:0110",
+       "note": "`#17` / `#18` C57 (mirror)"
+      },
+      {
+       "order": 17,
+       "group": "C59",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "empty",
+         "negate": true
+        },
+        {
+         "any": [
+          {
+           "at": "L1:q3",
+           "value": "pin"
+          },
+          {
+           "at": "L1:q3",
+           "value": "shape"
+          }
+         ]
+        },
+        {
+         "at": "L3:q1",
+         "value": "pin"
+        },
+        "S006"
+       ],
+       "action": "strip:0011",
+       "note": "`#19` / `#20` C59"
+      },
+      {
+       "order": 18,
+       "group": "C59",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "empty",
+         "negate": true
+        },
+        {
+         "any": [
+          {
+           "at": "L1:q1",
+           "value": "pin"
+          },
+          {
+           "at": "L1:q1",
+           "value": "shape"
+          }
+         ]
+        },
+        {
+         "at": "L3:q3",
+         "value": "pin"
+        },
+        "S005"
+       ],
+       "action": "strip:0110",
+       "note": "`#19` / `#20` C59 (mirror)"
+      },
+      {
+       "order": 19,
+       "group": "C52",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L3:q0",
+         "value": "empty"
+        },
+        "S006"
+       ],
+       "action": "strip:0010",
+       "note": "`#21` / `#22` C52"
+      },
+      {
+       "order": 20,
+       "group": "C52",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L3:q0",
+         "value": "empty"
+        },
+        "S005"
+       ],
+       "action": "strip:0010",
+       "note": "`#21` / `#22` C52 (mirror)"
+      },
+      {
+       "order": 21,
+       "group": "C09",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S005"
+       ],
+       "action": "strip:0110",
+       "note": "`#25` / `#26` C09"
+      },
+      {
+       "order": 22,
+       "group": "C09",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S006"
+       ],
+       "action": "strip:0011",
+       "note": "`#25` / `#26` C09 (mirror)"
+      },
+      {
+       "order": 23,
+       "group": "C33",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q3",
+             "value": "empty"
+            },
+            {
+             "any": [
+              {
+               "at": "L2:q1",
+               "value": "shape"
+              },
+              {
+               "at": "L2:q1",
+               "value": "crystal"
+              }
+             ]
+            },
+            {
+             "at": "L3:q3",
+             "value": "shape"
+            },
+            "S011"
+           ]
+          },
+          {
+           "all": [
+            {
+             "at": "L2:q2",
+             "value": "empty"
+            },
+            {
+             "at": "L3:q1",
+             "value": "pin"
+            },
+            {
+             "at": "L3:q2",
+             "value": "shape"
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "action": "strip:0001",
+       "note": "`#30` / `#31` C33"
+      },
+      {
+       "order": 24,
+       "group": "C33",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q1",
+             "value": "empty"
+            },
+            {
+             "any": [
+              {
+               "at": "L2:q3",
+               "value": "shape"
+              },
+              {
+               "at": "L2:q3",
+               "value": "crystal"
+              }
+             ]
+            },
+            {
+             "at": "L3:q1",
+             "value": "shape"
+            },
+            "S012"
+           ]
+          },
+          {
+           "all": [
+            {
+             "at": "L2:q2",
+             "value": "empty"
+            },
+            {
+             "at": "L3:q3",
+             "value": "pin"
+            },
+            {
+             "at": "L3:q2",
+             "value": "shape"
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "action": "strip:0100",
+       "note": "`#30` / `#31` C33 (mirror)"
+      },
+      {
+       "order": 25,
+       "group": "C33",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q0",
+         "value": "shape"
+        },
+        {
+         "at": "L1:q3",
+         "value": "shape"
+        },
+        {
+         "at": "L2:q3",
+         "value": "shape"
+        },
+        "S012",
+        "S011"
+       ],
+       "action": "strip:0001",
+       "note": "`#32` / `#33` C33"
+      },
+      {
+       "order": 26,
+       "group": "C33",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q0",
+         "value": "shape"
+        },
+        {
+         "at": "L1:q1",
+         "value": "shape"
+        },
+        {
+         "at": "L2:q1",
+         "value": "shape"
+        },
+        "S011",
+        "S012"
+       ],
+       "action": "strip:0100",
+       "note": "`#32` / `#33` C33 (mirror)"
+      },
+      {
+       "order": 27,
+       "group": "C55",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L2:q1",
+         "value": "empty"
+        },
+        "S011"
+       ],
+       "action": "strip:0110",
+       "note": "`#34` / `#35` C55"
+      },
+      {
+       "order": 28,
+       "group": "C55",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L2:q3",
+         "value": "empty"
+        },
+        "S012"
+       ],
+       "action": "strip:0011",
+       "note": "`#34` / `#35` C55 (mirror)"
+      },
+      {
+       "order": 29,
+       "group": "C54",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S010",
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q1",
+             "value": "empty",
+             "negate": true
+            },
+            {
+             "at": "L2:q2",
+             "value": "shape",
+             "negate": true
+            }
+           ]
+          },
+          {
+           "all": [
+            {
+             "at": "L1:q0",
+             "value": "empty",
+             "negate": true
+            },
+            {
+             "at": "L1:q1",
+             "value": "empty"
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "action": "strip:0011",
+       "note": "`#36` / `#37` C54"
+      },
+      {
+       "order": 30,
+       "group": "C54",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S008",
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q3",
+             "value": "empty",
+             "negate": true
+            },
+            {
+             "at": "L2:q2",
+             "value": "shape",
+             "negate": true
+            }
+           ]
+          },
+          {
+           "all": [
+            {
+             "at": "L1:q0",
+             "value": "empty",
+             "negate": true
+            },
+            {
+             "at": "L1:q3",
+             "value": "empty"
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "action": "strip:0110",
+       "note": "`#36` / `#37` C54 (mirror)"
+      },
+      {
+       "order": 31,
+       "group": "C22",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L2:q1",
+         "value": "pin"
+        },
+        "S012",
+        "S011"
+       ],
+       "action": "strip:0100",
+       "note": "`#44` / `#45` C22"
+      },
+      {
+       "order": 32,
+       "group": "C22",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L2:q3",
+         "value": "pin"
+        },
+        "S011",
+        "S012"
+       ],
+       "action": "strip:0001",
+       "note": "`#44` / `#45` C22 (mirror)"
+      }
+     ],
+     "default": "keep"
+    },
+    "L3": {
+     "rules": [
+      {
+       "order": 1,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "**.*",
+        "enable": "**1*"
+       },
+       "conditions": [],
+       "action": "strip:0010",
+       "note": "L3 #2 (C00) relay for enable &= peeled semantics"
+      },
+      {
+       "order": 2,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*.**",
+        "enable": "*1**"
+       },
+       "conditions": [],
+       "action": "strip:0100",
+       "note": "`#1` / `#3` C00"
+      },
+      {
+       "order": 3,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***.",
+        "enable": "***1"
+       },
+       "conditions": [],
+       "action": "strip:0001",
+       "note": "`#1` / `#3` C00 (mirror)"
+      },
+      {
+       "order": 4,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*P**",
+        "enable": "*1**"
+       },
+       "conditions": [],
+       "action": "strip:0100",
+       "note": "`#4` / `#6` C00"
+      },
+      {
+       "order": 5,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***P",
+        "enable": "***1"
+       },
+       "conditions": [],
+       "action": "strip:0001",
+       "note": "`#4` / `#6` C00 (mirror)"
+      },
+      {
+       "order": 6,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "*T**",
+        "enable": "*1**"
+       },
+       "conditions": [
+        {
+         "at": "L2:q1",
+         "value": "empty",
+         "negate": true
+        },
+        "S013"
+       ],
+       "action": "strip:0100",
+       "note": "`#7` / `#9` C04"
+      },
+      {
+       "order": 7,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "***T",
+        "enable": "***1"
+       },
+       "conditions": [
+        {
+         "at": "L2:q3",
+         "value": "empty",
+         "negate": true
+        },
+        "S014"
+       ],
+       "action": "strip:0001",
+       "note": "`#7` / `#9` C04 (mirror)"
+      },
+      {
+       "order": 8,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "at": "L2:q2",
+           "value": "pin"
+          },
+          {
+           "at": "L2:q2",
+           "value": "shape"
+          }
+         ]
+        },
+        {
+         "at": "L3:q1",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L3:q3",
+         "value": "crystal",
+         "negate": true
+        }
+       ],
+       "action": "strip:0010",
+       "note": "`#8`（自对称） C04"
+      },
+      {
+       "order": 9,
+       "group": "C07",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S015",
+        "S016"
+       ],
+       "action": "strip:0011",
+       "note": "`#13` / `#14` C07"
+      },
+      {
+       "order": 10,
+       "group": "C07",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        "S017",
+        "S018"
+       ],
+       "action": "strip:0110",
+       "note": "`#13` / `#14` C07 (mirror)"
+      },
+      {
+       "order": 11,
+       "group": "C12",
+       "continue": false,
+       "key": {
+        "types": "*T**",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L2:q2",
+         "value": "crystal",
+         "negate": true
+        },
+        "S019"
+       ],
+       "action": "strip:0110",
+       "note": "`#20` / `#21` C12"
+      },
+      {
+       "order": 12,
+       "group": "C12",
+       "continue": false,
+       "key": {
+        "types": "***T",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L2:q2",
+         "value": "crystal",
+         "negate": true
+        },
+        "S020"
+       ],
+       "action": "strip:0011",
+       "note": "`#20` / `#21` C12 (mirror)"
+      },
+      {
+       "order": 13,
+       "group": "C21",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "***1"
+       },
+       "conditions": [
+        "S018"
+       ],
+       "action": "strip:0011",
+       "note": "`#23` / `#24` C21"
+      },
+      {
+       "order": 14,
+       "group": "C21",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "*1**"
+       },
+       "conditions": [
+        "S016"
+       ],
+       "action": "strip:0110",
+       "note": "`#23` / `#24` C21 (mirror)"
+      },
+      {
+       "order": 15,
+       "group": "C34",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L1:q3",
+         "value": "shape"
+        },
+        "S021",
+        "S022"
+       ],
+       "action": "strip:0001",
+       "note": "`#25` / `#26` C34"
+      },
+      {
+       "order": 16,
+       "group": "C34",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L1:q1",
+         "value": "shape"
+        },
+        "S022",
+        "S021"
+       ],
+       "action": "strip:0100",
+       "note": "`#25` / `#26` C34 (mirror)"
+      }
+     ],
+     "default": "keep"
+    },
+    "L2": {
+     "rules": [
+      {
+       "order": 1,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*.**",
+        "enable": "*1**"
+       },
+       "conditions": [],
+       "action": "strip:0100",
+       "note": "`#1` / `#3` C00"
+      },
+      {
+       "order": 2,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***.",
+        "enable": "***1"
+       },
+       "conditions": [],
+       "action": "strip:0001",
+       "note": "`#1` / `#3` C00 (mirror)"
+      },
+      {
+       "order": 3,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "**.*",
+        "enable": "****"
+       },
+       "conditions": [],
+       "action": "strip:0010",
+       "note": "`#2`（自对称） C00"
+      },
+      {
+       "order": 4,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*P**",
+        "enable": "*1**"
+       },
+       "conditions": [],
+       "action": "strip:0100",
+       "note": "`#4` / `#6` C00"
+      },
+      {
+       "order": 5,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***P",
+        "enable": "***1"
+       },
+       "conditions": [],
+       "action": "strip:0001",
+       "note": "`#4` / `#6` C00 (mirror)"
+      },
+      {
+       "order": 6,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "**P*",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L1:q2",
+         "value": "shape"
+        }
+       ],
+       "action": "strip:0010",
+       "note": "`#5`（自对称） C00"
+      },
+      {
+       "order": 7,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "*T**",
+        "enable": "*1**"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "at": "L1:q1",
+           "value": "pin"
+          },
+          {
+           "at": "L1:q1",
+           "value": "shape"
+          }
+         ]
+        },
+        "S023"
+       ],
+       "action": "strip:0100",
+       "note": "`#7` / `#9` C04"
+      },
+      {
+       "order": 8,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "***T",
+        "enable": "***1"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "at": "L1:q3",
+           "value": "pin"
+          },
+          {
+           "at": "L1:q3",
+           "value": "shape"
+          }
+         ]
+        },
+        "S024"
+       ],
+       "action": "strip:0001",
+       "note": "`#7` / `#9` C04 (mirror)"
+      },
+      {
+       "order": 9,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "**1*"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "at": "L1:q2",
+           "value": "pin"
+          },
+          {
+           "at": "L1:q2",
+           "value": "shape"
+          }
+         ]
+        },
+        {
+         "at": "L2:q1",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L2:q3",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "any": [
+          {
+           "all": [
+            "S025",
+            "S026"
+           ]
+          },
+          "S027",
+          "S028"
+         ]
+        }
+       ],
+       "action": "strip:0010",
+       "note": "`#8`（自对称） C04"
+      },
+      {
+       "order": 10,
+       "group": "C08",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "*1**"
+       },
+       "conditions": [
+        "S029",
+        "S030"
+       ],
+       "action": "strip:0110",
+       "note": "`#15` / `#16` C08"
+      },
+      {
+       "order": 11,
+       "group": "C08",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "***1"
+       },
+       "conditions": [
+        "S031",
+        "S032"
+       ],
+       "action": "strip:0011",
+       "note": "`#15` / `#16` C08 (mirror)"
+      },
+      {
+       "order": 12,
+       "group": "C37",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q1",
+         "value": "pin"
+        },
+        "S033",
+        "S034"
+       ],
+       "action": "strip:0010",
+       "note": "`#17` / `#18` C37"
+      },
+      {
+       "order": 13,
+       "group": "C37",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q3",
+         "value": "pin"
+        },
+        "S035",
+        "S036"
+       ],
+       "action": "strip:0010",
+       "note": "`#17` / `#18` C37 (mirror)"
+      },
+      {
+       "order": 14,
+       "group": "C36",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "pin"
+        },
+        "S034"
+       ],
+       "action": "strip:0001",
+       "note": "`#19` / `#20` C36"
+      },
+      {
+       "order": 15,
+       "group": "C36",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q0",
+         "value": "pin"
+        },
+        "S036"
+       ],
+       "action": "strip:0100",
+       "note": "`#19` / `#20` C36 (mirror)"
+      },
+      {
+       "order": 16,
+       "group": "C41",
+       "continue": false,
+       "key": {
+        "types": "***T",
+        "enable": "***1"
+       },
+       "conditions": [
+        {
+         "at": "L1:q0",
+         "value": "shape"
+        },
+        {
+         "at": "L1:q2",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q3",
+         "value": "shape"
+        }
+       ],
+       "action": "strip:0011",
+       "note": "`#21` / `#22` C41"
+      },
+      {
+       "order": 17,
+       "group": "C41",
+       "continue": false,
+       "key": {
+        "types": "*T**",
+        "enable": "*1**"
+       },
+       "conditions": [
+        {
+         "at": "L1:q0",
+         "value": "shape"
+        },
+        {
+         "at": "L1:q2",
+         "value": "empty"
+        },
+        {
+         "at": "L1:q1",
+         "value": "shape"
+        }
+       ],
+       "action": "strip:0110",
+       "note": "`#21` / `#22` C41 (mirror)"
+      }
+     ],
+     "default": "keep"
+    },
+    "L1": {
+     "rules": [
+      {
+       "order": 1,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*.**",
+        "enable": "*1**"
+       },
+       "conditions": [],
+       "action": "strip:0100",
+       "note": "`#1` / `#3` C00"
+      },
+      {
+       "order": 2,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***.",
+        "enable": "***1"
+       },
+       "conditions": [],
+       "action": "strip:0001",
+       "note": "`#1` / `#3` C00 (mirror)"
+      },
+      {
+       "order": 3,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "*P**",
+        "enable": "*1**"
+       },
+       "conditions": [
+        {
+         "at": "L1:q0",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L1:q2",
+         "value": "crystal",
+         "negate": true
+        }
+       ],
+       "action": "strip:0100",
+       "note": "`#4` / `#6` C00"
+      },
+      {
+       "order": 4,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "***P",
+        "enable": "***1"
+       },
+       "conditions": [
+        {
+         "at": "L1:q0",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L1:q2",
+         "value": "crystal",
+         "negate": true
+        }
+       ],
+       "action": "strip:0001",
+       "note": "`#4` / `#6` C00 (mirror)"
+      },
+      {
+       "order": 5,
+       "group": "C00",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "at": "L0:q2",
+         "value": "shape"
+        }
+       ],
+       "action": "strip:0010",
+       "note": "`#5`（自对称） C00"
+      },
+      {
+       "order": 6,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "*1**"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q0",
+             "value": "crystal",
+             "negate": true
+            },
+            {
+             "at": "L1:q1",
+             "value": "shape"
+            },
+            {
+             "at": "L1:q2",
+             "value": "crystal",
+             "negate": true
+            },
+            "S037"
+           ]
+          },
+          {
+           "at": "L0:q1",
+           "value": "shape"
+          }
+         ]
+        }
+       ],
+       "action": "strip:0100",
+       "note": "`#7` / `#9` C04"
+      },
+      {
+       "order": 7,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "***1"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q0",
+             "value": "crystal",
+             "negate": true
+            },
+            {
+             "at": "L1:q3",
+             "value": "shape"
+            },
+            {
+             "at": "L1:q2",
+             "value": "crystal",
+             "negate": true
+            },
+            "S038"
+           ]
+          },
+          {
+           "at": "L0:q3",
+           "value": "shape"
+          }
+         ]
+        }
+       ],
+       "action": "strip:0001",
+       "note": "`#7` / `#9` C04 (mirror)"
+      },
+      {
+       "order": 8,
+       "group": "C04",
+       "continue": true,
+       "key": {
+        "types": "****",
+        "enable": "**1*"
+       },
+       "conditions": [
+        {
+         "at": "L1:q1",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L1:q3",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L2:q1",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L2:q3",
+         "value": "crystal",
+         "negate": true
+        },
+        {
+         "at": "L2:q0",
+         "value": "pin",
+         "negate": true
+        }
+       ],
+       "action": "strip:0010",
+       "note": "`#8`（自对称） C04"
+      }
+     ],
+     "default": "keep"
+    },
+    "L0": {
+     "rules": [
+      {
+       "order": 1,
+       "group": "C15",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "*1**"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "at": "L1:q2",
+           "value": "crystal"
+          },
+          {
+           "at": "L2:q2",
+           "value": "crystal"
+          },
+          {
+           "at": "L1:q0",
+           "value": "crystal"
+          },
+          {
+           "at": "L2:q0",
+           "value": "crystal"
+          },
+          {
+           "at": "L3:q0",
+           "value": "crystal"
+          }
+         ]
+        }
+       ],
+       "action": "strip:0100",
+       "note": "`#1` / `#2` C15"
+      },
+      {
+       "order": 2,
+       "group": "C15",
+       "continue": false,
+       "key": {
+        "types": "****",
+        "enable": "***1"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "at": "L1:q2",
+           "value": "crystal"
+          },
+          {
+           "at": "L2:q2",
+           "value": "crystal"
+          },
+          {
+           "at": "L1:q0",
+           "value": "crystal"
+          },
+          {
+           "at": "L2:q0",
+           "value": "crystal"
+          },
+          {
+           "at": "L3:q0",
+           "value": "crystal"
+          }
+         ]
+        }
+       ],
+       "action": "strip:0001",
+       "note": "`#1` / `#2` C15 (mirror)"
+      },
+      {
+       "order": 3,
+       "group": "C15",
+       "continue": false,
+       "key": {
+        "types": "***T",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q1",
+             "value": "empty"
+            },
+            {
+             "any": [
+              {
+               "at": "L2:q1",
+               "value": "shape"
+              },
+              {
+               "at": "L2:q1",
+               "value": "crystal"
+              }
+             ]
+            },
+            {
+             "at": "L3:q1",
+             "value": "empty"
+            }
+           ]
+          },
+          {
+           "all": [
+            {
+             "at": "L1:q2",
+             "value": "empty"
+            },
+            {
+             "any": [
+              {
+               "at": "L2:q2",
+               "value": "shape"
+              },
+              {
+               "at": "L2:q2",
+               "value": "crystal"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "action": "strip:0001",
+       "note": "`#3` / `#4` C15"
+      },
+      {
+       "order": 4,
+       "group": "C15",
+       "continue": false,
+       "key": {
+        "types": "*T**",
+        "enable": "****"
+       },
+       "conditions": [
+        {
+         "any": [
+          {
+           "all": [
+            {
+             "at": "L1:q3",
+             "value": "empty"
+            },
+            {
+             "any": [
+              {
+               "at": "L2:q3",
+               "value": "shape"
+              },
+              {
+               "at": "L2:q3",
+               "value": "crystal"
+              }
+             ]
+            },
+            {
+             "at": "L3:q3",
+             "value": "empty"
+            }
+           ]
+          },
+          {
+           "all": [
+            {
+             "at": "L1:q2",
+             "value": "empty"
+            },
+            {
+             "any": [
+              {
+               "at": "L2:q2",
+               "value": "shape"
+              },
+              {
+               "at": "L2:q2",
+               "value": "crystal"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "action": "strip:0100",
+       "note": "`#3` / `#4` C15 (mirror)"
+      }
+     ],
+     "default": "keep"
+    }
+   }
+  },
+  "I3": {},
+  "I4": {
+   "note": "OPT_TAIL-v2 I4 lift table (40 rows -> expanded)",
+   "rules": [
+    {
+     "order": 1,
+     "group": "C56",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q1",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q1",
+       "value": "pin"
+      },
+      {
+       "at": "L3:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#1` / `#2` C56"
+    },
+    {
+     "order": 2,
+     "group": "C56",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q3",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q3",
+       "value": "pin"
+      },
+      {
+       "at": "L3:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#1` / `#2` C56 (mirror)"
+    },
+    {
+     "order": 3,
+     "group": "C31m",
+     "conditions": [
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q0",
+       "value": "empty"
+      },
+      {
+       "any": [
+        {
+         "at": "L3:q1",
+         "value": "empty"
+        },
+        {
+         "at": "L3:q1",
+         "value": "pin"
+        }
+       ]
+      },
+      {
+       "any": [
+        {
+         "at": "L3:q3",
+         "value": "empty"
+        },
+        {
+         "at": "L3:q3",
+         "value": "pin"
+        }
+       ]
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L0:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#3`（自对称） C31m"
+    },
+    {
+     "order": 4,
+     "group": "C19-1",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#4` / `#5` C19-1"
+    },
+    {
+     "order": 5,
+     "group": "C19-1",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#4` / `#5` C19-1 (mirror)"
+    },
+    {
+     "order": 6,
+     "group": "C20",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#6`（自对称） C20"
+    },
+    {
+     "order": 7,
+     "group": "C14",
+     "conditions": [
+      {
+       "at": "L0:q1",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q1",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q2",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q1",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#7` / `#9` C14"
+    },
+    {
+     "order": 8,
+     "group": "C14",
+     "conditions": [
+      {
+       "at": "L0:q3",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q3",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q3",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q2",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#7` / `#9` C14 (mirror)"
+    },
+    {
+     "order": 9,
+     "group": "C14",
+     "conditions": [
+      {
+       "at": "L0:q1",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q1",
+       "value": "shape"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q2",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q1",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#8` / `#10` C14"
+    },
+    {
+     "order": 10,
+     "group": "C14",
+     "conditions": [
+      {
+       "at": "L0:q3",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q3",
+       "value": "shape"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q3",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q2",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#8` / `#10` C14 (mirror)"
+    },
+    {
+     "order": 11,
+     "group": "C17-1b",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q3",
+       "value": "shape"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#12` / `#14` C17-1b"
+    },
+    {
+     "order": 12,
+     "group": "C17-1b",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q1",
+       "value": "shape"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#12` / `#14` C17-1b (mirror)"
+    },
+    {
+     "order": 13,
+     "group": "C17-1a",
+     "conditions": [
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q3",
+       "value": "shape"
+      },
+      {
+       "at": "L3:q1",
+       "value": "pin"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#13` / `#15` C17-1a"
+    },
+    {
+     "order": 14,
+     "group": "C17-1a",
+     "conditions": [
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q1",
+       "value": "shape"
+      },
+      {
+       "at": "L3:q3",
+       "value": "pin"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#13` / `#15` C17-1a (mirror)"
+    },
+    {
+     "order": 15,
+     "group": "C17-3",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q1",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q3",
+       "value": "pin"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#16` / `#17` C17-3"
+    },
+    {
+     "order": 16,
+     "group": "C17-3",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q3",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q1",
+       "value": "pin"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#16` / `#17` C17-3 (mirror)"
+    },
+    {
+     "order": 17,
+     "group": "C17-5",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q1",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#18` / `#19` C17-5"
+    },
+    {
+     "order": 18,
+     "group": "C17-5",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L1:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q3",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#18` / `#19` C17-5 (mirror)"
+    },
+    {
+     "order": 19,
+     "group": "C18",
+     "conditions": [
+      {
+       "at": "L0:q2",
+       "value": "shape"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L0:q2",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#20`（自对称） C18"
+    },
+    {
+     "order": 20,
+     "group": "C31",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "pin"
+      },
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q1",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#21` / `#22` C31"
+    },
+    {
+     "order": 21,
+     "group": "C31",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "pin"
+      },
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q3",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#21` / `#22` C31 (mirror)"
+    },
+    {
+     "order": 22,
+     "group": "C32",
+     "conditions": [
+      {
+       "at": "L0:q1",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q1",
+       "value": "empty"
+      },
+      {
+       "any": [
+        {
+         "at": "L3:q0",
+         "value": "empty"
+        },
+        {
+         "at": "L3:q0",
+         "value": "pin"
+        }
+       ]
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L0:q1",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#23` / `#24` C32"
+    },
+    {
+     "order": 23,
+     "group": "C32",
+     "conditions": [
+      {
+       "at": "L0:q3",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q3",
+       "value": "empty"
+      },
+      {
+       "any": [
+        {
+         "at": "L3:q0",
+         "value": "empty"
+        },
+        {
+         "at": "L3:q0",
+         "value": "pin"
+        }
+       ]
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L0:q3",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#23` / `#24` C32 (mirror)"
+    },
+    {
+     "order": 24,
+     "group": "C32",
+     "conditions": [
+      {
+       "at": "L0:q1",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L0:q1",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#25` / `#26` C32"
+    },
+    {
+     "order": 25,
+     "group": "C32",
+     "conditions": [
+      {
+       "at": "L0:q3",
+       "value": "shape"
+      },
+      {
+       "at": "L1:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L0:q3",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#25` / `#26` C32 (mirror)"
+    },
+    {
+     "order": 26,
+     "group": "C42",
+     "conditions": [
+      {
+       "at": "L0:q1",
+       "value": "shape"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q1",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#27` / `#28` C42"
+    },
+    {
+     "order": 27,
+     "group": "C42",
+     "conditions": [
+      {
+       "at": "L0:q3",
+       "value": "shape"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q3",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#27` / `#28` C42 (mirror)"
+    },
+    {
+     "order": 28,
+     "group": "C35",
+     "conditions": [
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty",
+       "negate": true
+      },
+      {
+       "at": "L2:q1",
+       "value": "pin"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q1",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#29` / `#30` C35"
+    },
+    {
+     "order": 29,
+     "group": "C35",
+     "conditions": [
+      {
+       "at": "L1:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty",
+       "negate": true
+      },
+      {
+       "at": "L2:q3",
+       "value": "pin"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q3",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#29` / `#30` C35 (mirror)"
+    },
+    {
+     "order": 30,
+     "group": "C49",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L3:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q3",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#31` / `#32` C49"
+    },
+    {
+     "order": 31,
+     "group": "C49",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L2:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L3:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q1",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#31` / `#32` C49 (mirror)"
+    },
+    {
+     "order": 32,
+     "group": "C48",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q1",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#35` / `#36` C48"
+    },
+    {
+     "order": 33,
+     "group": "C48",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "empty"
+      },
+      {
+       "at": "L3:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q3",
+        "to": "L2"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#35` / `#36` C48 (mirror)"
+    },
+    {
+     "order": 34,
+     "group": "C47",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L3:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#37` / `#38` C47"
+    },
+    {
+     "order": 35,
+     "group": "C47",
+     "conditions": [
+      {
+       "at": "L0:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L3:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L1:q0",
+        "to": "L3"
+       },
+       {
+        "at": "L0:q0",
+        "to": "L2"
+       }
+      ]
+     },
+     "note": "`#37` / `#38` C47 (mirror)"
+    },
+    {
+     "order": 36,
+     "group": "C39",
+     "conditions": [
+      {
+       "at": "L1:q0",
+       "value": "shape"
+      },
+      {
+       "at": "L2:q0",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L1:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#40`（自对称） C39"
+    },
+    {
+     "order": 37,
+     "group": "C40",
+     "conditions": [
+      {
+       "at": "L1:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#42` / `#43` C40"
+    },
+    {
+     "order": 38,
+     "group": "C40",
+     "conditions": [
+      {
+       "at": "L1:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       },
+       {
+        "at": "L2:q0",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#42` / `#43` C40 (mirror)"
+    },
+    {
+     "order": 39,
+     "group": "C43",
+     "conditions": [
+      {
+       "at": "L3:q1",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q1",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#44` / `#45` C43"
+    },
+    {
+     "order": 40,
+     "group": "C43",
+     "conditions": [
+      {
+       "at": "L3:q3",
+       "value": "empty"
+      }
+     ],
+     "action": {
+      "moves": [
+       {
+        "at": "L2:q3",
+        "to": "L3"
+       }
+      ]
+     },
+     "note": "`#44` / `#45` C43 (mirror)"
+    }
+   ]
+  },
+  "I5": {}
+ }
+}

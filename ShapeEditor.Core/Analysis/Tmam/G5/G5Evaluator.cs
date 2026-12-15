@@ -1113,6 +1113,11 @@ public sealed class G5Evaluator
     {
         int parts = document.PartCount;
 
+        // 实验开关（环境变量 G5_OPT_V2=1）：按推理方 OPT_TAIL-v2 的口径执行拆层循环——
+        // 逐层从 L4 到 L0 都查表（空层也查）、open 直接赋值（不做累积 AND / 不提前剪枝）、
+        // 事实读 swapOnly（层初始化后的图）。只为核对他们的表在我们引擎里的表现。
+        bool optV2 = Environment.GetEnvironmentVariable("G5_OPT_V2") == "1";
+
         // hybrid 是「会增长的块集合」：strip 进来的块并入，deny 的块移出。
         G5Hybrid hybrid = pre.Hybrid;
 
@@ -1162,9 +1167,17 @@ public sealed class G5Evaluator
         }
 
         // hybrid 层（层初始化就拆掉的）不再查表：从 swapOnly 的顶层开始，一直下探到 L0。
-        for (int layer = pre.SwapOnlyTop; layer >= 0; layer--)
+        // optV2 试验模式：从 L4 开始（空层也查表，open 由 peel 直接传递）。
+        int startLayer = optV2 ? document.LayerCount - 1 : pre.SwapOnlyTop;
+        ShapeDocument factsShape = optV2 ? initialSwapOnly : document;
+        if (optV2)
         {
-            if (document.IsLayerEmpty(layer))
+            Console.Error.WriteLine($"OPT_V2 mode active: startLayer={startLayer}");
+        }
+
+        for (int layer = startLayer; layer >= 0; layer--)
+        {
+            if (!optV2 && document.IsLayerEmpty(layer))
             {
                 continue;
             }
@@ -1173,7 +1186,7 @@ public sealed class G5Evaluator
              * 前置剪枝：只看 q1/q2/q3 —— 它们上方全都没被拆，
              * 再往下一层也没有可拆前提，直接停止拆层（走 S1/S2 → I3）。
              */
-            if ((EnableMask(enable) & 0b1110) == 0)
+            if (!optV2 && (EnableMask(enable) & 0b1110) == 0)
             {
                 stopReason = "enable-zero";
                 stopLayer = layer;
@@ -1185,9 +1198,9 @@ public sealed class G5Evaluator
             var enableSnapshot = (bool[])enable.Clone();
 
             var context = new G5EvalContext(
-                document, pre, layer, enableSnapshot, hybrid, predicates, supportOverride);
+                factsShape, pre, layer, enableSnapshot, hybrid, predicates, supportOverride);
 
-            G5KeyFacts facts = BuildFacts(pre, document, layer, enableSnapshot, supportOverride);
+            G5KeyFacts facts = BuildFacts(pre, factsShape, layer, enableSnapshot, supportOverride);
 
             ChainHit chain = columnTable is not null
                 ? columnTable.Evaluate(layer, context, columnStats)
@@ -1343,10 +1356,17 @@ public sealed class G5Evaluator
                 }
             }
 
-            // 累积：上层可拆是下层可拆的前提。
+            // 累积：上层可拆是下层可拆的前提。optV2 试验模式：open = peeled（直接赋值）。
             for (int quadrant = 0; quadrant < enable.Length && quadrant < parts; quadrant++)
             {
-                enable[quadrant] &= (mask & (1 << quadrant)) != 0;
+                if (optV2)
+                {
+                    enable[quadrant] = (mask & (1 << quadrant)) != 0;
+                }
+                else
+                {
+                    enable[quadrant] &= (mask & (1 << quadrant)) != 0;
+                }
             }
         }
 
