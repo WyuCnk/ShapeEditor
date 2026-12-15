@@ -70,6 +70,7 @@ internal static class G5Spans
         long skip = 0;
         bool q2Check = true;
         bool allIterations = false;
+        bool absorbDeny = false;
 
         try
         {
@@ -103,6 +104,9 @@ internal static class G5Spans
                         break;
                     case "--all-iterations":
                         allIterations = true;
+                        break;
+                    case "--absorb-deny":
+                        absorbDeny = true;
                         break;
                     default:
                         Console.WriteLine("spans 未知参数：" + args[i]);
@@ -340,7 +344,10 @@ internal static class G5Spans
                             return;
                         }
 
-                        int originalEnable = ComputeEnableMasks(originalMasks, originalSeen);
+                        int originalFinalMasks = absorbDeny
+                            ? AbsorbDeny(canonical, originalMasks, originalHit)
+                            : originalMasks;
+                        int originalEnable = ComputeEnableMasks(originalFinalMasks, originalSeen);
 
                         // 支撑标记（引擎口径：在 swapOnly 上算，L4 之后对 L3q0 有定向重算）
                         SupportState originalSupport = ComputeSupportState(
@@ -350,7 +357,10 @@ internal static class G5Spans
                         int mirrorMasks = CollectMasks(
                             mirrored, set, halves, columnTable, out int mirrorSeen, out G5Iteration? mirrorHit);
 
-                        int mirrorEnable = ComputeEnableMasks(mirrorMasks, mirrorSeen);
+                        int mirrorFinalMasks = absorbDeny
+                            ? AbsorbDeny(mirrored, mirrorMasks, mirrorHit)
+                            : mirrorMasks;
+                        int mirrorEnable = ComputeEnableMasks(mirrorFinalMasks, mirrorSeen);
                         SupportState mirrorSupport = ComputeSupportState(
                             mirrored, mirrorMasks, mirrorSeen, config);
 
@@ -370,7 +380,7 @@ internal static class G5Spans
 
                             ShapeDocument view = side == 0 ? canonical : mirrored;
                             ulong viewValue = side == 0 ? canonicalValue : mirrorValue;
-                            int viewMasks = side == 0 ? originalMasks : mirrorMasks;
+                            int viewMasks = side == 0 ? originalFinalMasks : mirrorFinalMasks;
                             int viewSeen = side == 0 ? originalSeen : mirrorSeen;
                             int viewEnable = side == 0 ? originalEnable : mirrorEnable;
                             SupportState viewSupport = side == 0 ? originalSupport : mirrorSupport;
@@ -503,12 +513,43 @@ internal static class G5Spans
         Console.WriteLine(
             "用法：ShapeEditor.Tests --g5 spans --file <bin> [--conditions <列json>] " +
             "[--layer-table <层json>] [--out <dir>] [--threads N] [--limit N] [--skip N] " +
-            "[--no-q2-check] [--all-iterations]");
+            "[--no-q2-check] [--all-iterations] [--absorb-deny]");
     }
 
     private static bool IsTrainIteration(G5Iteration? hit)
     {
         return hit is G5Iteration.I2 or G5Iteration.I3 or G5Iteration.I4;
+    }
+
+    /// <summary>
+    /// 实验：把 I2 的 deny（r184 里唯一一条 D1：L3q2 已拆 ∧ (L3q1 晶体 ∨ L3q3 晶体) ⇒ 返还
+    /// L3q2 及下方同列 q2）直接折进拆掩码，得到「不依赖 deny 的最终拆法」作为训练标签。
+    /// 只在拆层循环跑完（hit iteration 是 I3/I4/I5）时 deny 才会执行；I2 命中是循环内 AC 提前返回，
+    /// deny 不跑，保持原样。R184 之后若 deny 规则变了，这里要同步。
+    /// </summary>
+    private static int AbsorbDeny(ShapeDocument view, int masks, G5Iteration? hit)
+    {
+        if (hit is not (G5Iteration.I3 or G5Iteration.I4 or G5Iteration.I5))
+        {
+            return masks;
+        }
+
+        bool strippedQ2L3 = ((masks >> (3 * 4)) & (1 << 2)) != 0 &&
+                            view[3, 2].Type != CellType.Empty;
+        bool neighborCrystal = view[3, 1].Type == CellType.Crystal ||
+                               view[3, 3].Type == CellType.Crystal;
+
+        if (!strippedQ2L3 || !neighborCrystal)
+        {
+            return masks;
+        }
+
+        for (int layer = 0; layer <= 3; layer++)
+        {
+            masks &= ~(1 << (layer * 4 + 2));
+        }
+
+        return masks;
     }
 
     [ThreadStatic]

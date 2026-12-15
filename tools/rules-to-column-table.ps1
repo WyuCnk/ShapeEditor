@@ -3,7 +3,8 @@
     [string]$Template = 'F:\Code\ShapezEditor\ShapeEditor\tables\conditions-columns-folded.json',
     [string]$Out = 'F:\Code\ShapezEditor\ShapeEditor\out\conditions-learned.json',
     [string]$Name = 'G5-learned-v1',
-    [switch]$FoldFlagSwap
+    [switch]$FoldFlagSwap,
+    [switch]$NoCrossTypeMerge
 )
 
 # 拆 hybrid 学习规则（strip-rules.jsonl，每组有序规则列表，一行一条规则）→ 列条件表 JSON
@@ -54,19 +55,63 @@ function Switch-Flag([string]$f) {
 
 $errorRows = @()
 
-foreach ($line in $ruleLines) {
-    $r = $line | ConvertFrom-Json
+# 先解析所有规则，把「同列、同层、同条件、不同类型」的规则合并成一条（self 类型写成 any 取值集合）。
+$parsedRules = @()
+foreach ($line in $ruleLines) { $parsedRules += ($line | ConvertFrom-Json) }
+
+$mergedGroups = [ordered]@{}
+foreach ($r0 in $parsedRules) {
+    $canon = New-Object System.Collections.ArrayList
+    foreach ($a in @($r0.atoms)) {
+        $kind0 = [string]$a.kind
+        if ($kind0 -eq 'type') {
+            if ($a.PSObject.Properties.Name -contains 'values') { $vs = (@($a.values | Sort-Object) -join ',') } else { $vs = [string]$a.value }
+            [void]$canon.Add(("t|" + [string]$a.role + "|" + [int]$a.layer + "|" + $vs))
+        }
+        elseif ($kind0 -eq 'support') {
+            [void]$canon.Add(("s|" + [string]$a.role + "|" + [int]$a.layer + "|" + [string]$a.flag + "|" + [string]$a.value))
+        }
+        elseif ($kind0 -eq 'enable') {
+            [void]$canon.Add(("e|" + [string]$a.role + "|" + [string]$a.value))
+        }
+        else {
+            [void]$canon.Add(("?|" + $kind0))
+        }
+    }
+
+    $canonKey = (@($canon.ToArray() | Sort-Object) -join ';')
+    $gkey = ("{0}|{1}|{2}" -f [int]$r0.column, [int]$r0.layer, $canonKey)
+    if ($NoCrossTypeMerge) {
+        $gkey = $gkey + ("|{0}|{1}" -f [int]$r0.type, [int]$r0.rule)
+    }
+    if (-not $mergedGroups.Contains($gkey)) { $mergedGroups[$gkey] = New-Object System.Collections.ArrayList }
+    [void]$mergedGroups[$gkey].Add($r0)
+}
+
+$mergedSeq = 0
+
+foreach ($gkey in @($mergedGroups.Keys)) {
+    $members = @($mergedGroups[$gkey])
+    $r = $members[0]
     $col = [int]$r.column
     $layer = [int]$r.layer
-    $type = [int]$r.type
     $ruleNo = [int]$r.rule
+    $typeList = @($members | ForEach-Object { [int]$_.type } | Sort-Object -Unique)
+    $typeText = ($typeList -join '-')
 
     $conditions = New-Object System.Collections.ArrayList
     $enableSet = @{}
     $bad = $false
 
-    # 组自身类型约束（规则必须带）
-    [void]$conditions.Add((Atom-Type 'self' $layer $typeNames[$type]))
+    # 组自身类型约束（单类型 = 原样；跨类型合并 = any 取值集合）
+    if ($typeList.Count -le 1) {
+        [void]$conditions.Add((Atom-Type 'self' $layer $typeNames[$typeList[0]]))
+    }
+    else {
+        $anySelf = New-Object System.Collections.ArrayList
+        foreach ($t0 in $typeList) { [void]$anySelf.Add((Atom-Type 'self' $layer $typeNames[$t0])) }
+        [void]$conditions.Add([ordered]@{ any = @($anySelf.ToArray()) })
+    }
 
     foreach ($a in @($r.atoms)) {
         $kind = [string]$a.kind
@@ -120,16 +165,14 @@ foreach ($line in $ruleLines) {
 
     $cols = @("q{0}" -f $col)
     $mirrorValue = $null
-    if ($FoldFlagSwap -and $col -eq 1) {
-        # 折叠 q1/q3 的规则：拆成两条单列行 —— q1 行原条件，q3 行 flag 翻转的镜像条件。
-        $cols = @('q1')
-        $mirrorValue = $null
-    }
+
+    $mergedSeq++
+    $idSuffix = $(if ($typeList.Count -gt 1) { "m" + $mergedSeq } else { "learned" })
 
     $rule = [ordered]@{
-        id      = ("q{0}.L{1}.t{2}.r{3}.learned" -f $col, $layer, $type, $ruleNo)
-        source  = ("L{0}#learned-t{1}#r{2}/q{3}" -f $layer, $type, $ruleNo, $col)
-        ruleId  = ("L{0}#learned-t{1}#r{2}" -f $layer, $type, $ruleNo)
+        id      = ("q{0}.L{1}.t{2}.r{3}.{4}" -f $col, $layer, $typeText, $ruleNo, $idSuffix)
+        source  = ("L{0}#learned-t{1}#r{2}/q{3}" -f $layer, $typeText, $ruleNo, $col)
+        ruleId  = ("L{0}#learned-t{1}#r{2}" -f $layer, $typeText, $ruleNo)
         branch  = [ordered]@{ index = 1; count = 1 }
         column  = ("q{0}" -f $col)
         columns = $cols
@@ -140,8 +183,8 @@ foreach ($line in $ruleLines) {
         key     = $key
         conditions = @($conditions)
         strip   = $strip
-        group   = ("learned-t{0}#r{1}" -f $type, $ruleNo)
-        note    = ("拆 hybrid 学习规则（优先级链第 {0} 条）：q{1} L{2} 类型{3}" -f $ruleNo, $col, $layer, $type)
+        group   = ("learned-t{0}#r{1}" -f $typeText, $ruleNo)
+        note    = ("拆 hybrid 学习规则（优先级链第 {0} 条）：q{1} L{2} 类型{3}" -f $ruleNo, $col, $layer, $typeText)
     }
 
     if ($col -eq 2) {
@@ -149,49 +192,6 @@ foreach ($line in $ruleLines) {
     }
     else {
         [void]$q13Rules.Add($rule)
-    }
-
-    # 折叠组再追加一条 q3 镜像行（同一份条件，只把支撑 flag 翻过来）。
-    if ($FoldFlagSwap -and $col -eq 1) {
-        $flipped = New-Object System.Collections.ArrayList
-
-        foreach ($c in @($conditions)) {
-            if ($c.Contains('flag')) {
-                $atom = [ordered]@{
-                    at    = $c['at']
-                    flag  = (Switch-Flag ([string]$c['flag']))
-                    value = $c['value']
-                    from  = $c['from']
-                }
-                [void]$flipped.Add($atom)
-            }
-            else {
-                [void]$flipped.Add($c)
-            }
-        }
-
-        $order++
-        $twin = [ordered]@{
-            id      = ("q3.L{0}.t{1}.r{2}.mirror" -f $layer, $type, $ruleNo)
-            source  = ("L{0}#learned-t{1}#r{2}/q3-mirror" -f $layer, $type, $ruleNo)
-            ruleId  = ("L{0}#learned-t{1}#r{2}#mirror" -f $layer, $type, $ruleNo)
-            branch  = [ordered]@{ index = 1; count = 1 }
-            column  = 'q3'
-            columns = @('q3')
-            mirror  = $null
-            layer   = "L$layer"
-            order   = $order
-            continue = $true
-            key     = Make-Key
-            conditions = @($flipped.ToArray())
-            strip   = $strip
-            group   = ("learned-t{0}#r{1}#mirror" -f $type, $ruleNo)
-            note    = ("拆 hybrid 学习规则的 q3 镜像行（第 {0} 条）：q3 L{1} 类型{2}" -f $ruleNo, $layer, $type)
-        }
-
-        foreach ($role in $enableSet.Keys) { $twin.key.enable[$role] = $enableSet[$role] }
-
-        [void]$q13Rules.Add($twin)
     }
 }
 

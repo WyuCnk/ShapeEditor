@@ -41,6 +41,18 @@ internal static class G5MinRule
 
     private static readonly string[] TypeNames = { "empty", "pin", "shape", "crystal" };
 
+    /// <summary>实验开关：特征里的类型/支撑按「层初始化之后」的图形取（顶部连续非晶体非空层清空）。</summary>
+    private static bool _postInit;
+
+    /// <summary>实验开关：同一组内按 (shape, enable, supports) 去重（重复样本只保留一条）。</summary>
+    private static bool _dedupe;
+
+    /// <summary>压缩合并时允许两条规则在几个特征上不同（默认 2）。</summary>
+    private static int _mergeDiffs = 2;
+
+    /// <summary>检查：post-init 特征（初始化后 shape + enable + supports）相同的正反例冲突。</summary>
+    private static bool _checkPostInitConflicts;
+
     public static bool TryRun(string[] args, int start, out int exitCode)
     {
         exitCode = 0;
@@ -50,6 +62,10 @@ internal static class G5MinRule
         string onlyGroup = string.Empty;
         int maxAtoms = 24;
         bool compress = true;
+        bool postInit = false;
+        bool dedupe = false;
+        bool checkConflicts = false;
+        int mergeDiffs = 2;
 
         try
         {
@@ -71,6 +87,18 @@ internal static class G5MinRule
                         break;
                     case "--no-compress":
                         compress = false;
+                        break;
+                    case "--post-init":
+                        postInit = true;
+                        break;
+                    case "--dedupe":
+                        dedupe = true;
+                        break;
+                    case "--merge-diffs":
+                        mergeDiffs = ParseInt(Next(args, ref i), mergeDiffs);
+                        break;
+                    case "--check-postinit-conflicts":
+                        checkConflicts = true;
                         break;
                     default:
                         Console.WriteLine("minrule 未知参数：" + args[i]);
@@ -126,7 +154,11 @@ internal static class G5MinRule
 
         Console.WriteLine($"拆 hybrid 最小规则（有序规则列表）：{groups.Count} 个分组（q1/q2/q3，不折叠）；spans={spansDir}");
         Console.WriteLine($"  特征 {FeatureCount} 维；原子 {AtomCount} 个；每组一条优先级链（命中第一条即返回）");
-        Console.WriteLine($"  筛选：本列 enable=1；maxAtoms={maxAtoms}");
+        Console.WriteLine($"  筛选：本列 enable=1；maxAtoms={maxAtoms}；postInit 特征={postInit}；dedupe={dedupe}；mergeDiffs={mergeDiffs}");
+        _postInit = postInit;
+        _dedupe = dedupe;
+        _checkPostInitConflicts = checkConflicts;
+        _mergeDiffs = mergeDiffs;
 
         var ruleLines = new List<string>();
         var tsvLines = new List<string>();
@@ -220,6 +252,51 @@ internal static class G5MinRule
         int negStart = shapes.Count;
 
         int negatives = ReadFile(group.Negative, selfQuadrant, shapes, supports, enables);
+
+        if (_dedupe)
+        {
+            int beforePos = positives;
+            int beforeNeg = negatives;
+            (positives, negatives) = DedupeGroup(shapes, supports, enables, positives, negatives);
+
+            if (beforePos != positives || beforeNeg != negatives)
+            {
+                Console.WriteLine(
+                    $"    {group.Name}：去重 正 {beforePos}→{positives}，反 {beforeNeg}→{negatives}");
+            }
+        }
+
+        if (_checkPostInitConflicts && positives > 0 && negatives > 0)
+        {
+            var positiveKeys = new HashSet<(ulong Shape, byte Enable, ulong Supports)>();
+
+            for (int i = 0; i < positives; i++)
+            {
+                positiveKeys.Add((ClearInitLayers(shapes[i]), enables[i], supports[i]));
+            }
+
+            long conflicts = 0;
+            ulong witness = 0;
+
+            for (int i = positives; i < positives + negatives; i++)
+            {
+                if (positiveKeys.Contains((ClearInitLayers(shapes[i]), enables[i], supports[i])))
+                {
+                    conflicts++;
+
+                    if (witness == 0)
+                    {
+                        witness = shapes[i];
+                    }
+                }
+            }
+
+            if (conflicts > 0)
+            {
+                Console.WriteLine(
+                    $"    ！{group.Name}：post-init 特征冲突 {conflicts} 条（反例与正例初始化后特征完全相同），例 {witness:x16}");
+            }
+        }
 
         if (positives == 0 && negatives == 0)
         {
@@ -880,14 +957,14 @@ internal static class G5MinRule
                             {
                                 diffs++;
 
-                                if (diffs > 2)
+                                if (diffs > _mergeDiffs)
                                 {
                                     break;
                                 }
                             }
                         }
 
-                        if (diffs == 0 || diffs > 2)
+                        if (diffs == 0 || diffs > _mergeDiffs)
                         {
                             continue;
                         }
@@ -942,6 +1019,50 @@ internal static class G5MinRule
         }
 
         return list;
+    }
+
+    /// <summary>按 (shape, enable, supports) 去重；正例和反例各自去重（特征相同、标签不同不算重复）。</summary>
+    private static (int Positives, int Negatives) DedupeGroup(
+        List<ulong> shapes,
+        List<ulong> supports,
+        List<byte> enables,
+        int positives,
+        int negatives)
+    {
+        var seen = new HashSet<(ulong Shape, byte Enable, ulong Supports)>();
+        int write = 0;
+
+        for (int i = 0; i < positives; i++)
+        {
+            if (seen.Add((shapes[i], enables[i], supports[i])))
+            {
+                shapes[write] = shapes[i];
+                supports[write] = supports[i];
+                enables[write] = enables[i];
+                write++;
+            }
+        }
+
+        int newPositives = write;
+        seen.Clear();
+
+        for (int i = positives; i < positives + negatives; i++)
+        {
+            if (seen.Add((shapes[i], enables[i], supports[i])))
+            {
+                shapes[write] = shapes[i];
+                supports[write] = supports[i];
+                enables[write] = enables[i];
+                write++;
+            }
+        }
+
+        int newNegatives = write - newPositives;
+        shapes.RemoveRange(write, shapes.Count - write);
+        supports.RemoveRange(write, supports.Count - write);
+        enables.RemoveRange(write, enables.Count - write);
+
+        return (newPositives, newNegatives);
     }
 
     private static long CountPositive(ulong[] bits, ulong[] posMask, int words)
@@ -1236,6 +1357,44 @@ internal static class G5MinRule
         return true;
     }
 
+    /// <summary>
+    /// 清掉层初始化（顶部连续、非空、不含晶体的层）——与 G5Precompute 的 hybrid 初值一致。
+    /// 每层 4 象限 × 2bit = 8 bit。
+    /// </summary>
+    private static ulong ClearInitLayers(ulong shape)
+    {
+        for (int layer = Layers - 1; layer >= 0; layer--)
+        {
+            int shift = layer * 8;
+            int byteValue = (int)((shape >> shift) & 0xFF);
+
+            if (byteValue == 0)
+            {
+                break;
+            }
+
+            bool crystal = false;
+
+            for (int q = 0; q < 4; q++)
+            {
+                if (((byteValue >> (q * 2)) & 3) == 3)
+                {
+                    crystal = true;
+                    break;
+                }
+            }
+
+            if (crystal)
+            {
+                break;
+            }
+
+            shape &= ~(0xFFUL << shift);
+        }
+
+        return shape;
+    }
+
     /// <summary>取一条记录的 87 维特征值（shape 已是 canonical 方向）。</summary>
     private static void Extract(
         ulong shape,
@@ -1246,6 +1405,11 @@ internal static class G5MinRule
         Span<int> values)
     {
         values.Clear();
+
+        if (_postInit)
+        {
+            shape = ClearInitLayers(shape);
+        }
 
         for (int role = 0; role < Roles; role++)
         {
