@@ -275,7 +275,7 @@ for L in ('L4', 'L3', 'L2', 'L1', 'L0'):
         rules.append({
             'order': order_global[0], 'group': group, 'continue': continu,
             'key': {'types': types, 'enable': enable},
-            'conditions': cond_list(ast),
+            'predicates': cond_list(ast),
             'action': 'strip:' + repmask,
             'note': f'{orig} {group}',
         })
@@ -285,7 +285,7 @@ for L in ('L4', 'L3', 'L2', 'L1', 'L0'):
             rules.append({
                 'order': order_global[0], 'group': group, 'continue': continu,
                 'key': {'types': mtypes, 'enable': menable},
-                'conditions': cond_list(mirror_ast(ast)),
+                'predicates': cond_list(mirror_ast(ast)),
                 'action': 'strip:' + mirrormask,
                 'note': f'{orig} {group} (mirror)',
             })
@@ -296,7 +296,7 @@ for L in ('L4', 'L3', 'L2', 'L1', 'L0'):
 relay = {
     'order': 0, 'group': 'C00', 'continue': True,
     'key': {'types': '**.*', 'enable': '**1*'},
-    'conditions': [],
+    'predicates': [],
     'action': 'strip:0010',
     'note': 'L3 #2 (C00) relay for enable &= peeled semantics',
 }
