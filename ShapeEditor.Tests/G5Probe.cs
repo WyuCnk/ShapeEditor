@@ -90,6 +90,11 @@ internal static class G5Probe
             return G5MinRule.TryRun(args, 2, out exitCode);
         }
 
+        if (command == "optv2")
+        {
+            return G5OptV2.TryRun(args, 2, out exitCode);
+        }
+
         if (command != "run")
         {
             Console.WriteLine($"未知的 G5 子命令：{command}");

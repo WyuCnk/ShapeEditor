@@ -1170,10 +1170,6 @@ public sealed class G5Evaluator
         // optV2 试验模式：从 L4 开始（空层也查表，open 由 peel 直接传递）。
         int startLayer = optV2 ? document.LayerCount - 1 : pre.SwapOnlyTop;
         ShapeDocument factsShape = optV2 ? initialSwapOnly : document;
-        if (optV2)
-        {
-            Console.Error.WriteLine($"OPT_V2 mode active: startLayer={startLayer}");
-        }
 
         for (int layer = startLayer; layer >= 0; layer--)
         {
