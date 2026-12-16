@@ -1,0 +1,30 @@
+{
+  "name": "G5-OPTTAILV2-OURS",
+  "baseVersion": "tmam-g5-v2",
+  "note": "占位表：设置 G5_OURS=1 后，I2 剥离与 I4 抬升改用推理方 OPT_TAIL-v2 网表的决策（tables/opt_tail_v2.json）；其余（I0/I1/AC 校验/I3 管线/I5 特殊链）仍走本引擎。",
+  "predicates": {},
+  "iteration": {
+    "I0": {
+      "note": "简单图形（无晶体）：稳定 => 可做，不稳定 => 不可做"
+    },
+    "I1": {
+      "note": "初始可交换"
+    },
+    "I2": {
+      "note": "I2 剥离由推理方 v2 网表提供（G5_OURS=1）；本表无规则",
+      "layers": {
+        "L4": { "rules": [], "default": "keep" },
+        "L3": { "rules": [], "default": "keep" },
+        "L2": { "rules": [], "default": "keep" },
+        "L1": { "rules": [], "default": "keep" },
+        "L0": { "rules": [], "default": "keep" }
+      }
+    },
+    "I3": {},
+    "I4": {
+      "note": "I4 抬升由推理方 v2 网表提供（G5_OURS=1）；本表为空",
+      "rules": []
+    },
+    "I5": {}
+  }
+}

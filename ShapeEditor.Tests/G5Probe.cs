@@ -67,6 +67,8 @@ internal static class G5Probe
             return false;
         }
 
+        G5OptV2.ConfigureFromEnvironment();
+
         string command = args.Length > 1 ? args[1] : "help";
 
         if (command is "help" or "--help" or "-h")

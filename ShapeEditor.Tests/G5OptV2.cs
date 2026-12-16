@@ -8,6 +8,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using ShapeEditor.Core.Analysis.Tmam.G5;
+using ShapeEditor.Core.Models;
 using ShapeEditor.Core.Storage;
 
 namespace ShapeEditor.Tests;
@@ -377,6 +379,87 @@ internal static class G5OptV2
             }
         }
 
+        // ---- 供我们的验收流程使用的外部决策 ----
+
+        private void PreparePeel(Mat[] raw)
+        {
+            Orient(raw);
+
+            for (int z = 0; z < 5; z++)
+            {
+                bool any = false;
+                for (int t = z; t < 5 && !any; t++)
+                {
+                    for (int q = 0; q < 4; q++)
+                    {
+                        if (_aligned[(t << 2) + q].C)
+                        {
+                            any = true;
+                            break;
+                        }
+                    }
+                }
+
+                _strip[z] = !any;
+            }
+
+            for (int i = 0; i < Cells; i++)
+            {
+                _g2[i] = _strip[i >> 2] ? Empty : _aligned[i];
+            }
+
+            SetInputs(_g2, false, false, false);
+            Eval(_n);
+            for (int i = 0; i < Cells; i++)
+            {
+                _peel2[i] = _n.Peel2[i] >= 0 && _v[_n.Peel2[i]];
+            }
+        }
+
+        /// <summary>每层 4 位掩码：strip 层整层（0xF），否则用网表的 I2.peel。</summary>
+        public int[] StripMasks(Mat[] raw)
+        {
+            PreparePeel(raw);
+            int[] masks = new int[5];
+            for (int i = 0; i < Cells; i++)
+            {
+                int z = i >> 2;
+                int q = i & 3;
+                if (_strip[z] || _peel2[i])
+                {
+                    masks[z] |= 1 << q;
+                }
+            }
+
+            return masks;
+        }
+
+        /// <summary>网表对 kept（= 原图 − strip ∪ peel）给出的 I4 抬升动作。</summary>
+        public List<G5LiftMove> Moves(Mat[] raw)
+        {
+            PreparePeel(raw);
+
+            for (int i = 0; i < Cells; i++)
+            {
+                _kept[i] = (_strip[i >> 2] || _peel2[i]) ? Empty : _aligned[i];
+            }
+
+            SetInputs(_kept, false, false, false);
+            Eval(_n);
+
+            List<G5LiftMove> moves = new();
+            for (int k = 0; k < _n.MoveOut.Length; k++)
+            {
+                if (_v[_n.MoveOut[k]])
+                {
+                    int src = _n.MoveSrc[k];
+                    moves.Add(new G5LiftMove(src & 3, src >> 2, _n.MoveDst[k] >> 2));
+                }
+            }
+
+            return moves;
+        }
+
         /// <summary>返回 0 = 拒绝，否则位图（1 plain / 2 M8 / 4 I3 / 8 I4 / 16 I5）。</summary>
         public byte Classify(Mat[] raw)
         {
@@ -710,6 +793,91 @@ internal static class G5OptV2
                 break;
             }
         }
+    }
+
+    private static readonly object OursGate = new();
+    private static bool _oursInit;
+    private static Netlist? _oursNetlist;
+
+    [ThreadStatic]
+    private static Worker? _oursWorker;
+
+    /// <summary>
+    /// 环境变量驱动：G5_OURS=1 时，把本引擎的 I2 剥离 / I4 抬升换成推理方 v2 网表的决策，
+    /// 其余（AC 校验、I3/I4 管线、I5 特殊链）仍走我们自己的验收流程。
+    /// 网表路径由 G5_NETLIST 指定（默认 tables/opt_tail_v2.json）。
+    /// </summary>
+    public static void ConfigureFromEnvironment()
+    {
+        if (_oursInit)
+        {
+            return;
+        }
+
+        lock (OursGate)
+        {
+            if (_oursInit)
+            {
+                return;
+            }
+
+            _oursInit = true;
+
+            if (Environment.GetEnvironmentVariable("G5_OURS") != "1")
+            {
+                return;
+            }
+
+            string path = Environment.GetEnvironmentVariable("G5_NETLIST") ?? "tables/opt_tail_v2.json";
+            _oursNetlist = LoadNetlist(Path.GetFullPath(path));
+
+            G5Evaluator.ExternalStripMasks = document =>
+            {
+                Worker w = _oursWorker ??= new Worker(_oursNetlist!);
+                return w.StripMasks(ToMats(document));
+            };
+
+            G5Evaluator.ExternalLiftPlan = document =>
+            {
+                Worker w = _oursWorker ??= new Worker(_oursNetlist!);
+                List<G5LiftMove> moves = w.Moves(ToMats(document));
+
+                if (moves.Count == 0)
+                {
+                    return G5LiftPlan.Empty;
+                }
+
+                return new G5LiftPlan(new[]
+                {
+                    new G5LiftRule(
+                        1,
+                        Array.Empty<G5LiftCondition>(),
+                        new G5LiftAction(moves),
+                        "optv2-netlist"),
+                });
+            };
+        }
+    }
+
+    private static Mat[] ToMats(ShapeDocument document)
+    {
+        Mat[] g = new Mat[Cells];
+
+        for (int z = 0; z < document.LayerCount && z < 5; z++)
+        {
+            for (int q = 0; q < document.PartCount && q < 4; q++)
+            {
+                g[(z << 2) + q] = document[z, q].Type switch
+                {
+                    CellType.Empty => Empty,
+                    CellType.Pin => Pin,
+                    CellType.Crystal => Crystal,
+                    _ => Shape,
+                };
+            }
+        }
+
+        return g;
     }
 
     private static Netlist LoadNetlist(string path)

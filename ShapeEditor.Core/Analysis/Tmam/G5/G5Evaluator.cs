@@ -395,6 +395,16 @@ public sealed class G5Evaluator
     public static G5Evaluator Shared { get; } = new();
 
     /// <summary>
+    /// 试验用：外部 I2 剥离掩码（按层返回 4 位掩码，可由 0xF 表示整层）。
+    /// 非 null 时，I2 的逐层查表被这份掩码取代（其余流程仍走本引擎：AC 校验、
+    /// I3/I4 管线、I5 特殊链）。用于「以推理方 v2 网表的剥离决策驱动我们的验收」。
+    /// </summary>
+    public static Func<ShapeDocument, int[]>? ExternalStripMasks;
+
+    /// <summary>试验用：外部 I4 抬升表（按 canonical 图形返回）。null = 用条件表里的。</summary>
+    public static Func<ShapeDocument, G5LiftPlan?>? ExternalLiftPlan;
+
+    /// <summary>
     /// I2 的空层表：列条件表模式下如果没有给层表，driver 仍需要一个 plan 来取
     /// <c>denyRules</c> / <c>default</c> / S1/S2（这里全空，等价于「没有 deny」）。
     /// </summary>
@@ -530,13 +540,28 @@ public sealed class G5Evaluator
                     break;
 
                 case G5Iteration.I4:
+                {
+                    G5IterationPlan? i4Plan = plan;
+
+                    if (ExternalLiftPlan is not null)
+                    {
+                        G5LiftPlan? extLift = ExternalLiftPlan(canonical);
+
+                        i4Plan = new G5IterationPlan(
+                            G5Iteration.I4,
+                            plan?.Layers,
+                            plan?.Slots,
+                            plan?.Note,
+                            extLift);
+                    }
+
                     result = EvaluatePipeline(
                         G5Iteration.I4,
                         G5Pipeline.I4,
                         canonical,
                         strippedShape ?? canonical,
                         pre,
-                        plan,
+                        i4Plan,
                         halves,
                         fillMode,
                         fillTrace,
@@ -545,6 +570,7 @@ public sealed class G5Evaluator
                         actionObservation);
 
                     break;
+                }
 
                 case G5Iteration.I5:
                     // I5：4,872 特殊集的固定链；复用外层 canonical 输入。
@@ -1118,6 +1144,9 @@ public sealed class G5Evaluator
         // 事实读 swapOnly（层初始化后的图）。只为核对他们的表在我们引擎里的表现。
         bool optV2 = Environment.GetEnvironmentVariable("G5_OPT_V2") == "1";
 
+        // 外部 I2 掩码（推理方 v2 网表决策，用于我们的验收流程）。
+        int[]? extMasks = ExternalStripMasks?.Invoke(document);
+
         // hybrid 是「会增长的块集合」：strip 进来的块并入，deny 的块移出。
         G5Hybrid hybrid = pre.Hybrid;
 
@@ -1182,7 +1211,7 @@ public sealed class G5Evaluator
              * 前置剪枝：只看 q1/q2/q3 —— 它们上方全都没被拆，
              * 再往下一层也没有可拆前提，直接停止拆层（走 S1/S2 → I3）。
              */
-            if (!optV2 && (EnableMask(enable) & 0b1110) == 0)
+            if (extMasks is null && !optV2 && (EnableMask(enable) & 0b1110) == 0)
             {
                 stopReason = "enable-zero";
                 stopLayer = layer;
@@ -1198,9 +1227,22 @@ public sealed class G5Evaluator
 
             G5KeyFacts facts = BuildFacts(pre, factsShape, layer, enableSnapshot, supportOverride);
 
-            ChainHit chain = columnTable is not null
-                ? columnTable.Evaluate(layer, context, columnStats)
-                : EvaluateChain(layerPlan, facts, context, predicates, null, audit: true, stats: ruleStats);
+            ChainHit chain;
+            if (extMasks is not null)
+            {
+                int extMask = layer >= 0 && layer < extMasks.Length ? extMasks[layer] : 0;
+                chain = new ChainHit(
+                    Array.Empty<(int Position, G5Rule)>(),
+                    extMask != 0 ? G5Action.Strip(extMask) : G5Action.Keep,
+                    1,
+                    false);
+            }
+            else
+            {
+                chain = columnTable is not null
+                    ? columnTable.Evaluate(layer, context, columnStats)
+                    : EvaluateChain(layerPlan, facts, context, predicates, null, audit: true, stats: ruleStats);
+            }
 
             layerDecision?.Invoke(new G5LayerDecision(
                 layer,
