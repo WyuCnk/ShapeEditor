@@ -33,7 +33,8 @@ internal static class G5MinRule
     private const int EnableFeatures = Roles - 1;              // 3（非 self）
     private const int FeatureCount = TypeFeatures + SupportFeatures + EnableFeatures; // 87
 
-    private const int AtomCount = TypeFeatures * 4 + SupportFeatures * 2 + EnableFeatures * 2; // 214
+    private const int AtomCount = TypeFeatures * 4 + SupportFeatures * 2 + EnableFeatures * 2; // 214（单值原子）
+
 
     private static readonly string[] RoleNames = { "self", "nearQ0", "farQ0", "opposite" };
 
@@ -43,6 +44,9 @@ internal static class G5MinRule
 
     /// <summary>实验开关：特征里的类型/支撑按「层初始化之后」的图形取（顶部连续非晶体非空层清空）。</summary>
     private static bool _postInit;
+
+    /// <summary>试验：生长时允许类型特征取多值原子（1..15 的取值集合）。</summary>
+    private static bool _valueSets;
 
     /// <summary>实验开关：同一组内按 (shape, enable, supports) 去重（重复样本只保留一条）。</summary>
     private static bool _dedupe;
@@ -66,6 +70,7 @@ internal static class G5MinRule
         bool dedupe = false;
         bool checkConflicts = false;
         bool poolTypes = false;
+        bool valueSets = false;
         int mergeDiffs = 2;
 
         try
@@ -103,6 +108,9 @@ internal static class G5MinRule
                         break;
                     case "--pool-types":
                         poolTypes = true;
+                        break;
+                    case "--value-sets":
+                        valueSets = true;
                         break;
                     default:
                         Console.WriteLine("minrule 未知参数：" + args[i]);
@@ -188,6 +196,7 @@ internal static class G5MinRule
         Console.WriteLine($"  特征 {FeatureCount} 维；原子 {AtomCount} 个；每组一条优先级链（命中第一条即返回）");
         Console.WriteLine($"  筛选：本列 enable=1；maxAtoms={maxAtoms}；postInit 特征={postInit}；dedupe={dedupe}；mergeDiffs={mergeDiffs}");
         _postInit = postInit;
+        _valueSets = valueSets;
         _dedupe = dedupe;
         _checkPostInitConflicts = checkConflicts;
         _mergeDiffs = mergeDiffs;
@@ -437,7 +446,7 @@ internal static class G5MinRule
                 covered[w] = w == words - 1 ? lastMask : ulong.MaxValue;
             }
 
-            var atoms = new List<(int Feature, int Value)>();
+            var atoms = new List<(int Feature, uint Mask)>();
             var usedFeature = new bool[FeatureCount];
             long coveredNeg = negatives;
             bool grown = false;
@@ -451,6 +460,7 @@ internal static class G5MinRule
 
                 int bestFeature = -1;
                 int bestValue = -1;
+                uint bestMask = 0;
                 double bestGain = double.NegativeInfinity;
 
                 long coveredPos = 0;
@@ -475,10 +485,11 @@ internal static class G5MinRule
                     }
 
                     int domain = FeatureDomain(f);
+                    int candidates = _valueSets && f < TypeFeatures ? 15 : domain;
 
-                    for (int v = 0; v < domain; v++)
+                    for (int cv = 0; cv < candidates; cv++)
                     {
-                        ulong[] atom = atomBits[AtomOffset(f) + v];
+                        uint candMask = _valueSets && f < TypeFeatures ? (uint)(cv + 1) : 1u << cv;
 
                         long candPos = 0;
                         long candTotal = 0;
@@ -486,7 +497,7 @@ internal static class G5MinRule
 
                         for (int w = 0; w < words; w++)
                         {
-                            ulong c = covered[w] & atom[w];
+                            ulong c = covered[w] & AtomBitsAt(atomBits, f, candMask, w);
 
                             if (c == 0)
                             {
@@ -515,11 +526,12 @@ internal static class G5MinRule
                         if (gain > bestGain + 1e-12 ||
                             (Math.Abs(gain - bestGain) <= 1e-12 && (bestFeature < 0 ||
                                 f < bestFeature ||
-                                (f == bestFeature && v < bestValue))))
+                                (f == bestFeature && cv < bestValue))))
                         {
                             bestGain = gain;
                             bestFeature = f;
-                            bestValue = v;
+                            bestValue = cv;
+                            bestMask = candMask;
                         }
                     }
                 }
@@ -529,15 +541,13 @@ internal static class G5MinRule
                     break;
                 }
 
-                ulong[] chosen = atomBits[AtomOffset(bestFeature) + bestValue];
-
                 for (int w = 0; w < words; w++)
                 {
-                    covered[w] &= chosen[w];
+                    covered[w] &= AtomBitsAt(atomBits, bestFeature, bestMask, w);
                 }
 
                 usedFeature[bestFeature] = true;
-                atoms.Add((bestFeature, bestValue));
+                atoms.Add((bestFeature, bestMask));
 
                 long total = 0;
 
@@ -590,7 +600,7 @@ internal static class G5MinRule
                             continue;
                         }
 
-                        c &= atomBits[AtomOffset(atoms[j].Feature) + atoms[j].Value][w];
+                        c &= AtomBitsAt(atomBits, atoms[j].Feature, atoms[j].Mask, w);
 
                         if (c == 0)
                         {
@@ -622,9 +632,9 @@ internal static class G5MinRule
             {
                 ulong c = w == words - 1 ? lastMask : ulong.MaxValue;
 
-                foreach ((int feature, int value) in atoms)
+                foreach ((int feature, uint atomMask) in atoms)
                 {
-                    c &= atomBits[AtomOffset(feature) + value][w];
+                    c &= AtomBitsAt(atomBits, feature, atomMask, w);
 
                     if (c == 0)
                     {
@@ -763,7 +773,27 @@ internal static class G5MinRule
         return (1 << FeatureDomain(feature)) - 1;
     }
 
-    private static uint[] MasksOf(List<(int Feature, int Value)> atoms)
+    private static ulong AtomBitsAt(ulong[][] atomBits, int feature, uint mask, int word)
+    {
+        if (feature < TypeFeatures && _valueSets)
+        {
+            ulong bits = 0;
+
+            for (int v = 0; v < 4; v++)
+            {
+                if ((mask & (1u << v)) != 0)
+                {
+                    bits |= atomBits[AtomOffset(feature) + v][word];
+                }
+            }
+
+            return bits;
+        }
+
+        return atomBits[AtomOffset(feature) + BitOperations.TrailingZeroCount(mask)][word];
+    }
+
+    private static uint[] MasksOf(List<(int Feature, uint Mask)> atoms)
     {
         var masks = new uint[FeatureCount];
 
@@ -772,9 +802,9 @@ internal static class G5MinRule
             masks[f] = (uint)FullMask(f);
         }
 
-        foreach ((int feature, int value) in atoms)
+        foreach ((int feature, uint mask) in atoms)
         {
-            masks[feature] = 1u << value;
+            masks[feature] = mask;
         }
 
         return masks;
