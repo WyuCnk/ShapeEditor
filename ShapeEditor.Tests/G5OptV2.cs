@@ -494,6 +494,35 @@ internal static class G5OptV2
             return false;
         }
 
+        /// <summary>网表对 kept 给出的 I4 搬运（按 (源层, 象限, 目标层) 降序 = 他们解释器的顺序）。</summary>
+        public List<(int Src, int Q, int Dst)> FlaggedMoves(Mat[] raw)
+        {
+            PreparePeel(raw);
+
+            for (int i = 0; i < Cells; i++)
+            {
+                _kept[i] = (_strip[i >> 2] || _peel2[i]) ? Empty : _aligned[i];
+            }
+
+            SetInputs(_kept, false, false, false);
+            Eval(_n);
+
+            var list = new List<(int Src, int Q, int Dst)>();
+
+            for (int k = 0; k < _n.MoveOut.Length; k++)
+            {
+                if (_v[_n.MoveOut[k]])
+                {
+                    int src = _n.MoveSrc[k];
+                    list.Add((src >> 2, src & 3, _n.MoveDst[k] >> 2));
+                }
+            }
+
+            list.Sort();
+            list.Reverse();
+            return list;
+        }
+
         /// <summary>返回 0 = 拒绝，否则位图（1 plain / 2 M8 / 4 I3 / 8 I4 / 16 I5）。</summary>
         public byte Classify(Mat[] raw)
         {
@@ -889,6 +918,35 @@ internal static class G5OptV2
                         new G5LiftAction(moves),
                         "optv2-netlist"),
                 });
+            };
+
+            G5Evaluator.ExternalI4PreState = canonical =>
+            {
+                Worker w = _oursWorker ??= new Worker(_oursNetlist!);
+                Mat[] mats = ToMats(canonical);
+                int[] masks = w.StripMasks(mats);
+                List<(int Src, int Q, int Dst)> moves = w.FlaggedMoves(mats);
+
+                ShapeDocument doc = canonical.Clone();
+
+                for (int z = 0; z < canonical.LayerCount; z++)
+                {
+                    for (int q = 0; q < canonical.PartCount; q++)
+                    {
+                        if ((masks[z] & (1 << q)) != 0)
+                        {
+                            doc[z, q] = ShapeCell.Empty();
+                        }
+                    }
+                }
+
+                foreach ((int srcLayer, int q, int dstLayer) in moves)
+                {
+                    doc[dstLayer, q] = doc[srcLayer, q].Clone();
+                    doc[srcLayer, q] = ShapeCell.Empty();
+                }
+
+                return doc;
             };
 
             HalfWhitelist? halvesForM8 = null;

@@ -411,6 +411,17 @@ public sealed class G5Evaluator
     public static Func<ShapeDocument, ShapeDocument, int, G5Verdict?>? ExternalM8Check;
 
     /// <summary>
+    /// 试验用：外部 I4 前态（已按推理方网表完成搬运的 kept 图形）。
+    /// 非 null 时跳过引擎自身的 lift 阶段，直接对这个前态跑 fill → halves → pin-stack。
+    /// </summary>
+    public static Func<ShapeDocument, ShapeDocument?>? ExternalI4PreState;
+
+    private static readonly G5Pipeline I4NoLiftPipeline = new(
+        new G5FillCrystalsStage(),
+        new G5HalvesStage(),
+        new G5PinStackStage());
+
+    /// <summary>
     /// I2 的空层表：列条件表模式下如果没有给层表，driver 仍需要一个 plan 来取
     /// <c>denyRules</c> / <c>default</c> / S1/S2（这里全空，等价于「没有 deny」）。
     /// </summary>
@@ -559,6 +570,8 @@ public sealed class G5Evaluator
                 case G5Iteration.I4:
                 {
                     G5IterationPlan? i4Plan = plan;
+                    G5Pipeline i4Pipeline = G5Pipeline.I4;
+                    ShapeDocument i4Current = strippedShape ?? canonical;
 
                     if (ExternalLiftPlan is not null)
                     {
@@ -572,11 +585,22 @@ public sealed class G5Evaluator
                             extLift);
                     }
 
+                    if (ExternalI4PreState is not null)
+                    {
+                        ShapeDocument? externalPre = ExternalI4PreState(canonical);
+
+                        if (externalPre is not null)
+                        {
+                            i4Current = externalPre;
+                            i4Pipeline = I4NoLiftPipeline;
+                        }
+                    }
+
                     result = EvaluatePipeline(
                         G5Iteration.I4,
-                        G5Pipeline.I4,
+                        i4Pipeline,
                         canonical,
-                        strippedShape ?? canonical,
+                        i4Current,
                         pre,
                         i4Plan,
                         halves,
