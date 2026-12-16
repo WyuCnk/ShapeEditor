@@ -1,6 +1,6 @@
 # G5 学得表 v3：同层池化 + 值集原子（112 条规则）
 
-> 逐条人读规则（按列 q1/q2/q3 分组）见 [g5-learned-v3-pooled-vs-rules.md](g5-learned-v3-pooled-vs-rules.md)；表文件 `tables/conditions-learned-v3-pooled-vs.json`。
+> 逐条人读规则（按列 q1/q2/q3 分组）见 [g5-learned-v3-pooled-vs-rules.md](g5-learned-v3-pooled-vs-rules.md)；表文件 `tables/conditions-learned-v3-pooled-vs.json`。人读表省略「拆」列（每行即拆当前列当前层）、「继续」列（恒 true），并用「镜像」列标出 q1/q3 的镜像配对（L0–L3 全部配对；L4 只有 9 对）。
 
 ## 1. 摘要
 
