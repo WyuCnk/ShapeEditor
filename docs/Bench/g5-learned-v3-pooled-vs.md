@@ -1,6 +1,6 @@
 # G5 学得表 v3：同层池化 + 值集原子（112 条规则）
 
-> 逐条人读规则见 [g5-learned-v3-pooled-vs-rules.md](g5-learned-v3-pooled-vs-rules.md)；表文件 `tables/conditions-learned-v3-pooled-vs.json`。
+> 逐条人读规则（按列 q1/q2/q3 分组）见 [g5-learned-v3-pooled-vs-rules.md](g5-learned-v3-pooled-vs-rules.md)；表文件 `tables/conditions-learned-v3-pooled-vs.json`。
 
 ## 1. 摘要
 
