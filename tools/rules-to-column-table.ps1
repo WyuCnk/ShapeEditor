@@ -97,14 +97,18 @@ foreach ($gkey in @($mergedGroups.Keys)) {
     $layer = [int]$r.layer
     $ruleNo = [int]$r.rule
     $typeList = @($members | ForEach-Object { [int]$_.type } | Sort-Object -Unique)
-    $typeText = ($typeList -join '-')
+    $isPooled = ($typeList.Count -eq 1 -and $typeList[0] -lt 0)
+    $typeText = $(if ($isPooled) { 'pool' } else { $typeList -join '-' })
 
     $conditions = New-Object System.Collections.ArrayList
     $enableSet = @{}
     $bad = $false
 
-    # 组自身类型约束（单类型 = 原样；跨类型合并 = any 取值集合）
-    if ($typeList.Count -le 1) {
+    # 组自身类型约束（单类型 = 原样；跨类型合并 = any 取值集合；池化 = 类型条件已在 atoms 里）
+    if ($isPooled) {
+        # 池化规则：self 类型约束由学习出的 atoms 提供，这里不再自动补。
+    }
+    elseif ($typeList.Count -le 1) {
         [void]$conditions.Add((Atom-Type 'self' $layer $typeNames[$typeList[0]]))
     }
     else {

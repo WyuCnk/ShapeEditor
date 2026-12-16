@@ -65,6 +65,7 @@ internal static class G5MinRule
         bool postInit = false;
         bool dedupe = false;
         bool checkConflicts = false;
+        bool poolTypes = false;
         int mergeDiffs = 2;
 
         try
@@ -99,6 +100,9 @@ internal static class G5MinRule
                         break;
                     case "--check-postinit-conflicts":
                         checkConflicts = true;
+                        break;
+                    case "--pool-types":
+                        poolTypes = true;
                         break;
                     default:
                         Console.WriteLine("minrule 未知参数：" + args[i]);
@@ -137,6 +141,34 @@ internal static class G5MinRule
 
             for (int layer = firstLayer; layer < firstLayer + layerCount; layer++)
             {
+                if (poolTypes)
+                {
+                    var pos = new List<string>();
+                    var neg = new List<string>();
+                    for (int type = 0; type <= 3; type++)
+                    {
+                        string p = Path.Combine(spansDir, $"q{col}_L{layer}_t{type}_pos.tsv");
+                        string ng = Path.Combine(spansDir, $"q{col}_L{layer}_t{type}_neg.tsv");
+                        if (File.Exists(p))
+                        {
+                            pos.Add(p);
+                        }
+
+                        if (File.Exists(ng))
+                        {
+                            neg.Add(ng);
+                        }
+                    }
+
+                    if (pos.Count == 0 && neg.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    groups.Add(new Group(col, layer, -1, pos.ToArray(), neg.ToArray()));
+                    continue;
+                }
+
                 for (int type = 0; type <= 3; type++)
                 {
                     string positive = Path.Combine(spansDir, $"q{col}_L{layer}_t{type}_pos.tsv");
@@ -248,10 +280,19 @@ internal static class G5MinRule
         var supports = new List<ulong>();
         var enables = new List<byte>();
 
-        int positives = ReadFile(group.Positive, selfQuadrant, shapes, supports, enables);
+        int positives = 0;
+        foreach (string positiveFile in group.PositiveFiles)
+        {
+            positives += ReadFile(positiveFile, selfQuadrant, shapes, supports, enables);
+        }
+
         int negStart = shapes.Count;
 
-        int negatives = ReadFile(group.Negative, selfQuadrant, shapes, supports, enables);
+        int negatives = 0;
+        foreach (string negativeFile in group.NegativeFiles)
+        {
+            negatives += ReadFile(negativeFile, selfQuadrant, shapes, supports, enables);
+        }
 
         if (_dedupe)
         {
@@ -1204,7 +1245,9 @@ internal static class G5MinRule
     {
         var parts = new List<string>(constraints.Count)
         {
-            $"self@L{group.Layer}.type={TypeNames[group.Type]}",
+            group.Type >= 0
+                ? $"self@L{group.Layer}.type={TypeNames[group.Type]}"
+                : $"self@L{group.Layer}.type=*",
         };
 
         foreach ((int feature, uint mask) in constraints)
@@ -1539,24 +1582,30 @@ internal static class G5MinRule
     private sealed class Group
     {
         public Group(int column, int layer, int type, string positive, string negative)
+            : this(column, layer, type, new[] { positive }, new[] { negative })
+        {
+        }
+
+        public Group(int column, int layer, int type, string[] positives, string[] negatives)
         {
             Column = column;
             Layer = layer;
             Type = type;
-            Positive = positive;
-            Negative = negative;
+            PositiveFiles = positives;
+            NegativeFiles = negatives;
         }
 
         public int Column { get; }
 
         public int Layer { get; }
 
+        /// <summary>类型；-1 = 同层四类型池化。</summary>
         public int Type { get; }
 
-        public string Positive { get; }
+        public string[] PositiveFiles { get; }
 
-        public string Negative { get; }
+        public string[] NegativeFiles { get; }
 
-        public string Name => $"q{Column}_L{Layer}_t{Type}";
+        public string Name => Type >= 0 ? $"q{Column}_L{Layer}_t{Type}" : $"q{Column}_L{Layer}_pool";
     }
 }
