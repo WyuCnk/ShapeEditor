@@ -405,6 +405,12 @@ public sealed class G5Evaluator
     public static Func<ShapeDocument, G5LiftPlan?>? ExternalLiftPlan;
 
     /// <summary>
+    /// 试验用：外部 M8 分支（推理方完整 v2）。参数 = (原图, canonical, rotation)；
+    /// 返回非 null 表示该图形由 M8 分支接管（回放验收结果），null 表示继续走本引擎。
+    /// </summary>
+    public static Func<ShapeDocument, ShapeDocument, int, G5Verdict?>? ExternalM8Check;
+
+    /// <summary>
     /// I2 的空层表：列条件表模式下如果没有给层表，driver 仍需要一个 plan 来取
     /// <c>denyRules</c> / <c>default</c> / S1/S2（这里全空，等价于「没有 deny」）。
     /// </summary>
@@ -456,6 +462,17 @@ public sealed class G5Evaluator
         ShapeDocument canonical = rotation == 0
             ? document
             : ShapeOps.Rotate(document, rotation);
+
+        // 试验：外部 M8 分支（完整 v2）——用我们的半形/物理回放来验收。
+        if (ExternalM8Check is not null)
+        {
+            G5Verdict? externalM8 = ExternalM8Check(document, canonical, rotation);
+
+            if (externalM8 is not null)
+            {
+                return externalM8;
+            }
+        }
 
         var predicates = new G5PredicateEvaluator(set);
         var results = new List<G5IterationResult>();

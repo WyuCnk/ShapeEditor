@@ -8,8 +8,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using ShapeEditor.Core.Analysis.Tmam;
 using ShapeEditor.Core.Analysis.Tmam.G5;
 using ShapeEditor.Core.Models;
+using ShapeEditor.Core.Physics;
 using ShapeEditor.Core.Storage;
 
 namespace ShapeEditor.Tests;
@@ -55,6 +57,8 @@ internal static class G5OptV2
         public int FfTrigger;
         public int Rank1 = -1;
         public int[] Hook = new int[Cells];
+        public int[] Keep = new int[Cells];
+        public int[] Delta = new int[Cells];
         public int[] MoveSrc = Array.Empty<int>();
         public int[] MoveDst = Array.Empty<int>();
         public int[] MoveOut = Array.Empty<int>();
@@ -460,6 +464,36 @@ internal static class G5OptV2
             return moves;
         }
 
+        /// <summary>原图上的 M8 切向 0/1 命中与 keep/delta（掩码按输入坐标）。</summary>
+        public bool M8Check(Mat[] raw, out int cut, out bool[] keep, out bool[] delta)
+        {
+            keep = new bool[Cells];
+            delta = new bool[Cells];
+
+            for (int c = 0; c < 2; c++)
+            {
+                SetInputs(raw, c == 1, false, false);
+                Eval(_n);
+
+                if (!_v[_n.M8])
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < Cells; i++)
+                {
+                    keep[i] = _n.Keep[i] >= 0 && _v[_n.Keep[i]];
+                    delta[i] = _n.Delta[i] >= 0 && _v[_n.Delta[i]];
+                }
+
+                cut = c;
+                return true;
+            }
+
+            cut = -1;
+            return false;
+        }
+
         /// <summary>返回 0 = 拒绝，否则位图（1 plain / 2 M8 / 4 I3 / 8 I4 / 16 I5）。</summary>
         public byte Classify(Mat[] raw)
         {
@@ -856,7 +890,206 @@ internal static class G5OptV2
                         "optv2-netlist"),
                 });
             };
+
+            HalfWhitelist? halvesForM8 = null;
+            string halvesPath = Environment.GetEnvironmentVariable("G5_HALVES") ?? string.Empty;
+
+            if (halvesPath.Length > 0 && File.Exists(halvesPath))
+            {
+                halvesForM8 = HalfWhitelist.Load(halvesPath);
+            }
+
+            G5Evaluator.ExternalM8Check = (_, canonical, rotation) => VerifyM8(canonical, rotation, halvesForM8);
         }
+    }
+
+    // ---- 推理方完整 v2 的 M8 分支：用我们的半形查表 + 叠回 + 逐格比对回放验收 ----
+
+    private static G5Verdict? VerifyM8(ShapeDocument target, int rotation, HalfWhitelist? halves)
+    {
+        bool crystals = false;
+
+        for (int z = 0; z < target.LayerCount && !crystals; z++)
+        {
+            for (int q = 0; q < target.PartCount; q++)
+            {
+                if (target[z, q].Type == CellType.Crystal)
+                {
+                    crystals = true;
+                    break;
+                }
+            }
+        }
+
+        if (!crystals)
+        {
+            return null;
+        }
+
+        Worker w = _oursWorker ??= new Worker(_oursNetlist!);
+
+        if (!w.M8Check(ToMats(target), out int cut, out bool[] keep, out bool[] delta))
+        {
+            return null;
+        }
+
+        if (halves is null)
+        {
+            return null;
+        }
+
+        var retained = new ShapeDocument(target.LayerCount, target.PartCount);
+
+        for (int z = 0; z < target.LayerCount; z++)
+        {
+            for (int q = 0; q < target.PartCount; q++)
+            {
+                if (keep[z * 4 + q])
+                {
+                    retained[z, q] = target[z, q].Clone();
+                }
+            }
+        }
+
+        if (!G5Halves.IsAc(retained, halves))
+        {
+            return M8Verdict(false, rotation, $"M8（cut={cut}）：保留图半边白名单查表不过。");
+        }
+
+        ShapeDocument stacked = retained;
+
+        for (int z = 0; z < target.LayerCount; z++)
+        {
+            bool any = false;
+
+            for (int q = 0; q < target.PartCount; q++)
+            {
+                if (delta[z * 4 + q])
+                {
+                    any = true;
+                    break;
+                }
+            }
+
+            if (!any)
+            {
+                continue;
+            }
+
+            var material = new ShapeDocument(1, target.PartCount);
+
+            for (int q = 0; q < target.PartCount; q++)
+            {
+                if (delta[z * 4 + q])
+                {
+                    material[0, q] = target[z, q].Clone();
+                }
+            }
+
+            int contentHeight = HighestNonEmptyLayer(stacked) + 1;
+
+            if (contentHeight <= 0)
+            {
+                contentHeight = 1;
+            }
+
+            ShapeDocument baseDocument = stacked.Resize(contentHeight, target.PartCount);
+            PhysicsResult stack = ShapePhysics.Stack(baseDocument, material, target.LayerCount);
+
+            if (!stack.Success || stack.Document is null)
+            {
+                return M8Verdict(false, rotation, $"M8（cut={cut}）：L{z} 叠回差分失败（{stack.Error}）。");
+            }
+
+            stacked = stack.Document;
+        }
+
+        ShapeDocument compared = stacked.Resize(target.LayerCount, target.PartCount);
+        string diff = DescribeDiff(compared, target);
+
+        if (diff.Length > 0)
+        {
+            return M8Verdict(false, rotation, $"M8（cut={cut}）：叠回后与目标不一致（{diff}）。");
+        }
+
+        return M8Verdict(true, rotation, $"M8（cut={cut}）回放：保留图半边白名单通过 + 叠回差分层后与目标逐格一致。");
+    }
+
+    private static int HighestNonEmptyLayer(ShapeDocument shape)
+    {
+        for (int z = shape.LayerCount - 1; z >= 0; z--)
+        {
+            for (int q = 0; q < shape.PartCount; q++)
+            {
+                if (shape[z, q].Type != CellType.Empty)
+                {
+                    return z;
+                }
+            }
+        }
+
+        return -1;
+    }
+
+    private static string DescribeDiff(ShapeDocument actual, ShapeDocument expected)
+    {
+        for (int z = 0; z < expected.LayerCount; z++)
+        {
+            for (int q = 0; q < expected.PartCount; q++)
+            {
+                if (actual[z, q].Type != expected[z, q].Type)
+                {
+                    return $"L{z}q{q} 期望 {expected[z, q].Type} 实际 {actual[z, q].Type}";
+                }
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static G5Verdict M8Verdict(bool ok, int rotation, string note)
+    {
+        if (ok)
+        {
+            var iter = new G5IterationResult(
+                G5Iteration.I2, true, G5Outcome.AcHit, string.Empty, 0, 0, 0, -1, note, null);
+
+            return new G5Verdict(
+                G5Outcome.AcHit,
+                G5Iteration.I2,
+                0,
+                -1,
+                0,
+                0,
+                note,
+                notes: new[] { note },
+                iterations: new[] { iter },
+                failure: null,
+                pre: null,
+                rank: 0,
+                rotation: rotation);
+        }
+
+        var failure = new G5FailurePoint(
+            G5Iteration.I2, "m8-replay", -1, "-", "-", "-", "M8", "-", 0, 0, note);
+
+        var failing = new G5IterationResult(
+            G5Iteration.I2, true, G5Outcome.Failed, "m8-replay", 0, 0, 0, -1, note, failure);
+
+        return new G5Verdict(
+            G5Outcome.Failed,
+            null,
+            0,
+            -1,
+            0,
+            0,
+            note,
+            notes: new[] { note },
+            iterations: new[] { failing },
+            failure: failure,
+            pre: null,
+            rank: 0,
+            rotation: rotation);
     }
 
     private static Mat[] ToMats(ShapeDocument document)
@@ -951,6 +1184,8 @@ internal static class G5OptV2
             int q = i & 3;
             n.Peel2[i] = Get("I2.peel_L" + z + "q" + q);
             n.Peel5[i] = Get("I5.peel_L" + z + "q" + q);
+            n.Keep[i] = Get("M8_single_mux.keep_L" + z + "q" + q);
+            n.Delta[i] = Get("M8_single_mux.delta_L" + z + "q" + q);
             n.Ff[i] = z >= 1 ? Get("FastFill.R" + z + "q" + q) : -1;
             n.Hook[i] = Get("I5.hook_L" + z + "q" + q);
         }
